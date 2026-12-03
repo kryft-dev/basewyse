@@ -1,6 +1,8 @@
 import { membership, task } from "@basewyse/db/schema";
-import { ORPCError } from "@orpc/server";
-import { afterAll, describe, expect, it } from "vite-plus/test";
+import { createRouterClient, ORPCError } from "@orpc/server";
+import { afterAll, describe, expect, it, vi } from "vite-plus/test";
+
+import { router } from "../src/index.ts";
 
 import { auth, clientFor, closeAll, database, events, newSession, signIn } from "./harness.ts";
 
@@ -98,6 +100,27 @@ describe("inbox and tasks", () => {
     expect(await errorCode(api.task.create({ title: "Not yours", assigneeId: membershipId }))).toBe(
       "BAD_REQUEST",
     );
+  });
+
+  it("answers with the saved task even if Valkey cannot take the event", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { headers } = await newSession("offline");
+    const api = createRouterClient(router, {
+      context: {
+        headers,
+        auth,
+        database,
+        realtime: {
+          publish: () => Promise.reject(new Error("Valkey is down")),
+        },
+      },
+    });
+    await api.workspace.create({ name: "Offline" });
+    // A 500 here would make the client retry and save the task twice.
+    const created = await api.task.create({ title: "Saved once" });
+    expect((await api.task.complete({ id: created.id })).status).toBe("done");
+    expect(logged).toHaveBeenCalled();
+    logged.mockRestore();
   });
 
   it("rejects an empty title", async () => {

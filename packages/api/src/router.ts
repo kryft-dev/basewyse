@@ -3,7 +3,9 @@ import { ORPCError } from "@orpc/server";
 import { and, desc, eq, ne } from "drizzle-orm";
 import { z } from "zod";
 
+import type { ApiContext } from "./context.ts";
 import { authed, doesTheWork, staffProcedure } from "./procedures.ts";
+import type { RealtimeEvent } from "./realtime.ts";
 
 const Workspace = z.object({ id: z.uuid(), name: z.string(), slug: z.string(), role: z.string() });
 
@@ -30,6 +32,19 @@ function slugify(name: string) {
     .replaceAll(/^-|-$/g, "")
     .slice(0, 40);
   return `${base || "workspace"}-${crypto.randomUUID().slice(0, 6)}`;
+}
+
+/**
+ * Tells sockets that a task changed. The change is already saved by then, so a Valkey outage
+ * must not turn it into an error: the client would retry and save it twice. Clients refetch
+ * after reconnecting anyway (docs/api.md).
+ */
+async function announce(context: ApiContext, event: RealtimeEvent) {
+  try {
+    await context.realtime.publish(event);
+  } catch (error) {
+    console.error("Realtime: could not publish", event.type, error);
+  }
 }
 
 const taskColumns = {
@@ -181,7 +196,7 @@ export const router = {
             })
             .returning(taskColumns);
         });
-        await context.realtime.publish({
+        await announce(context, {
           type: "task.changed",
           workspaceId: context.workspaceId,
           taskId: created.id,
@@ -205,7 +220,7 @@ export const router = {
         if (!done) {
           throw new ORPCError("NOT_FOUND", { message: "No such task in this workspace." });
         }
-        await context.realtime.publish({
+        await announce(context, {
           type: "task.changed",
           workspaceId: context.workspaceId,
           taskId: done.id,
