@@ -31,6 +31,15 @@ export default function Profile() {
       />
       <Button
         variant="glass"
+        label="Pipeline"
+        icon={<Icon name="pipeline" size={20} />}
+        onPress={() => {
+          router.back();
+          router.push("/pipeline");
+        }}
+      />
+      <Button
+        variant="glass"
         label="Sign out"
         busy={busy}
         icon={<Icon name="signOut" size={20} />}

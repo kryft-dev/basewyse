@@ -1,0 +1,315 @@
+import { router, useLocalSearchParams } from "expo-router";
+import { useCallback, useState } from "react";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+
+import { Button } from "@/components/button";
+import { Field } from "@/components/field";
+import { Icon } from "@/components/icon";
+import { Sheet } from "@/components/sheet";
+import { StagePill } from "@/components/stage-pill";
+import { describeError } from "@/lib/api";
+import type { ApiClient } from "@/lib/api";
+import { formatDay, formatMoney, hasStarted, OPEN_STAGES, stageWords } from "@/lib/deals";
+import type { DealPage, OpenStage } from "@/lib/deals";
+import { useLiveQuery } from "@/lib/live-query";
+import { useSession } from "@/lib/session";
+import { colors, shadow } from "@/lib/theme";
+
+type Mode = "actions" | "win" | "lose";
+
+/**
+ * One deal over the Pipeline: move it to another stage, win it (starting its project, for owners
+ * and admins) or lose it with a reason.
+ */
+export default function DealSheet() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const page = useLiveQuery(useCallback((client: ApiClient) => client.deal.get({ id }), [id]));
+  const deal = page.data;
+
+  return (
+    <Sheet title={deal?.title ?? "Deal"}>
+      {deal ? (
+        <DealActions deal={deal} reload={page.reload} />
+      ) : page.error ? (
+        <Text style={styles.error}>{page.error}</Text>
+      ) : (
+        <ActivityIndicator color={colors.accent} />
+      )}
+    </Sheet>
+  );
+}
+
+function DealActions({ deal, reload }: { deal: DealPage; reload: () => void }) {
+  const { api } = useSession();
+  const [mode, setMode] = useState<Mode>("actions");
+  const [reason, setReason] = useState("");
+  const [startProject, setStartProject] = useState(true);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const started = hasStarted(deal);
+  const offerProject = deal.canStartProject && deal.project === null;
+
+  async function act(key: string, run: (client: ApiClient) => Promise<object>, close: boolean) {
+    if (!api) {
+      return;
+    }
+    setBusy(key);
+    setError(null);
+    try {
+      await run(api);
+      if (close) {
+        router.back();
+        return;
+      }
+      reload();
+    } catch (error_) {
+      setError(describeError(error_));
+    }
+    setBusy(null);
+  }
+
+  const summary = (
+    <View style={styles.summary}>
+      <View style={styles.summaryRow}>
+        <StagePill stage={deal.stage} />
+        <Text style={styles.value}>{formatMoney(deal.valueMinor, deal.currency)}</Text>
+      </View>
+      <Text style={styles.meta} numberOfLines={2}>
+        {deal.company.name} · {deal.owner.name}
+        {deal.expectedCloseOn && !(deal.stage === "won" || deal.stage === "lost")
+          ? ` · ${deal.overdue ? "overdue since" : "closes"} ${formatDay(deal.expectedCloseOn)}`
+          : ""}
+      </Text>
+      {deal.closedReason ? (
+        <Text style={styles.reason}>
+          {deal.stage === "won" ? "Won: " : "Lost: "}
+          {deal.closedReason}
+        </Text>
+      ) : null}
+    </View>
+  );
+
+  if (mode === "lose") {
+    return (
+      <>
+        {summary}
+        <Field
+          label="Why was it lost?"
+          value={reason}
+          onChangeText={(text) => {
+            setReason(text);
+            setError(null);
+          }}
+          placeholder="They went with a cheaper studio"
+          autoFocus
+          maxLength={500}
+          error={error}
+        />
+        <Button
+          label="Mark as lost"
+          busy={busy === "lose"}
+          onPress={() => {
+            if (!reason.trim()) {
+              setError("Say why, so the next deal goes better.");
+              return;
+            }
+            void act(
+              "lose",
+              (client) => client.deal.lose({ id: deal.id, reason: reason.trim() }),
+              true,
+            );
+          }}
+        />
+        <Button variant="glass" label="Back" onPress={() => setMode("actions")} />
+      </>
+    );
+  }
+
+  if (mode === "win") {
+    const alreadyWon = deal.stage === "won";
+    return (
+      <>
+        {summary}
+        {alreadyWon ? null : (
+          <Field
+            label="Why did we win it? (optional)"
+            value={reason}
+            onChangeText={setReason}
+            placeholder="Best portfolio"
+            maxLength={500}
+          />
+        )}
+        {offerProject ? (
+          <Pressable
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: startProject }}
+            onPress={() => setStartProject((current) => !current)}
+            style={[styles.choice, startProject ? styles.choiceOn : null]}
+          >
+            <View style={[styles.check, startProject ? styles.checkOn : null]}>
+              {startProject ? (
+                <Icon name="check" size={14} strokeWidth={2.6} color="#FFFFFF" />
+              ) : null}
+            </View>
+            <View style={styles.choiceText}>
+              <Text style={styles.choiceTitle}>Start the project</Text>
+              <Text style={styles.choiceSub}>
+                “{deal.title}” for {deal.company.name}, with {deal.owner.name} managing it.
+              </Text>
+            </View>
+          </Pressable>
+        ) : deal.canStartProject ? null : (
+          <Text style={styles.meta}>An owner or admin starts the project for a won deal.</Text>
+        )}
+        {error ? <Text style={styles.error}>{error}</Text> : null}
+        <Button
+          label={alreadyWon ? "Start the project" : "Mark as won"}
+          busy={busy === "win"}
+          onPress={() =>
+            void act(
+              "win",
+              (client) =>
+                client.deal.win({
+                  id: deal.id,
+                  reason: reason.trim() || undefined,
+                  project: offerProject && startProject ? { mode: "create" } : undefined,
+                }),
+              true,
+            )
+          }
+        />
+        <Button variant="glass" label="Back" onPress={() => setMode("actions")} />
+      </>
+    );
+  }
+
+  return (
+    <>
+      {summary}
+      {started ? null : (
+        <View style={styles.stages}>
+          <Text style={styles.label}>
+            {deal.stage === "won" || deal.stage === "lost" ? "Reopen in" : "Move to"}
+          </Text>
+          <View style={styles.chips} accessibilityRole="radiogroup">
+            {OPEN_STAGES.map((stage: OpenStage) => {
+              const current = deal.stage === stage;
+              return (
+                <Pressable
+                  key={stage}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: current, busy: busy === stage }}
+                  disabled={current || busy !== null}
+                  onPress={() =>
+                    void act(stage, (client) => client.deal.move({ id: deal.id, stage }), false)
+                  }
+                  style={[styles.chip, current ? styles.chipOn : null]}
+                >
+                  {busy === stage ? (
+                    <ActivityIndicator size="small" color={colors.ink} />
+                  ) : (
+                    <Text style={[styles.chipText, current ? styles.chipTextOn : null]}>
+                      {stageWords[stage]}
+                    </Text>
+                  )}
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      )}
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {deal.stage !== "won" ? (
+        <Button
+          label="Mark as won"
+          icon={<Icon name="check" size={20} strokeWidth={2.2} />}
+          onPress={() => {
+            setReason("");
+            setMode("win");
+          }}
+        />
+      ) : null}
+      {deal.stage === "won" && offerProject ? (
+        <Button
+          label="Start the project"
+          icon={<Icon name="projects" size={20} />}
+          onPress={() => setMode("win")}
+        />
+      ) : null}
+      {deal.project ? (
+        <Button
+          variant="glass"
+          label={`Open ${deal.project.name}`}
+          icon={<Icon name="projects" size={20} />}
+          onPress={() => {
+            const projectId = deal.project?.id ?? "";
+            router.back();
+            router.push({ pathname: "/projects/[id]", params: { id: projectId } });
+          }}
+        />
+      ) : null}
+      {!started && deal.stage !== "lost" ? (
+        <Button
+          variant="glass"
+          label="Mark as lost"
+          icon={<Icon name="close" size={18} strokeWidth={2.2} />}
+          onPress={() => {
+            setReason("");
+            setMode("lose");
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  summary: { gap: 6 },
+  summaryRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  value: { fontSize: 20, fontWeight: "700", color: colors.ink, fontVariant: ["tabular-nums"] },
+  meta: { fontSize: 14, color: colors.muted },
+  reason: { fontSize: 14, color: colors.ink },
+  error: { fontSize: 14, color: colors.accentText },
+  label: { fontSize: 14, fontWeight: "600", color: colors.ink },
+  stages: { gap: 8 },
+  chips: {
+    flexDirection: "row",
+    gap: 4,
+    padding: 4,
+    borderRadius: 22,
+    borderCurve: "continuous",
+    backgroundColor: "rgba(20,20,22,0.05)",
+  },
+  chip: {
+    flex: 1,
+    height: 38,
+    borderRadius: 19,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  chipOn: { backgroundColor: "#FFFFFF", boxShadow: shadow.chip },
+  chipText: { fontSize: 14, fontWeight: "600", color: colors.muted },
+  chipTextOn: { color: colors.ink },
+  choice: {
+    flexDirection: "row",
+    gap: 12,
+    padding: 14,
+    borderRadius: 20,
+    borderCurve: "continuous",
+    backgroundColor: "rgba(20,20,22,0.04)",
+  },
+  choiceOn: { backgroundColor: "#FFFFFF", boxShadow: shadow.chip },
+  check: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    borderColor: "rgba(20,20,22,0.3)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  checkOn: { backgroundColor: colors.ink, borderColor: colors.ink },
+  choiceText: { flex: 1, gap: 2 },
+  choiceTitle: { fontSize: 15, fontWeight: "600", color: colors.ink },
+  choiceSub: { fontSize: 13, lineHeight: 18, color: colors.muted },
+});
