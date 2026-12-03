@@ -49,7 +49,8 @@ const styles = StyleSheet.create({
   flex: { flex: 1, justifyContent: "flex-end" },
   backdrop: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(20,20,22,0.28)" },
   holder: { paddingHorizontal: 12 },
-  card: { padding: 22, gap: 14, backgroundColor: "rgba(255,255,255,0.92)" },
+  // Opaque enough that the screen behind never reads through the text.
+  card: { padding: 22, gap: 14, backgroundColor: colors.glassOpaque },
   head: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   title: { fontSize: 22, fontWeight: "700", letterSpacing: -0.4, color: colors.ink },
   close: {

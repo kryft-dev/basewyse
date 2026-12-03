@@ -28,6 +28,8 @@ function openSocket(url: string, cookie: string): WebSocket {
 
 const MAX_BACKOFF = 30_000;
 const PING_EVERY = 25_000;
+/** A socket that has not said "ready" by then is treated as dropped, so a half-open connection cannot hang. */
+const READY_WITHIN = 10_000;
 
 /**
  * Keeps the realtime socket open while the app is in the foreground (docs/api.md, ADR 0008).
@@ -47,13 +49,17 @@ export function useRealtime(onChange: () => void): SocketState {
     }
     let socket: WebSocket | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let readyTimer: ReturnType<typeof setTimeout> | undefined;
     let pingTimer: ReturnType<typeof setInterval> | undefined;
     let attempt = 0;
+    /** Counts opens, so an older open still waiting for the cookie gives way to a newer one. */
+    let opens = 0;
     let stopped = false;
     const url = `${instance.replace(/^http/, "ws")}/api/socket`;
 
     function clearTimers() {
       clearTimeout(retryTimer);
+      clearTimeout(readyTimer);
       clearInterval(pingTimer);
     }
 
@@ -83,12 +89,18 @@ export function useRealtime(onChange: () => void): SocketState {
         return;
       }
       setState("connecting");
+      const generation = ++opens;
       const cookie = await getCookie();
-      if (stopped) {
+      if (stopped || generation !== opens) {
         return;
       }
       const next = openSocket(url, cookie);
       socket = next;
+      readyTimer = setTimeout(() => {
+        close();
+        setState("offline");
+        scheduleRetry();
+      }, READY_WITHIN);
       next.onmessage = (message) => {
         if (typeof message.data !== "string" || message.data === "pong") {
           return;
@@ -96,6 +108,7 @@ export function useRealtime(onChange: () => void): SocketState {
         // Events carry ids only, and any of them means "refetch", so the type is all that matters.
         if (message.data.includes('"ready"')) {
           attempt = 0;
+          clearTimeout(readyTimer);
           setState("live");
           notify();
         } else if (message.data.includes('"task.changed"')) {

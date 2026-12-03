@@ -9,6 +9,8 @@ import { useSession } from "./session";
 
 interface InboxValue {
   items: Array<InboxItem>;
+  /** The caller's membership, to tell their own tasks from others'. */
+  membershipId: string | null;
   /** False until the first load finishes. */
   loaded: boolean;
   refreshing: boolean;
@@ -37,6 +39,7 @@ export function useInbox() {
 export function InboxProvider({ children }: { children: ReactNode }) {
   const { api } = useSession();
   const [items, setItems] = useState<Array<InboxItem>>([]);
+  const [membershipId, setMembershipId] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -54,6 +57,7 @@ export function InboxProvider({ children }: { children: ReactNode }) {
       const inbox = await api.inbox.list();
       if (call === latest.current) {
         setItems(inbox.items.filter((item) => !completing.current.has(item.id)));
+        setMembershipId(inbox.membershipId);
         setError(null);
       }
     } catch (error_) {
@@ -112,7 +116,9 @@ export function InboxProvider({ children }: { children: ReactNode }) {
   );
 
   return (
-    <InboxContext value={{ items, loaded, refreshing, error, socket, refresh, add, complete }}>
+    <InboxContext
+      value={{ items, membershipId, loaded, refreshing, error, socket, refresh, add, complete }}
+    >
       {children}
     </InboxContext>
   );

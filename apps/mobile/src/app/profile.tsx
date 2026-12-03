@@ -1,3 +1,4 @@
+import { router } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
@@ -26,6 +27,8 @@ export default function Profile() {
         icon={<Icon name="signOut" size={20} />}
         onPress={() => {
           setBusy(true);
+          // Close the sheet first, so the tabs it floats over are not taken away from under it.
+          router.back();
           void signOut();
         }}
       />

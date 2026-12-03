@@ -96,7 +96,7 @@ const styles = StyleSheet.create({
     borderRadius: 28,
     borderCurve: "continuous",
   },
-  tabSelected: { backgroundColor: colors.selected },
+  tabSelected: { backgroundColor: "#FFFFFF", boxShadow: shadow.chip },
   tabLabel: { fontSize: 12, fontWeight: "600" },
   fab: {
     width: 62,

@@ -6,7 +6,7 @@
     "#/*": "./src/*"
   },
   "scripts": {
-    "dev": "vp dev --port 3000",
+    "dev": "vp dev --port 3000 --host 127.0.0.1",
     "build": "vp build",
     "preview": "vp preview",
     "start": "node .output/server/index.mjs"

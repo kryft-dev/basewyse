@@ -155,8 +155,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const current = connect(instance);
       setVerifying(true);
       setError(null);
-      const result = await current.auth.magicLink.verify({ query: { token } });
-      if (result.error) {
+      // A spent or expired token makes the server redirect to its own error page, which the
+      // phone may not be able to reach, so a thrown error means the same as an error result.
+      const verified = await current.auth.magicLink
+        .verify({ query: { token } })
+        .then((result) => !result.error)
+        .catch(() => false);
+      if (!verified) {
         setVerifying(false);
         setError("That link has expired or was already used. Ask for a new one.");
         setStatus((previous) => (previous === "loading" ? "signed-out" : previous));
@@ -174,10 +179,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setError(null);
       const result = await current.auth.signIn.magicLink({ email, callbackURL: SIGN_IN_CALLBACK });
       if (result.error) {
+        const { status } = result.error;
         throw new Error(
-          result.error.status === 429
+          status === 429
             ? "Too many tries. Wait a minute, then try again."
-            : (result.error.message ?? "We could not send the email. Try again."),
+            : status
+              ? "We could not send the email. Try again."
+              : `Could not reach ${instance}. Check the address and your connection.`,
         );
       }
     },

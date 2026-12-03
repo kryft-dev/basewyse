@@ -68,6 +68,7 @@ export default function Inbox() {
             <Row
               key={item.id}
               item={item}
+              mine={item.createdById === inbox.membershipId}
               first={index === 0}
               onDone={() => void inbox.complete(item.id)}
             />
@@ -78,7 +79,17 @@ export default function Inbox() {
   );
 }
 
-function Row({ item, first, onDone }: { item: InboxItem; first: boolean; onDone: () => void }) {
+function Row({
+  item,
+  mine,
+  first,
+  onDone,
+}: {
+  item: InboxItem;
+  mine: boolean;
+  first: boolean;
+  onDone: () => void;
+}) {
   return (
     <View style={[styles.row, first ? null : styles.rowRule]}>
       <View style={styles.dot} />
@@ -88,7 +99,7 @@ function Row({ item, first, onDone }: { item: InboxItem; first: boolean; onDone:
           <Text style={styles.meta}>{when(item.createdAt)}</Text>
         </View>
         <Text style={styles.titleText}>{item.title}</Text>
-        <Text style={styles.meta}>From {item.createdByName}</Text>
+        <Text style={styles.meta}>From {mine ? "you" : item.createdByName}</Text>
       </View>
       <Pressable
         accessibilityRole="button"
