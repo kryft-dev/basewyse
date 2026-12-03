@@ -62,6 +62,8 @@ export function Screen({ title, overline, back, children, refreshing, onRefresh 
               accessibilityLabel="Back"
               onPress={() => router.back()}
               hitSlop={4}
+              // Android draws its focus highlight in the view's shape: keep it round.
+              style={styles.roundPress}
             >
               <Glass radius={22} interactive style={styles.round}>
                 <Icon name="back" size={22} strokeWidth={2} />
@@ -109,6 +111,7 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: 16, gap: 14 },
   header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   round: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  roundPress: { borderRadius: 22, overflow: "hidden" },
   actions: { flexDirection: "row" },
   action: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   overline: { marginTop: 6, fontSize: 14, fontWeight: "600", color: colors.muted },
