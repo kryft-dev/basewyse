@@ -29,6 +29,7 @@ import { client, orpc } from "#/lib/orpc.ts";
 
 import { Icon } from "./icons.tsx";
 import { SubmitButton } from "./submit-button.tsx";
+import { useMembershipId } from "./tasks.tsx";
 
 export type Deal = Awaited<ReturnType<ApiClient["deal"]["list"]>>[number];
 export type Stage = Deal["stage"];
@@ -230,6 +231,7 @@ function CloseDealForm({
     enabled: offerProject,
   });
   const companyProjects = page.data?.companyProjects ?? [];
+  const me = useMembershipId();
   const alreadyWon = deal.stage === "won";
   const [reason, setReason] = useState(alreadyWon ? (deal.closedReason ?? "") : "");
   const [projectMode, setProjectMode] = useState<ProjectMode>(offerProject ? "create" : "none");
@@ -302,7 +304,11 @@ function CloseDealForm({
             checked={projectMode === "create"}
             onChange={() => setProjectMode("create")}
             title="Start a project"
-            text={`For ${deal.company.name}, with ${deal.owner.name} and you managing it.`}
+            text={
+              deal.owner.id === me
+                ? `For ${deal.company.name}, with you managing it.`
+                : `For ${deal.company.name}, with ${deal.owner.name} and you managing it.`
+            }
           />
           {projectMode === "create" && (
             <Field className="pl-9">

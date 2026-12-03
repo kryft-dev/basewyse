@@ -51,7 +51,7 @@ function InboxPage() {
           tasks={needsYou}
           error={inbox.isError}
           empty={{
-            title: "Nothing needs you",
+            title: deals.length > 0 ? "No tasks need you" : "Nothing needs you",
             text: "Add a task above, and it will show up here.",
           }}
         />

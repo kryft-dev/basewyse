@@ -87,7 +87,7 @@ function PipelinePage() {
         </p>
       ) : (
         <div
-          className="-mx-1 grid flex-1 auto-cols-[minmax(248px,1fr)] grid-flow-col gap-3 overflow-x-auto px-1 pb-3"
+          className="-mx-1 grid flex-1 snap-x auto-cols-[minmax(248px,1fr)] grid-flow-col gap-3 overflow-x-auto px-1 pb-3 [scrollbar-color:rgb(20_20_22/0.25)_transparent] [scrollbar-width:thin]"
           aria-label="Pipeline"
           role="group"
           // A drag that ends anywhere, dropped or not, clears the highlighted column.
@@ -100,7 +100,7 @@ function PipelinePage() {
               <section
                 key={stage}
                 aria-label={`${stageWords[stage]}, ${inStage.length} ${inStage.length === 1 ? "deal" : "deals"}`}
-                className={`glass glass-card flex min-h-[220px] flex-col gap-2 p-2.5 transition-shadow ${over === stage ? "shadow-[var(--bw-glass-shadow),0_0_0_2px_var(--bw-ink)]" : ""}`}
+                className={`glass glass-card flex min-h-[220px] snap-start flex-col gap-2 p-2.5 transition-shadow ${over === stage ? "shadow-[var(--bw-glass-shadow),0_0_0_2px_var(--bw-ink)]" : ""}`}
                 onDragOver={(event) => {
                   if (event.dataTransfer.types.includes(DRAG_TYPE)) {
                     event.preventDefault();
@@ -114,17 +114,17 @@ function PipelinePage() {
                   dropOn(stage, event.dataTransfer.getData(DRAG_TYPE));
                 }}
               >
-                <header className="flex items-baseline justify-between gap-2 px-2 pt-1.5 pb-1">
+                <header className="flex flex-col gap-0.5 px-2 pt-1.5 pb-1">
                   <h2 className="m-0 flex items-center gap-2 text-[15px] font-semibold">
                     <StageDot stage={stage} />
                     {stageWords[stage]}
                     <span className="text-[13px] font-medium text-muted">{inStage.length}</span>
                   </h2>
                   <span
-                    className="truncate text-[13px] font-semibold text-muted tabular-nums"
+                    className="min-h-[18px] pl-[18px] text-[13px] font-semibold text-muted tabular-nums [overflow-wrap:anywhere]"
                     suppressHydrationWarning
                   >
-                    {total ?? ""}
+                    {total ?? "Nothing yet"}
                   </span>
                 </header>
                 {inStage.length === 0 ? (
@@ -203,48 +203,48 @@ function DealCard({ deal, onMove }: { deal: Deal; onMove: (stage: Stage) => void
           />
         )}
       </div>
-      <div className="flex items-center gap-2">
-        <span className="text-[17px] font-semibold tabular-nums" suppressHydrationWarning>
-          {formatMoney(deal.valueMinor, deal.currency, true)}
-        </span>
-        <span className="ml-auto flex items-center gap-1.5">
-          {deal.expectedCloseOn && deal.stage !== "won" && deal.stage !== "lost" && (
-            <span
-              className={`inline-flex h-6 items-center rounded-full px-2 text-xs font-semibold ${deal.overdue ? "bg-[rgb(242_84_45/0.14)] text-accent-ink" : "text-muted"}`}
-              title={deal.overdue ? "Past its expected close date" : "Expected to close"}
-              suppressHydrationWarning
-            >
-              {deal.overdue ? "Overdue · " : ""}
-              {formatDay(deal.expectedCloseOn)}
-            </span>
-          )}
+      <span className="text-[17px] font-semibold tabular-nums" suppressHydrationWarning>
+        {formatMoney(deal.valueMinor, deal.currency, true)}
+      </span>
+      <div className="flex min-h-7 items-center gap-1.5">
+        {deal.expectedCloseOn && deal.stage !== "won" && deal.stage !== "lost" && (
           <span
-            className="grid size-7 place-items-center rounded-full bg-ink text-[10px] font-semibold text-white"
-            title={deal.owner.name}
-            aria-label={`Owner: ${deal.owner.name}`}
-            role="img"
+            className={`inline-flex h-6 items-center rounded-full text-xs font-semibold whitespace-nowrap ${deal.overdue ? "bg-[rgb(242_84_45/0.14)] px-2 text-accent-ink" : "text-muted"}`}
+            title={deal.overdue ? "Past its expected close date" : "Expected to close"}
+            suppressHydrationWarning
           >
-            {initials(deal.owner.name)}
+            {deal.overdue ? "Overdue · " : "Closes "}
+            {formatDay(deal.expectedCloseOn)}
           </span>
+        )}
+        {deal.stage === "won" &&
+          (deal.project ? (
+            <Link
+              to="/projects/$projectId"
+              params={{ projectId: deal.project.id }}
+              draggable={false}
+              className="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-[rgb(43_163_107/0.12)] px-2.5 py-1 text-xs font-semibold text-[#1E7A4F] no-underline"
+            >
+              <Icon name="projects" size={13} />
+              <span className="truncate">{deal.project.name}</span>
+            </Link>
+          ) : (
+            <span className="text-xs text-muted">No project yet</span>
+          ))}
+        {deal.stage === "lost" && deal.closedReason && (
+          <span className="min-w-0 text-xs text-muted [overflow-wrap:anywhere]">
+            {deal.closedReason}
+          </span>
+        )}
+        <span
+          className="ml-auto grid size-7 flex-none place-items-center rounded-full bg-ink text-[10px] font-semibold text-white"
+          title={deal.owner.name}
+          aria-label={`Owner: ${deal.owner.name}`}
+          role="img"
+        >
+          {initials(deal.owner.name)}
         </span>
       </div>
-      {deal.stage === "won" &&
-        (deal.project ? (
-          <Link
-            to="/projects/$projectId"
-            params={{ projectId: deal.project.id }}
-            draggable={false}
-            className="inline-flex w-fit max-w-full items-center gap-1.5 truncate rounded-full bg-[rgb(43_163_107/0.12)] px-2.5 py-1 text-xs font-semibold text-[#1E7A4F] no-underline"
-          >
-            <Icon name="projects" size={13} />
-            {deal.project.name}
-          </Link>
-        ) : (
-          <span className="text-xs text-muted">No project yet</span>
-        ))}
-      {deal.stage === "lost" && deal.closedReason && (
-        <span className="text-xs text-muted [overflow-wrap:anywhere]">{deal.closedReason}</span>
-      )}
     </li>
   );
 }
