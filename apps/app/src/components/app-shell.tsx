@@ -1,4 +1,12 @@
 import { Button } from "@ui-sdk/react/button";
+import {
+  Menu,
+  MenuContent,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuTrigger,
+} from "@ui-sdk/react/menu";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
@@ -36,9 +44,14 @@ export function AppShell({
   children: ReactNode;
 }) {
   const navigate = useNavigate();
+  const signOut = async () => {
+    await authClient.signOut();
+    await navigate({ to: "/sign-in" });
+  };
 
   return (
-    <div className="flex min-h-dvh gap-4 p-4">
+    <div className="flex min-h-dvh flex-col gap-4 p-4 md:flex-row">
+      <CompactBar workspaceName={workspaceName} userName={userName} onSignOut={signOut} />
       <nav
         aria-label="Main"
         className="glass glass-panel sticky top-4 hidden h-[calc(100dvh-2rem)] w-[248px] flex-none flex-col gap-1 px-3 py-[18px] md:flex"
@@ -69,16 +82,62 @@ export function AppShell({
           <Button
             className="btn btn-glass btn-small btn-round !size-9"
             aria-label="Sign out"
-            onClick={async () => {
-              await authClient.signOut();
-              await navigate({ to: "/sign-in" });
-            }}
+            onClick={signOut}
           >
             <Icon name="signOut" size={16} />
           </Button>
         </div>
       </nav>
-      <main className="flex min-w-0 flex-1 flex-col gap-5 px-2 pt-2">{children}</main>
+      <main className="flex min-w-0 flex-1 flex-col gap-5 px-1 pt-1 md:px-2 md:pt-2">
+        {children}
+      </main>
     </div>
+  );
+}
+
+/** Below 768 px the sidebar gives way to this bar: the logo, and a menu with the workspace and sign-out. */
+function CompactBar({
+  workspaceName,
+  userName,
+  onSignOut,
+}: {
+  workspaceName: string;
+  userName: string;
+  onSignOut: () => Promise<void>;
+}) {
+  return (
+    <header className="glass sticky top-4 z-10 flex items-center justify-between rounded-[26px] py-2 pr-2 pl-4 md:hidden">
+      <Logo width={104} />
+      <Menu>
+        <MenuTrigger
+          className="btn btn-glass btn-small max-w-[60vw] gap-2 pr-3 pl-1.5"
+          aria-label={`${workspaceName}: workspace menu`}
+        >
+          <span className="grid size-7 flex-none place-items-center rounded-full bg-ink text-[11px] font-semibold text-white">
+            {initials(workspaceName)}
+          </span>
+          <span className="truncate">{workspaceName}</span>
+          <Icon name="more" size={18} />
+        </MenuTrigger>
+        <MenuContent
+          side="bottom"
+          align="end"
+          sideOffset={8}
+          collisionPadding={16}
+          className="glass glass-card z-20 min-w-[220px] !bg-[var(--bw-glass-solid)] p-1.5"
+        >
+          <MenuGroup>
+            <MenuGroupLabel className="px-3 pt-2 pb-1.5">
+              <span className="block truncate text-sm font-semibold">{workspaceName}</span>
+              <span className="block truncate text-[13px] text-muted">{userName}</span>
+            </MenuGroupLabel>
+            <MenuItem className="menu-item" value="sign-out" onSelect={onSignOut}>
+              <Icon name="signOut" size={16} />
+              Sign out
+            </MenuItem>
+          </MenuGroup>
+        </MenuContent>
+      </Menu>
+    </header>
   );
 }

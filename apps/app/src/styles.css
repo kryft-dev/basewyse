@@ -12,7 +12,8 @@
   --bw-accent: #f2542d;
   --bw-accent-ink: #c2361a;
   --bw-accent-glow: rgb(242 84 45 / 0.32);
-  --bw-on-accent: #ffffff;
+  /* Ink on the accent: white on #F2542D is too faint to read (about 3.4:1). */
+  --bw-on-accent: var(--bw-ink);
   --bw-muted: rgb(20 20 22 / 0.64);
   --bw-line: rgb(20 20 22 / 0.1);
   --bw-field: #eeeef1;
@@ -221,6 +222,21 @@ body {
     font-weight: 600;
     background: rgb(255 255 255 / 0.85);
     box-shadow: 0 2px 8px rgb(20 20 22 / 0.08);
+  }
+  .menu-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 40px;
+    padding: 0 12px;
+    border-radius: 14px;
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    outline: none;
+  }
+  .menu-item[data-highlighted] {
+    background: rgb(255 255 255 / 0.85);
   }
   .nav-link[aria-disabled="true"] {
     color: var(--bw-muted);

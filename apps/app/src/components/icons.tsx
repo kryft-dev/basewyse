@@ -9,6 +9,7 @@ const paths = {
   plus: "M12 5v14M5 12h14",
   mail: "M4 6h16v12H4zM4 7l8 6 8-6",
   signOut: "M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
 } as const;
 
 export type IconName = keyof typeof paths;
