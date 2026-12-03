@@ -14,11 +14,13 @@ Basewyse is early and under active development. Nothing here is ready to use yet
 You need Docker.
 
 ```sh
-cp .env.example .env   # then change the password in it
+cp .env.example .env   # then set POSTGRES_PASSWORD and BETTER_AUTH_SECRET in it
 docker compose up -d
 ```
 
-Open http://localhost:3000.
+Open http://localhost:3000 and sign in with your email. Until you point `SMTP_*` in `.env` at a real mail server, sign-in emails go to the bundled Mailpit at http://localhost:8025. Set `BETTER_AUTH_URL` to the address people will open, because sign-in links point there.
+
+The app applies database migrations each time it starts. The API is described in [docs/api.md](docs/api.md), with a live reference at `/api/v1/docs`.
 
 ## Develop
 
@@ -26,8 +28,14 @@ Basewyse uses [Vite+](https://viteplus.dev). Install `vp`, then:
 
 ```sh
 vp install
+cp .env.example .env                       # set POSTGRES_PASSWORD
+cp apps/app/.env.example apps/app/.env.local   # put the same password in DATABASE_URL
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres valkey mailpit
+vp run @basewyse/db#migrate
 vp run dev
 ```
+
+Sign-in emails land in Mailpit at http://localhost:58025.
 
 See [AGENTS.md](AGENTS.md) for the layout and commands, [CONTEXT.md](CONTEXT.md) for the words the app uses, and [docs/adr](docs/adr) for why things are the way they are.
 

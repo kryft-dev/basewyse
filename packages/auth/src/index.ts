@@ -28,6 +28,12 @@ export interface AuthDeps {
   plugins?: Array<BetterAuthPlugin>;
 }
 
+/**
+ * The header the app sets to the caller's address before a request reaches Better Auth, after
+ * removing any copy the caller sent. Rate limits are kept per address.
+ */
+export const CLIENT_IP_HEADER = "x-basewyse-client-ip";
+
 /** The scheme the phone app registers, so magic links and redirects can open it. */
 export const PHONE_SCHEME = "basewyse://";
 
@@ -47,7 +53,10 @@ export function createAuth(deps: AuthDeps) {
     // A session is a signed-in device: thirty days, sliding (CONTEXT.md).
     session: { expiresIn: THIRTY_DAYS, updateAge: 60 * 60 * 24 },
     rateLimit: { storage: "secondary-storage" },
-    advanced: { database: { generateId: "uuid" } },
+    advanced: {
+      database: { generateId: "uuid" },
+      ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] },
+    },
     plugins: [
       magicLink({
         expiresIn: 60 * 15,
@@ -64,7 +73,7 @@ export function createAuth(deps: AuthDeps) {
           invitation: { fields: { organizationId: "workspaceId" } },
         },
       }),
-      // The phone app keeps its session cookie in secure storage and sends it back (docs/phone-app-auth.md).
+      // The phone app keeps its session cookie in secure storage and sends it back (docs/api.md).
       expo(),
       // Lets API clients send `Authorization: Bearer <session token>` instead of a cookie.
       bearer(),

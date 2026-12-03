@@ -9,7 +9,6 @@
   },
   "scripts": {
     "generate": "drizzle-kit generate",
-    "migrate": "vpx src/migrate.ts",
     "build": "vp pack",
     "studio": "drizzle-kit studio"
   },

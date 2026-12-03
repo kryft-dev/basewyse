@@ -107,7 +107,9 @@ function InboxPage() {
                 <span className="size-2.5 rounded-full bg-accent" aria-hidden="true" />
                 <div className="flex min-w-0 flex-col gap-[3px]">
                   <span className="text-xs font-semibold text-muted">Task</span>
-                  <span className="truncate text-[15px] font-semibold">{item.title}</span>
+                  <span className="text-[15px] font-semibold [overflow-wrap:anywhere] sm:truncate">
+                    {item.title}
+                  </span>
                   <span className="truncate text-[13px] text-muted">
                     From{" "}
                     {item.createdById === inbox.data?.membershipId ? "you" : item.createdByName}

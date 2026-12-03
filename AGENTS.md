@@ -8,9 +8,12 @@ The open-source app small agencies run on: sales, projects, chat, money and a cl
 apps/app        the product: TanStack Start, built by Nitro into the Docker image
 apps/site       the marketing site for basewyse.com, never shipped to self-hosters
 apps/mobile     the phone app: Expo with Expo Router, Android and iOS, no web target
-packages/db     Drizzle schema and migrations, plain Postgres
+packages/db     Drizzle schema, migrations and row-level security, plain Postgres
+packages/auth   Better Auth: magic-link sign-in, workspaces, sessions in Valkey
+packages/api    the oRPC procedures (the one API), realtime event types, API tests
 ee/             paid features under the commercial licence in ee/LICENSE, not the AGPL
 docs/adr/       decisions, read the ones that touch your area before changing it
+docs/api.md     how clients sign in and call the API and the realtime socket
 CONTEXT.md      the glossary, use its words in code, UI and issues
 ```
 
@@ -19,7 +22,7 @@ CONTEXT.md      the glossary, use its words in code, UI and issues
 - **Licence boundary:** AGPL code never imports from `ee/`. `ee/` plugs into extension points the core exposes. See `docs/adr/0004-agpl-core-paid-features-in-ee.md`.
 - **One API:** reads and writes go through oRPC procedures, which the web app, the phone app and the public API all share. See `docs/adr/0007-orpc-is-the-one-api.md`.
 - **Portable:** no vendor-only runtime features. Neon is just a Postgres connection string, Valkey can be swapped for Redis, files go to any S3-compatible store. See `docs/adr/0005-one-docker-image-on-node-and-postgres.md`.
-- **Tenancy:** every table carries `workspace_id`, and row-level security backs it up.
+- **Tenancy:** every table carries `workspace_id`, and row-level security backs it up. Workspace queries run through `withWorkspace` (`packages/db/src/index.ts`) as the `basewyse_app` role. A new workspace table needs a policy in its schema and a grant to `basewyse_app` in its migration (see `packages/db/migrations/0002_app_role_grants.sql`).
 - **Design:** Liquid Glass on web, Android and iOS, rounded corners everywhere, no sharp corners. Logo rules are in `design/logo/README.md`. See `docs/adr/0013-liquid-glass-on-every-platform.md`.
 - **Phone app:** read `apps/mobile/AGENTS.md` first. Add Expo packages with `npx expo install`, not `vp add`, so versions match the SDK.
 
@@ -27,12 +30,18 @@ CONTEXT.md      the glossary, use its words in code, UI and issues
 
 ```sh
 vp install                     # install everything
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres valkey mailpit
+                               # Postgres :55432, Valkey :56379, Mailpit :58025 (SMTP :51025) for dev and tests
+vp run @basewyse/db#migrate    # apply migrations; dev settings live in apps/app/.env.local (see apps/app/.env.example)
+vp run @basewyse/db#generate   # new migration from a schema change (drizzle-kit)
 vp run dev                     # web app on http://localhost:3000
 vp run @basewyse/site#dev      # marketing site on http://localhost:3001
 vp run @basewyse/mobile#dev    # Expo dev server for the phone app
 vp check                       # format, lint and type check
+vp run -r test                 # API tests, against the dev Postgres and Valkey from apps/app/.env.local
 vp run -r build                # build every package
-docker compose up -d --build   # the full stack: app, Postgres, Valkey (copy .env.example to .env first)
+vp run @basewyse/api#smoke     # end-to-end check of a running stack: sign-in via Mailpit, tasks, the socket
+docker compose up -d --build   # the full stack: app, Postgres, Valkey, Mailpit (copy .env.example to .env first)
 ```
 
 ## Agent skills
