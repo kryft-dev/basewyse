@@ -13,6 +13,8 @@ export default defineConfig({
       features: { websocket: true },
       // The realtime socket lives beside the app (ADR 0008).
       handlers: [{ route: "/api/socket", handler: "./src/server/socket.ts" }],
+      // Refuses to start in production with unsafe settings, such as the example auth secret.
+      plugins: ["./src/server/startup.ts"],
     }),
     tailwindcss(),
     tanstackStart(),

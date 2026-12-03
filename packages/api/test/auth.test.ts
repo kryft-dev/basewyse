@@ -1,4 +1,4 @@
-import { createAuth } from "@basewyse/auth";
+import { checkAuthSecret, createAuth, EXAMPLE_SECRETS } from "@basewyse/auth";
 import type { MagicLinkMail } from "@basewyse/auth";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
@@ -63,5 +63,22 @@ describe("magic links", () => {
 
     const verified = await auth.api.magicLinkVerify({ query: { token }, headers: new Headers() });
     expect(verified).toMatchObject({ user: { email } });
+  });
+});
+
+describe("the auth secret", () => {
+  it("refuses the example secrets, or none, in production", () => {
+    for (const secret of [...EXAMPLE_SECRETS, "", undefined, "  "]) {
+      expect(() => checkAuthSecret(secret, "production")).toThrow(/BETTER_AUTH_SECRET/);
+    }
+    expect(() => checkAuthSecret(EXAMPLE_SECRETS[0], "production")).toThrow(/example value/);
+  });
+
+  it("takes a real secret in production, and the examples in development", () => {
+    expect(() =>
+      checkAuthSecret("q3Zr9v0PpN1sYx4u7Kc2Lm8Hd5Tf6Gj0Wb3Ea1Rn", "production"),
+    ).not.toThrow();
+    expect(() => checkAuthSecret(EXAMPLE_SECRETS[1], "development")).not.toThrow();
+    expect(() => checkAuthSecret(undefined, undefined)).not.toThrow();
   });
 });

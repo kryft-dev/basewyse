@@ -11,6 +11,7 @@ import { ac, roles } from "./roles.ts";
 import { valkeyStorage } from "./storage.ts";
 
 export { ac, roles, type Role } from "./roles.ts";
+export { checkAuthSecret, EXAMPLE_SECRETS } from "./secret.ts";
 
 export interface MagicLinkMail {
   email: string;

@@ -14,6 +14,7 @@ packages/api    the oRPC procedures (the one API), realtime event types, API tes
 ee/             paid features under the commercial licence in ee/LICENSE, not the AGPL
 docs/adr/       decisions, read the ones that touch your area before changing it
 docs/api.md     how clients sign in and call the API and the realtime socket
+docs/database-roles.md  the Postgres roles: owner for migrations, basewyse_server for the app
 CONTEXT.md      the glossary, use its words in code, UI and issues
 ```
 
@@ -22,7 +23,7 @@ CONTEXT.md      the glossary, use its words in code, UI and issues
 - **Licence boundary:** AGPL code never imports from `ee/`. `ee/` plugs into extension points the core exposes. See `docs/adr/0004-agpl-core-paid-features-in-ee.md`.
 - **One API:** reads and writes go through oRPC procedures, which the web app, the phone app and the public API all share. See `docs/adr/0007-orpc-is-the-one-api.md`.
 - **Portable:** no vendor-only runtime features. Neon is just a Postgres connection string, Valkey can be swapped for Redis, files go to any S3-compatible store. See `docs/adr/0005-one-docker-image-on-node-and-postgres.md`.
-- **Tenancy:** every table carries `workspace_id`, and row-level security backs it up. Workspace queries run through `withWorkspace` (`packages/db/src/index.ts`) as the `basewyse_app` role. A new workspace table needs a policy in its schema and a grant to `basewyse_app` in its migration (see `packages/db/migrations/0002_app_role_grants.sql`).
+- **Tenancy:** every table carries `workspace_id`, and row-level security backs it up. Workspace queries run through `withWorkspace` (`packages/db/src/index.ts`) as the `basewyse_app` role. A new workspace table needs a policy in its schema (`inWorkspace` in `packages/db/src/schema/rls.ts`) and a grant to `basewyse_app` in its migration (see `packages/db/migrations/0004_projects.sql`). The app server connects as `basewyse_server`, never the owner: see `docs/database-roles.md`.
 - **Design:** Liquid Glass on web, Android and iOS, rounded corners everywhere, no sharp corners. Logo rules are in `design/logo/README.md`. See `docs/adr/0013-liquid-glass-on-every-platform.md`.
 - **Phone app:** read `apps/mobile/AGENTS.md` first. Add Expo packages with `npx expo install`, not `vp add`, so versions match the SDK.
 

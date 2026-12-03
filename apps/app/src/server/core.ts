@@ -2,7 +2,7 @@
 // Server-only: never import this from code that runs in the browser.
 import { valkeyPublisher } from "@basewyse/api";
 import type { ApiContext } from "@basewyse/api";
-import { createAuth } from "@basewyse/auth";
+import { checkAuthSecret, createAuth } from "@basewyse/auth";
 import type { Auth, AuthDeps } from "@basewyse/auth";
 import { getDatabase } from "@basewyse/db";
 import { Redis } from "ioredis";
@@ -39,6 +39,8 @@ export function trustedOrigins() {
 }
 
 export function makeAuth(plugins: AuthDeps["plugins"] = []): Auth {
+  // Also checked at startup (startup.ts); this catches any path that gets here first.
+  checkAuthSecret(process.env.BETTER_AUTH_SECRET, process.env.NODE_ENV);
   return createAuth({
     db: getDatabase().db,
     redis: getRedis(),

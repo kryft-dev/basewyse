@@ -4,19 +4,40 @@
 #   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
 
 services:
+  # Applies pending migrations as the database owner, then exits. It also lets the app's own
+  # role, basewyse_server, sign in with APP_DATABASE_PASSWORD (docs/database-roles.md).
+  migrate:
+    build: .
+    image: basewyse/basewyse:latest
+    command: ["node", "migrate.mjs"]
+    restart: "no"
+    environment:
+      MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:-postgres://basewyse:${POSTGRES_PASSWORD}@postgres:5432/basewyse}
+      APP_DATABASE_PASSWORD: ${APP_DATABASE_PASSWORD:?Set APP_DATABASE_PASSWORD in .env, see .env.example}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   app:
     build: .
     image: basewyse/basewyse:latest
     restart: unless-stopped
     ports:
       - "${APP_PORT:-3000}:3000"
-    # SMTP_* come from .env: sign-in links go out through your own mail server.
+    # SMTP_* and the rest come from .env: sign-in links go out through your own mail server.
     env_file: .env
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgres://basewyse:${POSTGRES_PASSWORD}@postgres:5432/basewyse}
+      # The app connects as basewyse_server: not a superuser, not the owner, no way around
+      # row-level security. The owner's password stays out of this container.
+      DATABASE_URL: ${DATABASE_URL:-postgres://basewyse_server:${APP_DATABASE_PASSWORD}@postgres:5432/basewyse}
+      POSTGRES_PASSWORD: ""
+      MIGRATION_DATABASE_URL: ""
+      SKIP_MIGRATIONS: "1"
       REDIS_URL: ${REDIS_URL:-redis://valkey:6379}
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3000}
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       valkey:
