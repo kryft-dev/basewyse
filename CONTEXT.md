@@ -73,6 +73,14 @@ _Avoid_: lead, person (in code), stakeholder
 Work being pursued with a company. Moves through stages: lead, contacted, proposal, won, lost. Winning it offers to create the project.
 _Avoid_: opportunity, lead (as a noun for the deal), sale
 
+**Stage**:
+Where a deal is on the pipeline: lead, contacted, proposal, won, or lost. Won and lost close it; a lost deal says why.
+_Avoid_: status (statuses belong to tasks), step, phase
+
+**Deal owner**:
+The member pursuing a deal. Never a client. Staff see the deals they own; owners and admins see them all.
+_Avoid_: salesperson, rep, assignee (assignees belong to tasks)
+
 **Pipeline**:
 The board of deals by stage.
 _Avoid_: funnel, sales board
