@@ -1,6 +1,6 @@
 // End-to-end check of a running stack: magic-link sign-in through Mailpit, a workspace, a task
-// in the inbox, a second session that hears about it over the realtime socket, and a project
-// with a task that shows in My work.
+// in the inbox, a second session that hears about it over the realtime socket, a project
+// with a task that shows in My work, and a deal won into a project.
 //
 //   vp run @basewyse/api#smoke   # against `vp run dev`, or the stack started with docker-compose.dev.yml
 //
@@ -196,6 +196,38 @@ assert(
   "the project page shows its company and its task",
 );
 step("started a project for a company; its task shows in My work and on the project page");
+
+const deal = await api.deal.create({
+  title: "Oro shop",
+  companyId: oro.id,
+  valueMinor: 1_500_000,
+  currency: "USD",
+  stage: "proposal",
+});
+assert(
+  await waitFor(live.messages, deal.id),
+  "the second session got a deal.changed event for the new deal",
+);
+assert(
+  (await api.deal.list()).some((one) => one.id === deal.id && one.stage === "proposal"),
+  "the Pipeline shows the deal in its stage",
+);
+const won = await api.deal.win({
+  id: deal.id,
+  reason: "Smoke test",
+  project: { mode: "create" },
+});
+assert(won.stage === "won" && won.project !== null, "winning the deal started its project");
+const wonProject = await api.project.get({ id: won.project.id });
+assert(
+  wonProject.name === "Oro shop" && wonProject.company?.id === oro.id,
+  "the deal's project is for its company and carries its name",
+);
+assert(
+  await waitFor(live.messages, won.project.id),
+  "the second session got a project.changed event for the won deal's project",
+);
+step("won a deal into a project for its company; the socket heard about both");
 
 const openApi = OpenApiDocument.parse(await (await fetch(`${BASE_URL}/api/v1/spec.json`)).json());
 assert("/inbox" in openApi.paths, "the OpenAPI document lists /inbox");
