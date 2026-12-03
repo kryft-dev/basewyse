@@ -1,0 +1,43 @@
+import { membership, user } from "@basewyse/db/schema";
+import { ORPCError, os } from "@orpc/server";
+import { and, eq } from "drizzle-orm";
+
+import type { ApiContext } from "./context.ts";
+
+export const base = os.$context<ApiContext>();
+
+/** Procedures for a signed-in user. */
+export const authed = base.use(async ({ context, next }) => {
+  const result = await context.auth.api.getSession({ headers: context.headers });
+  if (!result) {
+    throw new ORPCError("UNAUTHORIZED", { message: "Sign in first." });
+  }
+  return next({ context: { session: result.session, user: result.user } });
+});
+
+/**
+ * Procedures inside the caller's active workspace. Checks the caller is a member, and hands
+ * the procedure `inWorkspace`, which runs queries under row-level security for that workspace.
+ */
+export const workspaceProcedure = authed.use(async ({ context, next }) => {
+  const workspaceId = context.session.activeOrganizationId;
+  if (!workspaceId) {
+    throw new ORPCError("PRECONDITION_FAILED", { message: "Choose a workspace first." });
+  }
+  const [row] = await context.database.db
+    .select({ id: membership.id, role: membership.role, name: user.name })
+    .from(membership)
+    .innerJoin(user, eq(user.id, membership.userId))
+    .where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, context.user.id)));
+  if (!row) {
+    throw new ORPCError("FORBIDDEN", { message: "You are not a member of this workspace." });
+  }
+  return next({
+    context: {
+      workspaceId,
+      membership: row,
+      inWorkspace: <T>(fn: Parameters<typeof context.database.withWorkspace<T>>[1]) =>
+        context.database.withWorkspace(workspaceId, fn),
+    },
+  });
+});
