@@ -10,3 +10,4 @@ export {
   workspaceChannel,
 } from "./realtime.ts";
 export { router, type Router } from "./router.ts";
+export { authorizeSocket, type SocketAccess } from "./socket.ts";

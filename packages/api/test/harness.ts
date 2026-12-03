@@ -28,8 +28,8 @@ export const auth = createAuth({
   sendMagicLink: async () => {},
 });
 
-/** A fresh user with a session, and an API client acting as them. Addresses are on example.com. */
-export async function signIn(label: string) {
+/** A fresh user with a session. Addresses are on example.com. */
+export async function newSession(label: string) {
   const ctx = await auth.$context;
   const email = `${label}-${crypto.randomUUID().slice(0, 8)}@example.com`;
   const user = await ctx.internalAdapter.createUser(
@@ -37,7 +37,16 @@ export async function signIn(label: string) {
     { method: "magic-link" },
   );
   const session = await ctx.internalAdapter.createSession(user.id);
-  return clientFor(new Headers({ authorization: `Bearer ${session.token}` }));
+  return {
+    user,
+    token: session.token,
+    headers: new Headers({ authorization: `Bearer ${session.token}` }),
+  };
+}
+
+/** A fresh user with a session, and an API client acting as them. */
+export async function signIn(label: string) {
+  return clientFor((await newSession(label)).headers);
 }
 
 export function clientFor(headers: Headers) {
