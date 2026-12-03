@@ -11,14 +11,20 @@ Basewyse is early and under active development. Nothing here is ready to use yet
 
 ## Run it yourself
 
-You need Docker.
+You need Docker and an SMTP server to send sign-in emails.
 
 ```sh
-cp .env.example .env   # then set POSTGRES_PASSWORD and BETTER_AUTH_SECRET in it
+cp .env.example .env   # then set POSTGRES_PASSWORD, BETTER_AUTH_SECRET and SMTP_* in it
 docker compose up -d
 ```
 
-Open http://localhost:3000 and sign in with your email. Until you point `SMTP_*` in `.env` at a real mail server, sign-in emails go to the bundled Mailpit at http://localhost:8025. Set `BETTER_AUTH_URL` to the address people will open, because sign-in links point there.
+Open http://localhost:3000 and sign in with your email. Set `BETTER_AUTH_URL` to the address people will open, because sign-in links point there.
+
+To try it without a mail server, start it with the development file too. It catches every email in Mailpit, at http://localhost:58025:
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+```
 
 The app applies database migrations each time it starts. The API is described in [docs/api.md](docs/api.md), with a live reference at `/api/v1/docs`.
 

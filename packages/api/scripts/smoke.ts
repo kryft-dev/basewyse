@@ -1,8 +1,9 @@
 // End-to-end check of a running stack: magic-link sign-in through Mailpit, a workspace, a task
 // in the inbox, and a second session that hears about it over the realtime socket.
 //
-//   vp run @basewyse/api#smoke                       # against `docker compose up` (app :3000, Mailpit :8025)
-//   MAILPIT_URL=http://localhost:58025 vp run @basewyse/api#smoke   # against `vp run dev`
+//   vp run @basewyse/api#smoke   # against `vp run dev`, or the stack started with docker-compose.dev.yml
+//
+// Mail must go to Mailpit (docker-compose.dev.yml, :58025); set MAILPIT_URL if it is elsewhere.
 //
 // It signs in as a new address on example.com each run, so it never emails anyone real.
 import { z } from "zod";
@@ -10,7 +11,7 @@ import { z } from "zod";
 import { createApiClient } from "../src/client.ts";
 
 const BASE_URL = process.env.BASE_URL ?? "http://localhost:3000";
-const MAILPIT_URL = process.env.MAILPIT_URL ?? "http://localhost:8025";
+const MAILPIT_URL = process.env.MAILPIT_URL ?? "http://localhost:58025";
 const email = `smoke-${Date.now()}@example.com`;
 
 function step(message: string) {

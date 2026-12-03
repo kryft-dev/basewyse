@@ -1,15 +1,32 @@
-# For `vp run dev` and the tests: publishes Postgres, Valkey and Mailpit on localhost,
-# on unusual ports so they do not clash with other projects.
+# Development only, never production. Publishes Postgres and Valkey on localhost on unusual
+# ports so they do not clash with other projects, and adds Mailpit, which catches every email.
 #   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres valkey mailpit
+# Mailpit shows the mail at http://localhost:58025 and takes SMTP on localhost:51025.
 
 services:
+  # Only when the whole stack runs in Docker with this file: mail goes to Mailpit.
+  app:
+    environment:
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+    depends_on:
+      mailpit:
+        condition: service_healthy
+
   postgres:
     ports:
       - "127.0.0.1:55432:5432"
   valkey:
     ports:
       - "127.0.0.1:56379:6379"
+
   mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
     ports:
       - "127.0.0.1:51025:1025"
       - "127.0.0.1:58025:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      retries: 10

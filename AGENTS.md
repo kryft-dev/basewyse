@@ -41,7 +41,8 @@ vp check                       # format, lint and type check
 vp run -r test                 # API tests, against the dev Postgres and Valkey from apps/app/.env.local
 vp run -r build                # build every package
 vp run @basewyse/api#smoke     # end-to-end check of a running stack: sign-in via Mailpit, tasks, the socket
-docker compose up -d --build   # the full stack: app, Postgres, Valkey, Mailpit (copy .env.example to .env first)
+docker compose up -d --build   # the full stack: app, Postgres, Valkey; mail via SMTP_* in .env (copy .env.example first)
+                               # add -f docker-compose.yml -f docker-compose.dev.yml to catch mail in Mailpit instead
 ```
 
 ## Agent skills

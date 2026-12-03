@@ -1,5 +1,7 @@
 # Run Basewyse on any machine with Docker: `docker compose up -d`, then open http://localhost:3000.
-# Copy .env.example to .env first and change the secrets.
+# Copy .env.example to .env first, change the secrets, and set SMTP_* to your mail server.
+# To try it without a mail server, add the dev file, which catches mail in Mailpit:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
 
 services:
   app:
@@ -8,20 +10,16 @@ services:
     restart: unless-stopped
     ports:
       - "${APP_PORT:-3000}:3000"
+    # SMTP_* come from .env: sign-in links go out through your own mail server.
     env_file: .env
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgres://basewyse:${POSTGRES_PASSWORD}@postgres:5432/basewyse}
       REDIS_URL: ${REDIS_URL:-redis://valkey:6379}
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3000}
-      # Mail goes to the bundled Mailpit unless .env names a real SMTP server.
-      SMTP_HOST: ${SMTP_HOST:-mailpit}
-      SMTP_PORT: ${SMTP_PORT:-1025}
     depends_on:
       postgres:
         condition: service_healthy
       valkey:
-        condition: service_healthy
-      mailpit:
         condition: service_healthy
 
   postgres:
@@ -45,18 +43,6 @@ services:
       - valkey:/data
     healthcheck:
       test: ["CMD", "valkey-cli", "ping"]
-      interval: 5s
-      retries: 10
-
-  # Catches every email the app sends and shows it at http://localhost:8025.
-  # Point SMTP_* in .env at a real mail server to send mail for real.
-  mailpit:
-    image: axllent/mailpit:latest
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
-    healthcheck:
-      test: ["CMD", "/mailpit", "readyz"]
       interval: 5s
       retries: 10
 
