@@ -21,6 +21,8 @@ People sign in with a link sent by email. There are no passwords.
 3. On the web, the page calls `GET /api/auth/magic-link/verify?token=…`, which sets the session cookie.
 4. If the callback starts with `basewyse://`, the page instead opens that address with `token=…` added, unspent, and the phone app verifies it itself (below).
 
+Asking for links is rate-limited per caller address, and one email address gets at most five links in 15 minutes; past either limit the answer is `429`.
+
 A session lasts thirty days and slides forward as it is used. Sessions are stored in Valkey.
 
 Send the session with every request in one of two ways:

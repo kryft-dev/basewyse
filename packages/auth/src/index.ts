@@ -1,5 +1,5 @@
 import { expo } from "@better-auth/expo";
-import { betterAuth } from "better-auth";
+import { APIError, betterAuth } from "better-auth";
 import type { BetterAuthPlugin } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { bearer, magicLink, organization } from "better-auth/plugins";
@@ -39,6 +39,20 @@ export const PHONE_SCHEME = "basewyse://";
 
 const THIRTY_DAYS = 60 * 60 * 24 * 30;
 
+/** A sign-in link lasts this long, and an address gets at most MAX_LINKS_PER_ADDRESS of them in it. */
+const LINK_LIFETIME = 60 * 15;
+const MAX_LINKS_PER_ADDRESS = 5;
+
+/**
+ * Better Auth limits sign-in requests per caller address, but one inbox can still be flooded from
+ * many addresses, which also burns the instance's mail reputation. Count links per recipient too.
+ */
+async function allowAnotherLink(redis: Redis, email: string) {
+  const key = `auth:magic-link-sent:${email.trim().toLowerCase()}`;
+  const result = await redis.multi().set(key, 0, "EX", LINK_LIFETIME, "NX").incr(key).exec();
+  return Number(result?.[1]?.[1] ?? 1) <= MAX_LINKS_PER_ADDRESS;
+}
+
 export function createAuth(deps: AuthDeps) {
   return betterAuth({
     appName: "Basewyse",
@@ -59,8 +73,17 @@ export function createAuth(deps: AuthDeps) {
     },
     plugins: [
       magicLink({
-        expiresIn: 60 * 15,
-        sendMagicLink: ({ email, url }) => deps.sendMagicLink({ email, url }),
+        expiresIn: LINK_LIFETIME,
+        // Valkey holds a hash, so a copy of its data cannot be turned into sign-ins.
+        storeToken: "hashed",
+        sendMagicLink: async ({ email, url }) => {
+          if (!(await allowAnotherLink(deps.redis, email))) {
+            throw new APIError("TOO_MANY_REQUESTS", {
+              message: "Too many sign-in links for this address. Try again later.",
+            });
+          }
+          await deps.sendMagicLink({ email, url });
+        },
       }),
       organization({
         ac,
