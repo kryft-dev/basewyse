@@ -1,6 +1,6 @@
 # Basewyse logo
 
-The mark is a solid square with an arched doorway cut into its base. It is the agency's home base, with the door open: to clients through the portal, and to everyone through open source.
+The mark is a heavy lowercase "b" with soft corners. Its flat bottom is the base the agency's work stands on. In the main logo the symbol is the first letter of the name, so it reads "basewyse".
 
 ## Files
 
@@ -8,7 +8,7 @@ Everything is in [final/](final/). Use the SVGs wherever you can; the PNGs are f
 
 | File                                                       | Use                                                                 |
 | ---------------------------------------------------------- | ------------------------------------------------------------------- |
-| `svg/basewyse-lockup-{ink,white,black}.svg`                | The main logo: symbol and wordmark side by side                     |
+| `svg/basewyse-lockup-{ink,white,black}.svg`                | The main logo: the symbol as the first letter of the name           |
 | `svg/basewyse-lockup-stacked-{ink,white}.svg`              | Square spaces: social posts, splash screens                         |
 | `svg/basewyse-symbol-{ink,white,black,accent}.svg`         | The symbol alone, where space is tight or the name is already shown |
 | `svg/basewyse-wordmark-{ink,white,black}.svg`              | The name alone, where the symbol is already shown nearby            |
@@ -34,17 +34,19 @@ The logo is always one colour: ink, white or black. The accent appears as the fi
 
 ## Rules
 
-- **Clear space:** keep the height of the doorway's arch (16 % of the symbol's height) clear on every side.
+- **Clear space:** keep the width of the stem (30 % of the symbol's height) clear on every side.
 - **Minimum size:** symbol 16 px on screen or 5 mm in print. Lockup 96 px or 25 mm wide. Below that, use the symbol alone.
-- **Don't** stretch, rotate, outline, add shadows or gradients, put anything inside the doorway, change the doorway's shape or retype the wordmark.
+- **Don't** stretch, rotate, outline, add shadows or gradients, fill the counter (the hole in the bowl), set the symbol next to a full "basewyse" so it reads "b basewyse", or retype the wordmark.
 - **White-label:** an agency's white-labelled instance shows its own logo. Basewyse appears only as a small "Powered by" credit, and only where the licence requires it.
 
 ## Construction
 
-The symbol sits on a 100-unit grid with sharp corners: `M0 0H100V100H66V60A16 16 0 0 0 34 60V100H0Z`. The doorway is 32 units wide, centred, with a half-circle arch whose top is 44 units from the top edge.
+The symbol sits on a 100-unit grid. The stem is 30 units wide and runs the full height. The bowl is 62 units high, from 38 to 100, and its right side is a half circle. Its counter is a 22-unit stadium. The stem's corners and the bottom-left corner have a 10-unit radius, the inner corner where stem meets bowl an 8-unit fillet, and the counter's left corners 4 units. Path, filled even-odd:
 
-The wordmark is Inter Tight SemiBold, lowercase, outlined, with −0.035em tracking and the w–y pair tightened a further 30 units. In the lockup the wordmark is 80 % of the symbol's height, 30 units from it, with its x-height centred on the symbol. Inter Tight is licensed under the SIL Open Font License 1.1, which allows logos built from its outlines.
+`M0 10A10 10 0 0 1 10 0H20A10 10 0 0 1 30 10V30A8 8 0 0 0 38 38H69A31 31 0 0 1 69 100H10A10 10 0 0 1 0 90ZM34 58H66A11 11 0 0 1 66 80H34A4 4 0 0 1 30 76V62A4 4 0 0 1 34 58Z`
+
+The wordmark is Geist Bold, lowercase, outlined, with −0.04em tracking. In the main lockup the symbol replaces the "b": the bowl's height matches the x-height, the shared baseline is the symbol's flat bottom, and the "a" sits 9 units from the bowl. Geist is © Vercel and licensed under the SIL Open Font License 1.1, which allows logos built from its outlines.
 
 ## Motion
 
-Entry: the square fades in, then the doorway opens as its arch rises from the base (about 400 ms). Exit: the reverse. Not built yet.
+Entry: the stem rises from the base, then the bowl rolls out to the right (about 400 ms). Exit: the reverse. Not built yet.

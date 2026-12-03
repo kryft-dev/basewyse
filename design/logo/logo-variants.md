@@ -1,6 +1,6 @@
 # Basewyse logo: round 2 candidates
 
-**Decided 2026-12-03: 04 Open door.** The final mark and its files are in [final/](final/), with usage rules in [README.md](README.md). This page records the round that chose it.
+**Decided 2026-12-03: 05 Block b, with rounded corners.** Open door was chosen first, then dropped the same day for Block b; the dislike of sharp corners applies to both. The final mark and its files are in [final/](final/), with usage rules in [README.md](README.md). In the final lockup the symbol is the first letter of the name, which answers the "b basewyse" doubling. This page records the round that chose it.
 
 **Positioning the marks serve:** your agency's home base, one open app from the first deal to the final invoice. Built by an agency for agencies, open source, and you own your data.
 

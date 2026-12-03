@@ -20,6 +20,7 @@ CONTEXT.md      the glossary, use its words in code, UI and issues
 - **One API:** reads and writes go through oRPC procedures, which the web app, the phone app and the public API all share. See `docs/adr/0007-orpc-is-the-one-api.md`.
 - **Portable:** no vendor-only runtime features. Neon is just a Postgres connection string, Valkey can be swapped for Redis, files go to any S3-compatible store. See `docs/adr/0005-one-docker-image-on-node-and-postgres.md`.
 - **Tenancy:** every table carries `workspace_id`, and row-level security backs it up.
+- **Design:** Liquid Glass on web, Android and iOS, rounded corners everywhere, no sharp corners. Logo rules are in `design/logo/README.md`. See `docs/adr/0013-liquid-glass-on-every-platform.md`.
 - **Phone app:** read `apps/mobile/AGENTS.md` first. Add Expo packages with `npx expo install`, not `vp add`, so versions match the SDK.
 
 ## Commands
