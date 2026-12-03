@@ -1,6 +1,7 @@
 import { createAuth } from "@basewyse/auth";
 import { createDatabase } from "@basewyse/db";
-import { createRouterClient } from "@orpc/server";
+import { membership } from "@basewyse/db/schema";
+import { createRouterClient, ORPCError } from "@orpc/server";
 import { Redis } from "ioredis";
 
 import type { RealtimeEvent } from "../src/index.ts";
@@ -67,4 +68,34 @@ export function clientFor(headers: Headers) {
 export async function closeAll() {
   await database.close();
   redis.disconnect();
+}
+
+/** The error code a call fails with, or "no error". */
+export async function errorCode(promise: Promise<unknown>): Promise<string> {
+  try {
+    await promise;
+  } catch (error) {
+    return error instanceof ORPCError ? String(error.code) : String(error);
+  }
+  return "no error";
+}
+
+/** An owner's new workspace, and a way to bring more people into it with a role. */
+export async function agency(name = "Agency") {
+  const owner = await signIn("owner");
+  const ws = await owner.workspace.create({ name });
+  const ownerId = (await owner.inbox.list()).membershipId;
+  async function join(label: string, role: "admin" | "staff" | "client") {
+    const session = await newSession(label);
+    const [row] = await database.db
+      .insert(membership)
+      .values({ workspaceId: ws.id, userId: session.user.id, role })
+      .returning({ id: membership.id });
+    await auth.api.setActiveOrganization({
+      body: { organizationId: ws.id },
+      headers: session.headers,
+    });
+    return { api: clientFor(session.headers), id: row.id };
+  }
+  return { owner, ownerId, ws, join };
 }

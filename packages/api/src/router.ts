@@ -3,6 +3,7 @@ import { ORPCError } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
+import { Deal, dealProcedures, loadDeals, overdueDealsOf } from "./pipeline.ts";
 import { authed, staffProcedure } from "./procedures.ts";
 import {
   companyProcedures,
@@ -112,8 +113,9 @@ export const router = {
 
   inbox: {
     /**
-     * The caller's inbox in the active workspace. `items` is Needs you: open tasks on the caller,
-     * newest first. `waitingOnOthers`: open tasks the caller made that are on other people.
+     * The caller's inbox in the active workspace. Needs you is `items`, open tasks on the caller,
+     * newest first, and `deals`, the caller's open deals past their expected close date.
+     * `waitingOnOthers`: open tasks the caller made that are on other people.
      */
     list: staffProcedure
       .route({ method: "GET", path: "/inbox", summary: "Your inbox" })
@@ -121,6 +123,7 @@ export const router = {
         z.object({
           membershipId: z.uuid(),
           items: z.array(TaskItem),
+          deals: z.array(Deal),
           waitingOnOthers: z.array(TaskItem),
         }),
       )
@@ -128,6 +131,7 @@ export const router = {
         context.inWorkspace(async (tx) => ({
           membershipId: context.membership.id,
           items: await loadTaskItems(tx, openTasksOn(context.membership.id)),
+          deals: await loadDeals(tx, context, overdueDealsOf(context.membership.id)),
           waitingOnOthers: await loadTaskItems(tx, waitingOnOthers(tx, context.membership.id)),
         })),
       ),
@@ -138,6 +142,7 @@ export const router = {
   company: companyProcedures,
   project: projectProcedures,
   task: taskProcedures,
+  deal: dealProcedures,
 };
 
 export type Router = typeof router;

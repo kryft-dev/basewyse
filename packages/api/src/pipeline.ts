@@ -1,0 +1,534 @@
+// Deals and the Pipeline (CONTEXT.md: Deal, Pipeline).
+//
+// Who sees what:
+// - Client members get nothing here: every procedure is a staffProcedure. The portal never shows
+//   the pipeline.
+// - Owners and admins see and run every deal, add companies for them, and start the project a
+//   won deal becomes.
+// - Staff see and work the deals they own: add them for an existing company, move them, win and
+//   lose them. Starting a project stays with owners and admins, as everywhere else.
+import type { Transaction } from "@basewyse/db";
+import {
+  company,
+  deal,
+  dealStage,
+  membership,
+  project,
+  projectMember,
+  user,
+} from "@basewyse/db/schema";
+import type { DealStage } from "@basewyse/db/schema";
+import { ORPCError } from "@orpc/server";
+import { and, asc, eq, inArray, isNotNull, lt, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
+import { z } from "zod";
+
+import type { ApiContext } from "./context.ts";
+import { doesTheWork, staffProcedure } from "./procedures.ts";
+import type { Caller } from "./work.ts";
+import {
+  announce,
+  CompanyRef,
+  displayName,
+  leadsOnly,
+  leadsWorkspace,
+  Name,
+  Person,
+} from "./work.ts";
+
+// ---------------------------------------------------------------------------------------------
+// Shapes
+
+const Stage = z.enum(dealStage.enumValues);
+/** The stages a deal is still being pursued in. Won and lost are reached by winning and losing it. */
+export const OPEN_STAGES = [
+  "lead",
+  "contacted",
+  "proposal",
+] as const satisfies ReadonlyArray<DealStage>;
+const OpenStage = z.enum(OPEN_STAGES);
+
+/** Minor units (cents), so 1,234.50 is 123450. Up to a hundred billion in major units. */
+const ValueMinor = z.number().int().min(0).max(10_000_000_000_000);
+const Currency = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z]{3}$/, "Use a three-letter currency code, such as USD.");
+const Day = z.iso.date();
+const Description = z.string().trim().max(5000);
+const Reason = z.string().trim().min(1).max(500);
+
+export const Deal = z.object({
+  id: z.uuid(),
+  title: z.string(),
+  stage: Stage,
+  valueMinor: z.number().int(),
+  currency: z.string(),
+  /** A calendar day, `YYYY-MM-DD`. */
+  expectedCloseOn: z.string().nullable(),
+  description: z.string(),
+  /** Why it was won or lost. */
+  closedReason: z.string().nullable(),
+  closedAt: z.date().nullable(),
+  company: CompanyRef,
+  owner: Person,
+  /** The project a won deal became or was linked to. */
+  project: z.object({ id: z.uuid(), name: z.string() }).nullable(),
+  /** Still open and past its expected close date. */
+  overdue: z.boolean(),
+  createdAt: z.date(),
+  updatedAt: z.date(),
+});
+export type Deal = z.infer<typeof Deal>;
+
+const DealPage = Deal.extend({
+  /** May give the deal to someone else (owners and admins). */
+  canReassign: z.boolean(),
+  /** May start or link the project when it is won (owners and admins). */
+  canStartProject: z.boolean(),
+  /** The company's projects, to link a won deal to one of them. */
+  companyProjects: z.array(z.object({ id: z.uuid(), name: z.string(), status: z.string() })),
+});
+
+/** What to do about the project when a deal is won. */
+const ProjectChoice = z.discriminatedUnion("mode", [
+  z.object({
+    mode: z.literal("create"),
+    /** Defaults to the deal's title. */
+    name: Name.optional(),
+    /** Put on as contributors, besides the winner and the deal's owner, who manage it. */
+    memberIds: z.array(z.uuid()).max(50).optional(),
+  }),
+  z.object({ mode: z.literal("link"), projectId: z.uuid() }),
+]);
+
+// ---------------------------------------------------------------------------------------------
+// Reading deals
+
+/** Today in the database's clock, so "overdue" means the same on every app instance. */
+const isOverdue = sql<boolean>`coalesce(${deal.stage} in ('lead', 'contacted', 'proposal') and ${deal.expectedCloseOn} < current_date, false)`;
+
+/** Only the deals the caller may see: every deal for owners and admins, their own for staff. */
+const visibleTo = (caller: Caller) =>
+  leadsWorkspace(caller.membership.role) ? undefined : eq(deal.ownerId, caller.membership.id);
+
+/** Deals matching `where` that the caller may see, with their company, owner and project. */
+export async function loadDeals(
+  tx: Transaction,
+  caller: Caller,
+  where?: SQL,
+): Promise<Array<Deal>> {
+  const rows = await tx
+    .select({
+      id: deal.id,
+      title: deal.title,
+      stage: deal.stage,
+      valueMinor: deal.valueMinor,
+      currency: deal.currency,
+      expectedCloseOn: deal.expectedCloseOn,
+      description: deal.description,
+      closedReason: deal.closedReason,
+      closedAt: deal.closedAt,
+      createdAt: deal.createdAt,
+      updatedAt: deal.updatedAt,
+      overdue: isOverdue,
+      companyId: company.id,
+      companyName: company.name,
+      ownerId: deal.ownerId,
+      ownerName: user.name,
+      ownerEmail: user.email,
+      projectId: project.id,
+      projectName: project.name,
+    })
+    .from(deal)
+    .innerJoin(company, eq(company.id, deal.companyId))
+    .innerJoin(membership, eq(membership.id, deal.ownerId))
+    .innerJoin(user, eq(user.id, membership.userId))
+    .leftJoin(project, eq(project.id, deal.projectId))
+    .where(and(visibleTo(caller), where))
+    // By stage along the board; soonest to close first, undated last; then oldest first.
+    .orderBy(asc(deal.stage), sql`${deal.expectedCloseOn} asc nulls last`, asc(deal.createdAt));
+  return rows.map(
+    ({
+      companyId,
+      companyName,
+      ownerId,
+      ownerName,
+      ownerEmail,
+      projectId,
+      projectName,
+      ...row
+    }) => ({
+      ...row,
+      company: { id: companyId, name: companyName },
+      owner: { id: ownerId, name: displayName(ownerName, ownerEmail) },
+      project: projectId && projectName ? { id: projectId, name: projectName } : null,
+    }),
+  );
+}
+
+/** The caller's open deals past their expected close date: deal items in Needs you. */
+export const overdueDealsOf = (membershipId: string) =>
+  and(
+    eq(deal.ownerId, membershipId),
+    inArray(deal.stage, [...OPEN_STAGES]),
+    isNotNull(deal.expectedCloseOn),
+    lt(deal.expectedCloseOn, sql`current_date`),
+  );
+
+/** One deal the caller may see and work on. NOT_FOUND otherwise, so other people's deals stay unseen. */
+async function dealForWork(tx: Transaction, caller: Caller, dealId: string) {
+  const [row] = await tx
+    .select()
+    .from(deal)
+    .where(and(eq(deal.id, dealId), visibleTo(caller)));
+  if (!row) {
+    throw new ORPCError("NOT_FOUND", { message: "No such deal in this workspace." });
+  }
+  return row;
+}
+
+async function oneDeal(tx: Transaction, caller: Caller, dealId: string) {
+  const [one] = await loadDeals(tx, caller, eq(deal.id, dealId));
+  return one;
+}
+
+/** Checks a member may own a deal: someone in this workspace who does the work, not a client. */
+async function checkOwner(tx: Transaction, caller: Caller, ownerId: string) {
+  if (ownerId !== caller.membership.id && !leadsWorkspace(caller.membership.role)) {
+    throw new ORPCError("FORBIDDEN", {
+      message: "Only owners and admins can give a deal to someone else.",
+    });
+  }
+  // Row-level security limits this to memberships in the caller's own workspace.
+  const [who] = await tx
+    .select({ role: membership.role })
+    .from(membership)
+    .where(eq(membership.id, ownerId));
+  if (!who || !doesTheWork(who.role)) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "A deal's owner is a member of this workspace who is not a client.",
+    });
+  }
+}
+
+/** A won deal with a project stays won: the work has started. */
+function refuseIfStarted(row: typeof deal.$inferSelect) {
+  if (row.stage === "won" && row.projectId) {
+    throw new ORPCError("CONFLICT", {
+      message: "This deal is won and its project has started, so it stays won.",
+    });
+  }
+}
+
+/**
+ * Starts the project a won deal becomes, or links it to one of its company's projects, and puts
+ * people on it. Runs inside the caller's transaction, so the deal is won with its project or not
+ * at all.
+ */
+async function projectForWonDeal(
+  tx: Transaction,
+  caller: Caller,
+  row: typeof deal.$inferSelect,
+  choice: z.infer<typeof ProjectChoice>,
+): Promise<string> {
+  leadsOnly(caller, "start the project for a won deal");
+  const put = async (projectId: string, membershipId: string, role: "manager" | "contributor") => {
+    await tx
+      .insert(projectMember)
+      .values({ workspaceId: caller.workspaceId, projectId, membershipId, role })
+      .onConflictDoNothing();
+  };
+  // The deal's owner goes on the project too, unless they have since become a client (ADR 0003).
+  const [owner] = await tx
+    .select({ role: membership.role })
+    .from(membership)
+    .where(eq(membership.id, row.ownerId));
+  const ownerWorks = owner !== undefined && doesTheWork(owner.role);
+  if (choice.mode === "link") {
+    const [found] = await tx
+      .select({ id: project.id, companyId: project.companyId })
+      .from(project)
+      .where(eq(project.id, choice.projectId));
+    if (!found || found.companyId !== row.companyId) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "Link the deal to one of its own company's projects.",
+      });
+    }
+    if (ownerWorks) {
+      await put(found.id, row.ownerId, "contributor");
+    }
+    return found.id;
+  }
+  const [created] = await tx
+    .insert(project)
+    .values({
+      workspaceId: caller.workspaceId,
+      companyId: row.companyId,
+      name: choice.name ?? row.title,
+      createdById: caller.membership.id,
+    })
+    .returning({ id: project.id });
+  const projectId = created.id;
+  // The winner and the deal's owner run it, as whoever starts a project manages it.
+  await put(projectId, caller.membership.id, "manager");
+  if (ownerWorks) {
+    await put(projectId, row.ownerId, "manager");
+  }
+  const others = [...new Set(choice.memberIds ?? [])];
+  if (others.length > 0) {
+    const found = await tx
+      .select({ id: membership.id, role: membership.role })
+      .from(membership)
+      .where(inArray(membership.id, others));
+    if (found.length !== others.length || !found.every((one) => doesTheWork(one.role))) {
+      // Thrown after the project was inserted: the transaction takes it back with everything else.
+      throw new ORPCError("BAD_REQUEST", {
+        message:
+          "Only members who are not clients go on a project. Clients see it through their company.",
+      });
+    }
+    for (const id of others) {
+      await put(projectId, id, "contributor");
+    }
+  }
+  return projectId;
+}
+
+async function announceDeal(context: ApiContext & Caller, dealId: string) {
+  await announce(context, { type: "deal.changed", workspaceId: context.workspaceId, dealId });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Procedures
+
+export const dealProcedures = {
+  /** The Pipeline: every deal the caller may see, by stage. */
+  list: staffProcedure
+    .route({ method: "GET", path: "/deals", summary: "List deals (the Pipeline)" })
+    .output(z.array(Deal))
+    .handler(({ context }) => context.inWorkspace((tx) => loadDeals(tx, context))),
+
+  /** One deal, with what the caller may do to it and its company's projects. */
+  get: staffProcedure
+    .route({ method: "GET", path: "/deals/{id}", summary: "A deal" })
+    .input(z.object({ id: z.uuid() }))
+    .output(DealPage)
+    .handler(({ input, context }) =>
+      context.inWorkspace(async (tx) => {
+        const row = await dealForWork(tx, context, input.id);
+        const lead = leadsWorkspace(context.membership.role);
+        const companyProjects = lead
+          ? await tx
+              .select({ id: project.id, name: project.name, status: project.status })
+              .from(project)
+              .where(eq(project.companyId, row.companyId))
+              .orderBy(asc(sql`lower(${project.name})`))
+          : [];
+        return {
+          ...(await oneDeal(tx, context, input.id)),
+          canReassign: lead,
+          canStartProject: lead,
+          companyProjects,
+        };
+      }),
+    ),
+
+  /**
+   * Adds a deal for a company: an existing one by `companyId`, or a new one by `companyName`
+   * (owners and admins). Staff add deals they own; owners and admins may give it to anyone.
+   */
+  create: staffProcedure
+    .route({ method: "POST", path: "/deals", summary: "Add a deal" })
+    .input(
+      z
+        .object({
+          title: Name,
+          companyId: z.uuid().optional(),
+          companyName: Name.optional(),
+          valueMinor: ValueMinor.default(0),
+          currency: Currency.default("USD"),
+          ownerId: z.uuid().optional(),
+          stage: OpenStage.default("lead"),
+          expectedCloseOn: Day.nullable().optional(),
+          description: Description.optional(),
+        })
+        .refine((value) => (value.companyId === undefined) !== (value.companyName === undefined), {
+          message: "Give either companyId or companyName.",
+        }),
+    )
+    .output(Deal)
+    .handler(async ({ input, context }) => {
+      let newCompanyId: string | undefined;
+      const created = await context.inWorkspace(async (tx) => {
+        const ownerId = input.ownerId ?? context.membership.id;
+        await checkOwner(tx, context, ownerId);
+        let companyId: string;
+        if (input.companyName !== undefined) {
+          leadsOnly(context, "add companies");
+          const [row] = await tx
+            .insert(company)
+            .values({
+              workspaceId: context.workspaceId,
+              name: input.companyName,
+              createdById: context.membership.id,
+            })
+            .returning({ id: company.id });
+          companyId = newCompanyId = row.id;
+        } else {
+          const [found] = input.companyId
+            ? await tx
+                .select({ id: company.id })
+                .from(company)
+                .where(eq(company.id, input.companyId))
+            : [];
+          if (!found) {
+            throw new ORPCError("BAD_REQUEST", { message: "No such company in this workspace." });
+          }
+          companyId = found.id;
+        }
+        const [row] = await tx
+          .insert(deal)
+          .values({
+            workspaceId: context.workspaceId,
+            companyId,
+            title: input.title,
+            valueMinor: input.valueMinor,
+            currency: input.currency,
+            ownerId,
+            stage: input.stage,
+            expectedCloseOn: input.expectedCloseOn ?? null,
+            description: input.description ?? "",
+            createdById: context.membership.id,
+          })
+          .returning({ id: deal.id });
+        return oneDeal(tx, context, row.id);
+      });
+      if (newCompanyId) {
+        await announce(context, {
+          type: "company.changed",
+          workspaceId: context.workspaceId,
+          companyId: newCompanyId,
+        });
+      }
+      await announceDeal(context, created.id);
+      return created;
+    }),
+
+  /** Changes a deal's title, value, owner, expected close date or description. */
+  update: staffProcedure
+    .route({ method: "POST", path: "/deals/{id}", summary: "Change a deal" })
+    .input(
+      z.object({
+        id: z.uuid(),
+        title: Name.optional(),
+        valueMinor: ValueMinor.optional(),
+        currency: Currency.optional(),
+        ownerId: z.uuid().optional(),
+        expectedCloseOn: Day.nullable().optional(),
+        description: Description.optional(),
+      }),
+    )
+    .output(Deal)
+    .handler(async ({ input, context }) => {
+      const { id, ...changes } = input;
+      const changed = await context.inWorkspace(async (tx) => {
+        const row = await dealForWork(tx, context, id);
+        if (changes.ownerId !== undefined && changes.ownerId !== row.ownerId) {
+          if (!leadsWorkspace(context.membership.role)) {
+            throw new ORPCError("FORBIDDEN", {
+              message: "Only owners and admins can give a deal to someone else.",
+            });
+          }
+          await checkOwner(tx, context, changes.ownerId);
+        }
+        await tx
+          .update(deal)
+          .set({ ...changes, updatedAt: new Date() })
+          .where(eq(deal.id, id));
+        return oneDeal(tx, context, id);
+      });
+      await announceDeal(context, id);
+      return changed;
+    }),
+
+  /** Moves a deal to an open stage on the board. A lost deal moved back is open again. */
+  move: staffProcedure
+    .route({ method: "POST", path: "/deals/{id}/stage", summary: "Move a deal to a stage" })
+    .input(z.object({ id: z.uuid(), stage: OpenStage }))
+    .output(Deal)
+    .handler(async ({ input, context }) => {
+      const moved = await context.inWorkspace(async (tx) => {
+        const row = await dealForWork(tx, context, input.id);
+        refuseIfStarted(row);
+        await tx
+          .update(deal)
+          .set({ stage: input.stage, closedAt: null, closedReason: null })
+          .where(eq(deal.id, input.id));
+        return oneDeal(tx, context, input.id);
+      });
+      await announceDeal(context, input.id);
+      return moved;
+    }),
+
+  /**
+   * Wins a deal, with an optional reason. `project` starts its project for the deal's company
+   * (`create`) or links one of the company's projects (`link`), in the same transaction: the deal
+   * is won with its project or not at all. Owners and admins only, for the project. Calling it
+   * again on a won deal with no project starts or links one.
+   */
+  win: staffProcedure
+    .route({ method: "POST", path: "/deals/{id}/win", summary: "Win a deal" })
+    .input(z.object({ id: z.uuid(), reason: Reason.optional(), project: ProjectChoice.optional() }))
+    .output(Deal)
+    .handler(async ({ input, context }) => {
+      const won = await context.inWorkspace(async (tx) => {
+        const row = await dealForWork(tx, context, input.id);
+        if (row.stage === "won" && row.projectId && input.project) {
+          throw new ORPCError("CONFLICT", { message: "This deal already has its project." });
+        }
+        const projectId = input.project
+          ? await projectForWonDeal(tx, context, row, input.project)
+          : row.projectId;
+        await tx
+          .update(deal)
+          .set({
+            stage: "won",
+            closedAt: row.stage === "won" ? row.closedAt : new Date(),
+            closedReason: input.reason ?? (row.stage === "won" ? row.closedReason : null),
+            projectId,
+          })
+          .where(eq(deal.id, input.id));
+        return oneDeal(tx, context, input.id);
+      });
+      if (input.project && won.project) {
+        await announce(context, {
+          type: "project.changed",
+          workspaceId: context.workspaceId,
+          projectId: won.project.id,
+        });
+      }
+      await announceDeal(context, input.id);
+      return won;
+    }),
+
+  /** Loses a deal, saying why. */
+  lose: staffProcedure
+    .route({ method: "POST", path: "/deals/{id}/lose", summary: "Lose a deal" })
+    .input(z.object({ id: z.uuid(), reason: Reason }))
+    .output(Deal)
+    .handler(async ({ input, context }) => {
+      const lost = await context.inWorkspace(async (tx) => {
+        const row = await dealForWork(tx, context, input.id);
+        refuseIfStarted(row);
+        await tx
+          .update(deal)
+          .set({ stage: "lost", closedAt: new Date(), closedReason: input.reason })
+          .where(eq(deal.id, input.id));
+        return oneDeal(tx, context, input.id);
+      });
+      await announceDeal(context, input.id);
+      return lost;
+    }),
+};

@@ -71,7 +71,7 @@ const ProjectStatus = z.enum(projectStatus.enumValues);
 const ProjectRoleSchema = z.enum(projectRole.enumValues);
 
 /** A member as other members see them. `id` is the membership. */
-const Person = z.object({ id: z.uuid(), name: z.string() });
+export const Person = z.object({ id: z.uuid(), name: z.string() });
 
 export const Task = z.object({
   id: z.uuid(),
@@ -93,7 +93,7 @@ export const TaskItem = Task.extend({
 });
 export type TaskItem = z.infer<typeof TaskItem>;
 
-const CompanyRef = z.object({ id: z.uuid(), name: z.string() });
+export const CompanyRef = z.object({ id: z.uuid(), name: z.string() });
 
 const Company = CompanyRef.extend({ projectCount: z.number().int(), createdAt: z.date() });
 
@@ -125,7 +125,7 @@ const ProjectPage = ProjectSummary.extend({
 // Reading tasks
 
 /** The caller, as the procedures below need them. */
-interface Caller {
+export interface Caller {
   workspaceId: string;
   membership: { id: string; role: string };
 }
@@ -414,13 +414,13 @@ async function projectSummaries(tx: Transaction, caller: Caller, where?: SQL) {
 // ---------------------------------------------------------------------------------------------
 // Procedures
 
-const leadsOnly = (caller: Caller, what: string) => {
+export const leadsOnly = (caller: Caller, what: string) => {
   if (!leadsWorkspace(caller.membership.role)) {
     throw new ORPCError("FORBIDDEN", { message: `Only owners and admins can ${what}.` });
   }
 };
 
-const Name = z.string().trim().min(1).max(120);
+export const Name = z.string().trim().min(1).max(120);
 
 export const member = {
   /** The workspace's members who do the work, to put on projects and tasks. Clients are left out. */

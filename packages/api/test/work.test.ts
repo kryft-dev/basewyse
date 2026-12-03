@@ -6,42 +6,12 @@ import {
   task,
   taskAssignee,
 } from "@basewyse/db/schema";
-import { ORPCError } from "@orpc/server";
 import { sql } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
-import { auth, clientFor, closeAll, database, events, newSession, signIn } from "./harness.ts";
+import { agency, closeAll, database, errorCode, events } from "./harness.ts";
 
 afterAll(closeAll);
-
-async function errorCode(promise: Promise<unknown>): Promise<string> {
-  try {
-    await promise;
-  } catch (error) {
-    return error instanceof ORPCError ? String(error.code) : String(error);
-  }
-  return "no error";
-}
-
-/** An owner's new workspace, and a way to bring more people into it with a role. */
-async function agency(name = "Agency") {
-  const owner = await signIn("owner");
-  const ws = await owner.workspace.create({ name });
-  const ownerId = (await owner.inbox.list()).membershipId;
-  async function join(label: string, role: "admin" | "staff" | "client") {
-    const session = await newSession(label);
-    const [row] = await database.db
-      .insert(membership)
-      .values({ workspaceId: ws.id, userId: session.user.id, role })
-      .returning({ id: membership.id });
-    await auth.api.setActiveOrganization({
-      body: { organizationId: ws.id },
-      headers: session.headers,
-    });
-    return { api: clientFor(session.headers), id: row.id };
-  }
-  return { owner, ownerId, ws, join };
-}
 
 describe("companies and projects", () => {
   it("lets an owner add a company, start a project for it and see it listed", async () => {
