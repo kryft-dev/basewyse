@@ -87,7 +87,9 @@ function DealRow({ deal, first }: { deal: Deal; first: boolean }) {
   const closed = deal.stage === "won" || deal.stage === "lost";
   const note =
     deal.stage === "won"
-      ? (deal.project?.name ?? "No project yet")
+      ? deal.project
+        ? `Project · ${deal.project.name}`
+        : "No project yet"
       : deal.stage === "lost"
         ? (deal.closedReason ?? "")
         : deal.expectedCloseOn

@@ -11,6 +11,7 @@ import { describeError } from "@/lib/api";
 import type { ApiClient } from "@/lib/api";
 import { formatDay, formatMoney, hasStarted, OPEN_STAGES, stageWords } from "@/lib/deals";
 import type { DealPage, OpenStage } from "@/lib/deals";
+import { useInbox } from "@/lib/inbox";
 import { useLiveQuery } from "@/lib/live-query";
 import { useSession } from "@/lib/session";
 import { colors, shadow } from "@/lib/theme";
@@ -41,6 +42,7 @@ export default function DealSheet() {
 
 function DealActions({ deal, reload }: { deal: DealPage; reload: () => void }) {
   const { api } = useSession();
+  const { membershipId } = useInbox();
   const [mode, setMode] = useState<Mode>("actions");
   const [reason, setReason] = useState("");
   const [startProject, setStartProject] = useState(true);
@@ -154,7 +156,10 @@ function DealActions({ deal, reload }: { deal: DealPage; reload: () => void }) {
             <View style={styles.choiceText}>
               <Text style={styles.choiceTitle}>Start the project</Text>
               <Text style={styles.choiceSub}>
-                “{deal.title}” for {deal.company.name}, with {deal.owner.name} managing it.
+                “{deal.title}” for {deal.company.name},{" "}
+                {deal.owner.id === membershipId
+                  ? "with you managing it."
+                  : `with ${deal.owner.name} and you managing it.`}
               </Text>
             </View>
           </Pressable>

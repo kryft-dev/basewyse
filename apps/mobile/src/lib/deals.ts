@@ -66,8 +66,9 @@ export function totalOf(deals: ReadonlyArray<Pick<Deal, "valueMinor" | "currency
   if (sums.size === 0) {
     return null;
   }
+  // Hermes has no toSorted yet, and the array is a fresh copy anyway.
   return [...sums.entries()]
-    .toSorted(([a], [b]) => a.localeCompare(b))
+    .sort(([a], [b]) => a.localeCompare(b))
     .map(([currency, minor]) => formatMoney(minor, currency))
     .join(" + ");
 }
