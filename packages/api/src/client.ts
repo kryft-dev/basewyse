@@ -15,7 +15,7 @@ export interface ApiClientOptions {
   /** Extra headers per request, such as the phone app's session cookie. */
   headers?: () => Record<string, string> | Promise<Record<string, string>>;
   /** `include` on the web so the session cookie goes along. */
-  credentials?: RequestCredentials;
+  credentials?: "include" | "same-origin" | "omit";
 }
 
 export function createApiClient(options: ApiClientOptions): ApiClient {

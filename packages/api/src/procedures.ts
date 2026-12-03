@@ -6,6 +6,20 @@ import type { ApiContext } from "./context.ts";
 
 export const base = os.$context<ApiContext>();
 
+/** The user's membership in a workspace, or undefined if they are not a member. */
+export async function findMembership(
+  database: ApiContext["database"],
+  workspaceId: string,
+  userId: string,
+) {
+  const [row] = await database.db
+    .select({ id: membership.id, role: membership.role, name: user.name })
+    .from(membership)
+    .innerJoin(user, eq(user.id, membership.userId))
+    .where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, userId)));
+  return row;
+}
+
 /** Procedures for a signed-in user. */
 export const authed = base.use(async ({ context, next }) => {
   const result = await context.auth.api.getSession({ headers: context.headers });
@@ -24,11 +38,7 @@ export const workspaceProcedure = authed.use(async ({ context, next }) => {
   if (!workspaceId) {
     throw new ORPCError("PRECONDITION_FAILED", { message: "Choose a workspace first." });
   }
-  const [row] = await context.database.db
-    .select({ id: membership.id, role: membership.role, name: user.name })
-    .from(membership)
-    .innerJoin(user, eq(user.id, membership.userId))
-    .where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, context.user.id)));
+  const row = await findMembership(context.database, workspaceId, context.user.id);
   if (!row) {
     throw new ORPCError("FORBIDDEN", { message: "You are not a member of this workspace." });
   }

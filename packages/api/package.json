@@ -8,7 +8,8 @@
     "./client": "./src/client.ts"
   },
   "scripts": {
-    "test": "vp test run"
+    "test": "vp test run",
+    "smoke": "vpx scripts/smoke.ts"
   },
   "dependencies": {
     "@basewyse/auth": "workspace:*",

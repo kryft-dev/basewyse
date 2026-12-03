@@ -1,4 +1,73 @@
 @import "tailwindcss";
+@import "@fontsource-variable/geist";
+
+/*
+ * Liquid Glass (ADR 0013). Frosted panels float over a soft orange and blue field.
+ * Every colour and radius is a variable, so a white-labelled instance can swap the accent.
+ * No sharp corners anywhere.
+ */
+:root {
+  --bw-ink: #141416;
+  --bw-paper: #f6f5f1;
+  --bw-accent: #f2542d;
+  --bw-accent-ink: #c2361a;
+  --bw-accent-glow: rgb(242 84 45 / 0.32);
+  --bw-on-accent: #ffffff;
+  --bw-muted: rgb(20 20 22 / 0.64);
+  --bw-line: rgb(20 20 22 / 0.1);
+  --bw-field: #eeeef1;
+  --bw-field-image:
+    radial-gradient(40% 50% at 12% 10%, rgb(242 84 45 / 0.38), transparent 70%),
+    radial-gradient(45% 45% at 92% 18%, rgb(255 177 120 / 0.45), transparent 70%),
+    radial-gradient(50% 50% at 70% 95%, rgb(120 170 230 / 0.35), transparent 70%);
+
+  --bw-glass: rgb(255 255 255 / 0.52);
+  --bw-glass-strong: rgb(255 255 255 / 0.72);
+  --bw-glass-solid: rgb(255 255 255 / 0.88);
+  --bw-glass-border: rgb(255 255 255 / 0.75);
+  --bw-glass-blur: blur(24px) saturate(180%);
+  --bw-glass-shadow: 0 10px 30px rgb(20 20 22 / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.95);
+  --bw-control-shadow: 0 1px 2px rgb(20 20 22 / 0.06);
+  --bw-focus: 0 0 0 3px rgb(255 255 255 / 0.9), 0 0 0 5px var(--bw-ink);
+
+  --bw-radius-panel: 32px;
+  --bw-radius-card: 28px;
+  --bw-radius-control: 22px;
+  --bw-radius-small: 16px;
+
+  --bw-font: "Geist Variable", "Geist", ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Reduced transparency: solid panels, no blur (ADR 0013). */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --bw-glass: #ffffff;
+    --bw-glass-strong: #ffffff;
+    --bw-glass-solid: #ffffff;
+    --bw-glass-border: rgb(20 20 22 / 0.12);
+    --bw-glass-blur: none;
+    --bw-field-image: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --bw-muted: rgb(20 20 22 / 0.85);
+    --bw-line: rgb(20 20 22 / 0.35);
+    --bw-glass: rgb(255 255 255 / 0.92);
+    --bw-glass-strong: #ffffff;
+    --bw-glass-border: rgb(20 20 22 / 0.4);
+  }
+}
+
+@theme inline {
+  --font-sans: var(--bw-font);
+  --color-ink: var(--bw-ink);
+  --color-accent: var(--bw-accent);
+  --color-accent-ink: var(--bw-accent-ink);
+  --color-muted: var(--bw-muted);
+  --color-line: var(--bw-line);
+}
 
 * {
   box-sizing: border-box;
@@ -12,4 +81,184 @@ body,
 
 body {
   margin: 0;
+  min-height: 100dvh;
+  color: var(--bw-ink);
+  font-family: var(--bw-font);
+  background-color: var(--bw-field);
+  background-image: var(--bw-field-image);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+}
+
+@layer components {
+  .glass {
+    background: var(--bw-glass);
+    -webkit-backdrop-filter: var(--bw-glass-blur);
+    backdrop-filter: var(--bw-glass-blur);
+    border: 1px solid var(--bw-glass-border);
+    box-shadow: var(--bw-glass-shadow);
+  }
+
+  .glass-panel {
+    border-radius: var(--bw-radius-panel);
+  }
+
+  .glass-card {
+    border-radius: var(--bw-radius-card);
+  }
+
+  /* Buttons: every one is a pill. */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 44px;
+    padding: 0 20px;
+    border-radius: var(--bw-radius-control);
+    border: 0;
+    font: inherit;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+    transition:
+      transform 120ms ease,
+      box-shadow 120ms ease,
+      background-color 120ms ease;
+    white-space: nowrap;
+  }
+  .btn:focus-visible,
+  .control:focus-visible,
+  .nav-link:focus-visible {
+    outline: none;
+    box-shadow: var(--bw-focus);
+  }
+  .btn:active {
+    transform: scale(0.98);
+  }
+  .btn[data-disabled],
+  .btn:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+  .btn[data-pending] {
+    cursor: progress;
+  }
+
+  .btn-accent {
+    background: var(--bw-accent);
+    color: var(--bw-on-accent);
+    box-shadow: 0 6px 16px var(--bw-accent-glow);
+  }
+  .btn-ink {
+    background: var(--bw-ink);
+    color: #ffffff;
+  }
+  .btn-glass {
+    background: var(--bw-glass-strong);
+    color: var(--bw-ink);
+    border: 1px solid var(--bw-glass-border);
+    box-shadow: var(--bw-control-shadow);
+  }
+  .btn-small {
+    height: 38px;
+    padding: 0 18px;
+    border-radius: 19px;
+    font-size: 14px;
+  }
+  .btn-round {
+    width: 44px;
+    padding: 0;
+    border-radius: 50%;
+  }
+
+  /* Text inputs: glass pills. */
+  .control {
+    width: 100%;
+    height: 48px;
+    padding: 0 18px;
+    border-radius: var(--bw-radius-control);
+    border: 1px solid var(--bw-glass-border);
+    background: var(--bw-glass-solid);
+    color: var(--bw-ink);
+    font: inherit;
+    font-size: 16px;
+    box-shadow: var(--bw-control-shadow);
+  }
+  .control::placeholder {
+    color: var(--bw-muted);
+  }
+  .control[data-invalid] {
+    border-color: var(--bw-accent-ink);
+  }
+
+  .label {
+    display: block;
+    margin: 0 0 8px 4px;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .field-error {
+    margin: 8px 0 0 4px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--bw-accent-ink);
+  }
+
+  .nav-link {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 38px;
+    padding: 0 12px;
+    border-radius: 19px;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--bw-ink);
+    text-decoration: none;
+  }
+  .nav-link[aria-current="page"] {
+    font-weight: 600;
+    background: rgb(255 255 255 / 0.85);
+    box-shadow: 0 2px 8px rgb(20 20 22 / 0.08);
+  }
+  .nav-link[aria-disabled="true"] {
+    color: var(--bw-muted);
+    cursor: default;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+  }
+}
+
+/* Pending buttons swap their icon for a spinner (UI SDK sets data-pending). */
+[data-slot="button"]:not([data-pending]) [data-show="pending"],
+[data-slot="button"][data-pending] [data-show="idle"] {
+  display: none;
+}
+
+.spinner {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: bw-spin 700ms linear infinite;
+}
+
+@keyframes bw-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* A glass bar that holds an input shows the focus ring for it. */
+form.glass:has(input:focus-visible) {
+  box-shadow: var(--bw-glass-shadow), var(--bw-focus);
 }

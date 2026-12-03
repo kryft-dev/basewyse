@@ -1,0 +1,57 @@
+// The server's shared services, made once per process on first use, from environment variables.
+// Server-only: never import this from code that runs in the browser.
+import { valkeyPublisher } from "@basewyse/api";
+import type { ApiContext } from "@basewyse/api";
+import { createAuth } from "@basewyse/auth";
+import type { Auth, AuthDeps } from "@basewyse/auth";
+import { getDatabase } from "@basewyse/db";
+import { Redis } from "ioredis";
+
+import { sendMagicLinkEmail } from "./mail.ts";
+
+function env(name: string, fallback?: string) {
+  const value = process.env[name] ?? fallback;
+  if (!value) {
+    throw new Error(`${name} is not set. See .env.example.`);
+  }
+  return value;
+}
+
+let redis: Redis | undefined;
+
+/** The shared Valkey connection for commands and publishing. Subscribers need their own (see socket.ts). */
+export function getRedis() {
+  redis ??= new Redis(env("REDIS_URL", "redis://localhost:6379"), { maxRetriesPerRequest: 3 });
+  return redis;
+}
+
+export function newRedisConnection() {
+  return new Redis(env("REDIS_URL", "redis://localhost:6379"));
+}
+
+export function baseURL() {
+  return env("BETTER_AUTH_URL", "http://localhost:3000").replace(/\/$/, "");
+}
+
+export function makeAuth(plugins: AuthDeps["plugins"] = []): Auth {
+  return createAuth({
+    db: getDatabase().db,
+    redis: getRedis(),
+    baseURL: baseURL(),
+    secret: env("BETTER_AUTH_SECRET"),
+    sendMagicLink: sendMagicLinkEmail,
+    plugins,
+  });
+}
+
+let plainAuth: Auth | undefined;
+
+/** Auth without framework plugins, for places outside TanStack Start such as the socket. */
+export function getPlainAuth() {
+  plainAuth ??= makeAuth();
+  return plainAuth;
+}
+
+export function apiContext(headers: Headers, auth: Auth): ApiContext {
+  return { headers, auth, database: getDatabase(), realtime: valkeyPublisher(getRedis()) };
+}

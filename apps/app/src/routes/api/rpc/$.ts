@@ -1,0 +1,18 @@
+import { rpcHandler } from "@basewyse/api";
+import { createFileRoute } from "@tanstack/react-router";
+
+import { getAuth } from "#/server/auth.ts";
+import { apiContext } from "#/server/core.ts";
+
+// The one API (ADR 0007), in oRPC's protocol, for the web app and the phone app.
+async function handle({ request }: { request: Request }) {
+  const { matched, response } = await rpcHandler.handle(request, {
+    prefix: "/api/rpc",
+    context: apiContext(request.headers, getAuth()),
+  });
+  return matched ? response : new Response("Not found", { status: 404 });
+}
+
+export const Route = createFileRoute("/api/rpc/$")({
+  server: { handlers: { ANY: handle } },
+});

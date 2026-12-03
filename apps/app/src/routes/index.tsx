@@ -1,12 +1,22 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
-export const Route = createFileRoute("/")({ component: Home });
+import { client } from "#/lib/orpc.ts";
+import { getMe } from "#/lib/session.ts";
 
-function Home() {
-  return (
-    <main className="p-8">
-      <h1 className="text-4xl font-bold">Basewyse</h1>
-      <p className="mt-4 text-lg">The app small agencies run on. Nothing to see yet.</p>
-    </main>
-  );
-}
+// Sends people where they belong: sign in, set up a first workspace, or the inbox.
+export const Route = createFileRoute("/")({
+  beforeLoad: async () => {
+    const me = await getMe();
+    if (!me) {
+      throw redirect({ to: "/sign-in" });
+    }
+    if (!me.activeWorkspaceId) {
+      const [first] = await client.workspace.list();
+      if (!first) {
+        throw redirect({ to: "/welcome" });
+      }
+      await client.workspace.setActive({ workspaceId: first.id });
+    }
+    throw redirect({ to: "/inbox" });
+  },
+});
