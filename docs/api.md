@@ -36,18 +36,37 @@ A user can be in several workspaces. The session has one active workspace, and w
 
 ## Procedures
 
-| Procedure             | REST                               | What it does                                                         |
-| --------------------- | ---------------------------------- | -------------------------------------------------------------------- |
-| `me`                  | `GET /api/v1/me`                   | The signed-in user and their active workspace id                     |
-| `setName`             | `POST /api/v1/me/name`             | Sets the user's name                                                 |
-| `workspace.create`    | `POST /api/v1/workspaces`          | Creates a workspace, caller as owner, and makes it active            |
-| `workspace.list`      | `GET /api/v1/workspaces`           | The caller's workspaces                                              |
-| `workspace.setActive` | `POST /api/v1/workspaces/active`   | Switches the active workspace                                        |
-| `inbox.list`          | `GET /api/v1/inbox`                | Open tasks on the caller in the active workspace, newest first       |
-| `task.create`         | `POST /api/v1/tasks`               | Creates a task, on the caller unless `assigneeId` names a membership |
-| `task.complete`       | `POST /api/v1/tasks/{id}/complete` | Marks a task done                                                    |
+| Procedure              | REST                                                         | What it does                                                                                                        |
+| ---------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `me`                   | `GET /api/v1/me`                                             | The signed-in user and their active workspace id                                                                    |
+| `setName`              | `POST /api/v1/me/name`                                       | Sets the user's name                                                                                                |
+| `workspace.create`     | `POST /api/v1/workspaces`                                    | Creates a workspace, caller as owner, and makes it active                                                           |
+| `workspace.list`       | `GET /api/v1/workspaces`                                     | The caller's workspaces                                                                                             |
+| `workspace.setActive`  | `POST /api/v1/workspaces/active`                             | Switches the active workspace                                                                                       |
+| `inbox.list`           | `GET /api/v1/inbox`                                          | Needs you (`items`: open tasks on the caller) and `waitingOnOthers` (open tasks they made for others)               |
+| `myWork.list`          | `GET /api/v1/my-work`                                        | My work: the caller's open tasks, grouped by project, tasks on no project last                                      |
+| `member.list`          | `GET /api/v1/members`                                        | The members who do the work (no clients), to put on projects and tasks                                              |
+| `company.list`         | `GET /api/v1/companies`                                      | Every company, with its number of projects                                                                          |
+| `company.create`       | `POST /api/v1/companies`                                     | Adds a company (owners and admins)                                                                                  |
+| `project.list`         | `GET /api/v1/projects`                                       | The projects the caller can see, with company, status and open task count                                           |
+| `project.get`          | `GET /api/v1/projects/{id}`                                  | One project, its members with their project roles, and its tasks                                                    |
+| `project.create`       | `POST /api/v1/projects`                                      | Starts a project, for `companyId` or internal (owners and admins; the creator becomes manager)                      |
+| `project.update`       | `POST /api/v1/projects/{id}`                                 | Renames it or sets `status`: `active`, `on_hold`, `done` (its managers)                                             |
+| `project.addMember`    | `POST /api/v1/projects/{projectId}/members`                  | Puts a member on, or changes their project role: `manager`, `contributor`, `viewer`                                 |
+| `project.removeMember` | `DELETE /api/v1/projects/{projectId}/members/{membershipId}` | Takes a member off                                                                                                  |
+| `task.create`          | `POST /api/v1/tasks`                                         | Creates a task, optionally on `projectId`; on the caller unless `assigneeIds` says otherwise (`[]`: open to anyone) |
+| `task.setAssignees`    | `POST /api/v1/tasks/{id}/assignees`                          | Replaces who the task is on                                                                                         |
+| `task.claim`           | `POST /api/v1/tasks/{id}/claim`                              | Takes an open-to-anyone task onto the caller (`CONFLICT` if someone has it)                                         |
+| `task.complete`        | `POST /api/v1/tasks/{id}/complete`                           | Marks a task done                                                                                                   |
 
-`inbox.list` and the `task.*` procedures are for owners, admins and staff; client members get `FORBIDDEN`, as the portal never shows tasks. A task can go only on a non-client member of the same workspace.
+Everything from `inbox.list` down is for owners, admins and staff. Client members get `FORBIDDEN`: the portal never shows tasks, and clients reach projects through their company in the portal, which is not built yet ([ADR 0003](adr/0003-clients-reach-projects-through-their-company.md)).
+
+Who sees what among the rest:
+
+- Owners and admins see and run every company, project and task. Only they add companies and start projects.
+- Staff see the projects they are on. Their project role decides the rest: managers rename the project, change its status and say who is on it; contributors add, assign, claim and complete its tasks; viewers only look. A project the caller cannot see answers `NOT_FOUND`.
+- A task with no project is seen by whoever made it, its assignees, owners and admins.
+- A task goes only on members who are not clients, and a project's task only on people who can see the project. Its assignees can always complete it.
 
 Errors use oRPC's codes: `UNAUTHORIZED` (no session), `PRECONDITION_FAILED` (no active workspace), `FORBIDDEN`, `NOT_FOUND`, `BAD_REQUEST`.
 
@@ -58,9 +77,11 @@ Open `ws(s)://<instance>/api/socket` with the session, as a cookie or as `Author
 The server sends JSON text messages:
 
 - `{ "type": "ready", "workspaceId": "…" }` once connected.
-- `{ "type": "task.changed", "workspaceId": "…", "taskId": "…" }` whenever a task in the workspace is created or completed, by anyone, on any app instance.
+- `{ "type": "task.changed", "workspaceId": "…", "taskId": "…" }` whenever a task in the workspace is created, assigned, claimed or completed, by anyone, on any app instance.
+- `{ "type": "project.changed", "workspaceId": "…", "projectId": "…" }` when a project is started or changed, or someone is put on or taken off it.
+- `{ "type": "company.changed", "workspaceId": "…", "companyId": "…" }` when a company is added.
 
-Events carry ids only. On `task.changed`, refetch `inbox.list`; also refetch after reconnecting, in case something changed while the socket was down. Send the text `ping` to get `pong`.
+Events carry ids only, and go to every member's socket in the workspace, so refetch through the API, where the rules above apply. On any of them, refetch what is on screen (`inbox.list`, `myWork.list`, `project.list`, `project.get`); also refetch after reconnecting, in case something changed while the socket was down. Send the text `ping` to get `pong`.
 
 ## The phone app
 

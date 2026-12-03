@@ -31,7 +31,7 @@ services:
     environment:
       # The app connects as basewyse_server: not a superuser, not the owner, no way around
       # row-level security. The owner's password stays out of this container.
-      DATABASE_URL: ${DATABASE_URL:-postgres://basewyse_server:${APP_DATABASE_PASSWORD}@postgres:5432/basewyse}
+      DATABASE_URL: ${DATABASE_URL:-postgres://basewyse_server:${APP_DATABASE_PASSWORD:-}@postgres:5432/basewyse}
       POSTGRES_PASSWORD: ""
       MIGRATION_DATABASE_URL: ""
       SKIP_MIGRATIONS: "1"

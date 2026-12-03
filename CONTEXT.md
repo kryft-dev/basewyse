@@ -86,6 +86,10 @@ _Avoid_: client dashboard, client area
 **Project**:
 The spine of the work. Tasks, channels, milestones, files, invoices, and documents hang off it.
 
+**Project status**:
+Where a project is: active, on hold, or done.
+_Avoid_: stage (stages belong to deals), phase, state
+
 **Internal project**:
 A project with no company. The workspace's own work.
 
