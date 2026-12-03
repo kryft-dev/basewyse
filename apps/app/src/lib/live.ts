@@ -1,15 +1,14 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
-import { orpc } from "./orpc.ts";
-
 export type LiveState = "connecting" | "live" | "offline";
 
 /**
- * Keeps the inbox current: listens on the realtime socket and refetches when a task in the
- * active workspace changes, here or in any other tab, device or app instance.
+ * Keeps every list on screen current: listens on the realtime socket and refetches when a task,
+ * project or company in the active workspace changes, here or in any other tab, device or app
+ * instance. Events carry ids only (docs/api.md), so the refetch goes through the API.
  */
-export function useLiveInbox(): LiveState {
+export function useLive(): LiveState {
   const queryClient = useQueryClient();
   const [state, setState] = useState<LiveState>("connecting");
 
@@ -27,11 +26,11 @@ export function useLiveInbox(): LiveState {
         attempts = 0;
         setState("live");
         // Catch up on anything missed while the socket was down.
-        void queryClient.invalidateQueries({ queryKey: orpc.inbox.key() });
+        void queryClient.invalidateQueries();
       });
       socket.addEventListener("message", (event: MessageEvent<string>) => {
-        if (event.data.includes('"task.changed"')) {
-          void queryClient.invalidateQueries({ queryKey: orpc.inbox.key() });
+        if (/"(task|project|company)\.changed"/.test(event.data)) {
+          void queryClient.invalidateQueries();
         }
       });
       socket.addEventListener("close", () => {

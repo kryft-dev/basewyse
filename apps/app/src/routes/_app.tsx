@@ -1,0 +1,37 @@
+import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+
+import { AppShell } from "#/components/app-shell.tsx";
+import { client } from "#/lib/orpc.ts";
+import { getMe } from "#/lib/session.ts";
+
+/** The signed-in user and their active workspace, or a redirect to sign in or to pick one. */
+async function requireWorkspace() {
+  const me = await getMe();
+  if (!me) {
+    throw redirect({ to: "/sign-in" });
+  }
+  if (!me.activeWorkspaceId) {
+    throw redirect({ to: "/" });
+  }
+  const workspaces = await client.workspace.list();
+  const workspace = workspaces.find((item) => item.id === me.activeWorkspaceId);
+  if (!workspace) {
+    throw redirect({ to: "/" });
+  }
+  return { me, workspace };
+}
+
+// Every page inside a workspace: one shell and one realtime socket while moving between them.
+export const Route = createFileRoute("/_app")({
+  beforeLoad: () => requireWorkspace(),
+  component: AppLayout,
+});
+
+function AppLayout() {
+  const { me, workspace } = Route.useRouteContext();
+  return (
+    <AppShell workspaceName={workspace.name} userName={me.user.name}>
+      <Outlet />
+    </AppShell>
+  );
+}

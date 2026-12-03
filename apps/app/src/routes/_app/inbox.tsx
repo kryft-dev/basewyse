@@ -1,0 +1,90 @@
+import { useQuery } from "@tanstack/react-query";
+import { createFileRoute } from "@tanstack/react-router";
+import { useState } from "react";
+
+import { LiveBadge } from "#/components/app-shell.tsx";
+import { AddTask, TaskList } from "#/components/tasks.tsx";
+import { orpc } from "#/lib/orpc.ts";
+
+export const Route = createFileRoute("/_app/inbox")({
+  loader: ({ context }) => context.queryClient.ensureQueryData(orpc.inbox.list.queryOptions()),
+  head: () => ({ meta: [{ title: "Inbox · Basewyse" }] }),
+  component: InboxPage,
+});
+
+type View = "needs-you" | "waiting";
+
+function InboxPage() {
+  const inbox = useQuery(orpc.inbox.list.queryOptions());
+  const [view, setView] = useState<View>("needs-you");
+  const needsYou = inbox.data?.items ?? [];
+  const waiting = inbox.data?.waitingOnOthers ?? [];
+
+  return (
+    <>
+      <header className="flex flex-wrap items-center gap-3">
+        <h1 className="m-0 text-[34px] font-bold tracking-[-0.03em]">Inbox</h1>
+        <div className="glass ml-2 flex rounded-[20px] p-1" role="tablist" aria-label="Inbox">
+          <Segment
+            selected={view === "needs-you"}
+            onSelect={() => setView("needs-you")}
+            label={`Needs you · ${needsYou.length}`}
+          />
+          <Segment
+            selected={view === "waiting"}
+            onSelect={() => setView("waiting")}
+            label={`Waiting on others · ${waiting.length}`}
+          />
+        </div>
+        <LiveBadge />
+      </header>
+
+      <AddTask placeholder="Add a task for yourself" />
+
+      {view === "needs-you" ? (
+        <TaskList
+          label="Needs you"
+          tasks={needsYou}
+          error={inbox.isError}
+          empty={{
+            title: "Nothing needs you",
+            text: "Add a task above, and it will show up here.",
+          }}
+        />
+      ) : (
+        <TaskList
+          label="Waiting on others"
+          tasks={waiting}
+          error={inbox.isError}
+          empty={{
+            title: "Nothing is waiting on others",
+            text: "Tasks you put on other people show up here until they are done.",
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+/** One choice in a glass segmented control: the chosen one is a white pill. */
+function Segment({
+  selected,
+  onSelect,
+  label,
+}: {
+  selected: boolean;
+  onSelect: () => void;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={selected}
+      onClick={onSelect}
+      className={`inline-flex h-8 cursor-pointer items-center rounded-[16px] border-0 px-3.5 font-[inherit] text-sm font-semibold text-ink ${selected ? "bg-white shadow-[0_2px_8px_rgb(20_20_22/0.1)]" : "bg-transparent text-muted hover:text-ink"}`}
+    >
+      {label}
+    </button>
+  );
+}

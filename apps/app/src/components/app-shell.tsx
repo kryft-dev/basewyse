@@ -7,10 +7,15 @@ import {
   MenuItem,
   MenuTrigger,
 } from "@ui-sdk/react/menu";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
+import { createContext, use } from "react";
 import type { ReactNode } from "react";
 
 import { authClient } from "#/lib/auth-client.ts";
+import { useLive } from "#/lib/live.ts";
+import type { LiveState } from "#/lib/live.ts";
+import { orpc } from "#/lib/orpc.ts";
 
 import { Icon } from "./icons.tsx";
 import type { IconName } from "./icons.tsx";
@@ -25,25 +30,44 @@ function initials(name: string) {
 
 // Parts of the app that are not built yet. Shown so the shape of the app is clear, but inert.
 const comingSoon: Array<{ label: string; icon: IconName }> = [
-  { label: "My work", icon: "check" },
   { label: "Pipeline", icon: "pipeline" },
-  { label: "Projects", icon: "projects" },
   { label: "Channels", icon: "channels" },
   { label: "Money", icon: "money" },
 ];
 
+const LiveContext = createContext<LiveState>("connecting");
+
+/** Whether the realtime socket is up, for a page's header. */
+export function LiveBadge() {
+  const state = use(LiveContext);
+  const label = state === "live" ? "Live" : state === "connecting" ? "Connecting" : "Reconnecting";
+  return (
+    <span
+      className="ml-auto inline-flex items-center gap-2 text-[13px] font-medium text-muted"
+      role="status"
+    >
+      <span
+        aria-hidden="true"
+        className={`size-2 rounded-full ${state === "live" ? "bg-[#2BA36B]" : "bg-[rgb(20_20_22/0.3)]"}`}
+      />
+      {label}
+    </span>
+  );
+}
+
 export function AppShell({
   workspaceName,
   userName,
-  inboxCount,
   children,
 }: {
   workspaceName: string;
   userName: string;
-  inboxCount: number | undefined;
   children: ReactNode;
 }) {
   const navigate = useNavigate();
+  const live = useLive();
+  const inbox = useQuery(orpc.inbox.list.queryOptions());
+  const inboxCount = inbox.data?.items.length;
   const signOut = async () => {
     await authClient.signOut();
     await navigate({ to: "/sign-in" });
@@ -52,6 +76,24 @@ export function AppShell({
   return (
     <div className="flex min-h-dvh flex-col gap-4 p-4 md:flex-row">
       <CompactBar workspaceName={workspaceName} userName={userName} onSignOut={signOut} />
+      <nav aria-label="Main" className="glass flex gap-1 self-start rounded-[22px] p-1 md:hidden">
+        {(
+          [
+            { to: "/inbox", label: "Inbox" },
+            { to: "/my-work", label: "My work" },
+            { to: "/projects", label: "Projects" },
+          ] as const
+        ).map((item) => (
+          <Link
+            key={item.to}
+            to={item.to}
+            className="nav-link !h-9 !px-3.5"
+            activeProps={{ "aria-current": "page" }}
+          >
+            {item.label}
+          </Link>
+        ))}
+      </nav>
       <nav
         aria-label="Main"
         className="glass glass-panel sticky top-4 hidden h-[calc(100dvh-2rem)] w-[248px] flex-none flex-col gap-1 px-3 py-[18px] md:flex"
@@ -69,6 +111,14 @@ export function AppShell({
           <Icon name="inbox" color="var(--bw-accent)" />
           <span className="flex-1">Inbox</span>
           {inboxCount !== undefined && <span className="text-xs text-muted">{inboxCount}</span>}
+        </Link>
+        <Link to="/my-work" className="nav-link" activeProps={{ "aria-current": "page" }}>
+          <Icon name="check" />
+          <span className="flex-1">My work</span>
+        </Link>
+        <Link to="/projects" className="nav-link" activeProps={{ "aria-current": "page" }}>
+          <Icon name="projects" />
+          <span className="flex-1">Projects</span>
         </Link>
         {comingSoon.map((item) => (
           <span key={item.label} className="nav-link" aria-disabled="true" title="Coming soon">
@@ -89,7 +139,7 @@ export function AppShell({
         </div>
       </nav>
       <main className="flex min-w-0 flex-1 flex-col gap-5 px-1 pt-1 md:px-2 md:pt-2">
-        {children}
+        <LiveContext value={live}>{children}</LiveContext>
       </main>
     </div>
   );

@@ -1,0 +1,334 @@
+import { Button } from "@ui-sdk/react/button";
+import { Field, FieldLabel } from "@ui-sdk/react/field";
+import { Input } from "@ui-sdk/react/input";
+import {
+  Menu,
+  MenuCheckboxItem,
+  MenuContent,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuTrigger,
+} from "@ui-sdk/react/menu";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { useRef, useState } from "react";
+import type { ReactNode } from "react";
+
+import type { ApiClient } from "@basewyse/api/client";
+
+import { client, orpc } from "#/lib/orpc.ts";
+
+import { Icon } from "./icons.tsx";
+
+export type TaskItem = Awaited<ReturnType<ApiClient["inbox"]["list"]>>["items"][number];
+export interface Person {
+  id: string;
+  name: string;
+}
+
+const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
+const dayFormat = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
+
+/** When something happened: the time today, otherwise the date. */
+export function when(date: Date) {
+  const today = new Date();
+  return date.toDateString() === today.toDateString()
+    ? timeFormat.format(date)
+    : dayFormat.format(date);
+}
+
+/** The caller's membership, to tell their own tasks from others'. The shell keeps it loaded. */
+export function useMembershipId() {
+  return useQuery(orpc.inbox.list.queryOptions()).data?.membershipId;
+}
+
+/** Saves a task change, then refetches every list: the socket tells other tabs and devices. */
+function useTaskChange<I>(run: (input: I) => Promise<TaskItem>) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: run,
+    onSettled: () => queryClient.invalidateQueries(),
+  });
+}
+
+/** "On you and Sana", "On Sana", or "Open to anyone". */
+function onWhom(task: TaskItem, me: string | undefined) {
+  if (task.assignees.length === 0) {
+    return "Open to anyone";
+  }
+  const names = task.assignees.map((person) => (person.id === me ? "you" : person.name));
+  return `On ${names.length > 2 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : names.join(" and ")}`;
+}
+
+/** A glass card of tasks, or a friendly empty state. */
+export function TaskList({
+  label,
+  tasks,
+  empty,
+  error,
+  showProject = true,
+  canWork = true,
+  people,
+}: {
+  label: string;
+  tasks: ReadonlyArray<TaskItem>;
+  empty: { title: string; text: string };
+  error?: boolean;
+  /** Name each task's project above its title. Off on a project's own page. */
+  showProject?: boolean;
+  /** May the caller add, assign and complete tasks here (a project's viewers may not). */
+  canWork?: boolean;
+  /** Who the tasks may go on, to offer an Assign menu. */
+  people?: ReadonlyArray<Person>;
+}) {
+  const me = useMembershipId();
+  return (
+    <section aria-label={label} className="glass glass-card overflow-hidden">
+      {error ? (
+        <p className="m-0 px-6 py-10 text-center text-[15px] text-muted">
+          We could not load this. It will retry on its own.
+        </p>
+      ) : tasks.length === 0 ? (
+        <div className="px-6 py-14 text-center">
+          <p className="m-0 text-[17px] font-semibold">{empty.title}</p>
+          <p className="mt-1.5 mb-0 text-[15px] text-muted">{empty.text}</p>
+        </div>
+      ) : (
+        <ul className="m-0 list-none p-0">
+          {tasks.map((task, index) => (
+            <TaskRow
+              key={task.id}
+              task={task}
+              me={me}
+              first={index === 0}
+              showProject={showProject}
+              canWork={canWork}
+              people={people}
+            />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function TaskRow({
+  task,
+  me,
+  first,
+  showProject,
+  canWork,
+  people,
+}: {
+  task: TaskItem;
+  me: string | undefined;
+  first: boolean;
+  showProject: boolean;
+  canWork: boolean;
+  people?: ReadonlyArray<Person>;
+}) {
+  const complete = useTaskChange((id: string) => client.task.complete({ id }));
+  const claim = useTaskChange((id: string) => client.task.claim({ id }));
+  const done = task.status === "done";
+  const mine = me !== undefined && task.assigneeIds.includes(me);
+  const mayWork = canWork || mine;
+  const from = task.createdById === me ? "you" : task.createdByName;
+
+  return (
+    <li
+      className={`grid grid-cols-[12px_minmax(0,1fr)_auto] items-center gap-4 px-5 py-4 sm:grid-cols-[12px_minmax(0,1fr)_72px_auto] ${first ? "" : "border-t border-line"}`}
+    >
+      <span
+        className={`size-2.5 rounded-full ${done ? "bg-[rgb(20_20_22/0.2)]" : task.assignees.length === 0 ? "border-2 border-accent" : "bg-accent"}`}
+        aria-hidden="true"
+      />
+      <div className="flex min-w-0 flex-col gap-[3px]">
+        {showProject && task.project ? (
+          <Link
+            to="/projects/$projectId"
+            params={{ projectId: task.project.id }}
+            className="w-fit max-w-full truncate rounded-full text-xs font-semibold text-muted no-underline hover:text-ink"
+          >
+            {task.project.name}
+          </Link>
+        ) : (
+          <span className="text-xs font-semibold text-muted">{done ? "Done" : "Task"}</span>
+        )}
+        <span
+          className={`text-[15px] font-semibold [overflow-wrap:anywhere] sm:truncate ${done ? "text-muted line-through decoration-[rgb(20_20_22/0.35)]" : ""}`}
+        >
+          {task.title}
+        </span>
+        <span className="truncate text-[13px] text-muted">
+          {onWhom(task, me)} · from {from}
+        </span>
+      </div>
+      <time
+        className="hidden text-right text-sm text-muted tabular-nums sm:block"
+        dateTime={(task.completedAt ?? task.createdAt).toISOString()}
+      >
+        {when(task.completedAt ?? task.createdAt)}
+      </time>
+      <div className="flex items-center justify-end gap-2">
+        {!done && mayWork && people && people.length > 0 && (
+          <AssignMenu task={task} people={people} />
+        )}
+        {!done && mayWork && task.assignees.length === 0 && (
+          <Button
+            className="btn btn-glass btn-small"
+            aria-label={`Claim “${task.title}”`}
+            onClick={() => claim.mutateAsync(task.id)}
+          >
+            <Icon name="hand" size={15} />
+            Claim
+          </Button>
+        )}
+        {!done && mayWork && (
+          <Button
+            className="btn btn-glass btn-small"
+            aria-label={`Mark “${task.title}” done`}
+            onClick={() => complete.mutateAsync(task.id)}
+          >
+            <Icon name="check" size={15} />
+            Done
+          </Button>
+        )}
+        {done && <Icon name="check" size={18} color="var(--bw-muted)" />}
+      </div>
+    </li>
+  );
+}
+
+/** Says who a task is on: tick people in and out, and each change saves at once. */
+function AssignMenu({ task, people }: { task: TaskItem; people: ReadonlyArray<Person> }) {
+  const [chosen, setChosen] = useState<ReadonlyArray<string>>(task.assigneeIds);
+  const assign = useTaskChange((assigneeIds: Array<string>) =>
+    client.task.setAssignees({ id: task.id, assigneeIds }),
+  );
+  return (
+    <Menu
+      onOpenChange={(open) => {
+        if (open) {
+          setChosen(task.assigneeIds);
+        }
+      }}
+    >
+      <MenuTrigger
+        className="btn btn-glass btn-small btn-round !size-[38px]"
+        aria-label={`Say who “${task.title}” is on`}
+      >
+        <Icon name="person" size={16} />
+      </MenuTrigger>
+      <MenuContent
+        side="bottom"
+        align="end"
+        sideOffset={8}
+        collisionPadding={16}
+        className="glass glass-card z-20 max-h-[320px] min-w-[220px] overflow-y-auto !bg-[var(--bw-glass-solid)] p-1.5"
+      >
+        <MenuGroup>
+          <MenuGroupLabel className="px-3 pt-2 pb-1.5 text-[13px] font-semibold text-muted">
+            On this task
+          </MenuGroupLabel>
+          {people.map((person) => {
+            const checked = chosen.includes(person.id);
+            return (
+              <MenuCheckboxItem
+                key={person.id}
+                value={person.id}
+                className="menu-item"
+                closeOnSelect={false}
+                checked={checked}
+                onCheckedChange={(next) => {
+                  const ids = next
+                    ? [...chosen, person.id]
+                    : chosen.filter((id) => id !== person.id);
+                  setChosen(ids);
+                  assign.mutate(ids);
+                }}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`grid size-5 flex-none place-items-center rounded-full border ${checked ? "border-ink bg-ink" : "border-[rgb(20_20_22/0.25)]"}`}
+                >
+                  {checked && <Icon name="check" size={12} color="#FFFFFF" />}
+                </span>
+                <span className="truncate">{person.name}</span>
+              </MenuCheckboxItem>
+            );
+          })}
+        </MenuGroup>
+      </MenuContent>
+    </Menu>
+  );
+}
+
+/** The glass bar that adds a task: on the caller, or open to anyone on a project page. */
+export function AddTask({
+  placeholder,
+  input: extra,
+  hint,
+}: {
+  placeholder: string;
+  /** What else goes into task.create, such as the project. */
+  input?: { projectId?: string; assigneeIds?: Array<string> };
+  hint?: ReactNode;
+}) {
+  const queryClient = useQueryClient();
+  const field = useRef<HTMLInputElement>(null);
+  const [title, setTitle] = useState("");
+  const create = useMutation(
+    orpc.task.create.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries(),
+    }),
+  );
+
+  return (
+    <form
+      className="glass flex items-center gap-2 rounded-[26px] py-1.5 pr-1.5 pl-5"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const trimmed = title.trim();
+        if (!trimmed) {
+          return;
+        }
+        create.mutate(
+          { title: trimmed, ...extra },
+          {
+            onSuccess: () => {
+              setTitle("");
+              field.current?.focus();
+            },
+          },
+        );
+      }}
+    >
+      <Field className="min-w-0 flex-1">
+        <FieldLabel className="sr-only">New task</FieldLabel>
+        <Input
+          ref={field}
+          value={title}
+          onValueChange={(value) => setTitle(value)}
+          placeholder={placeholder}
+          maxLength={500}
+          className="h-11 w-full border-0 bg-transparent text-[15px] text-ink outline-none placeholder:text-muted"
+        />
+      </Field>
+      {create.isError ? (
+        <span role="alert" className="text-[13px] font-medium text-accent-ink">
+          Could not add it. Try again.
+        </span>
+      ) : (
+        hint
+      )}
+      <button
+        type="submit"
+        className="btn btn-ink btn-round"
+        aria-label="Add task"
+        disabled={create.isPending || !title.trim()}
+      >
+        <Icon name="plus" size={20} color="#FFFFFF" />
+      </button>
+    </form>
+  );
+}

@@ -13,3 +13,7 @@ export async function getMe() {
     throw error;
   }
 }
+
+/** Owners and admins run the whole workspace; staff see the projects they are on. */
+export const leadsWorkspace = (role: string) =>
+  role.split(",").some((one) => ["owner", "admin"].includes(one.trim()));
