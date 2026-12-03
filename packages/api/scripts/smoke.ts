@@ -1,5 +1,6 @@
 // End-to-end check of a running stack: magic-link sign-in through Mailpit, a workspace, a task
-// in the inbox, and a second session that hears about it over the realtime socket.
+// in the inbox, a second session that hears about it over the realtime socket, and a project
+// with a task that shows in My work.
 //
 //   vp run @basewyse/api#smoke   # against `vp run dev`, or the stack started with docker-compose.dev.yml
 //
@@ -169,6 +170,32 @@ assert(
   "the socket heard about the completion",
 );
 step("completed the task; inbox is empty and the socket heard about it");
+
+const oro = await api.company.create({ name: "Oro Coffee" });
+const project = await api.project.create({ name: "Oro website", companyId: oro.id });
+assert(
+  await waitFor(live.messages, project.id),
+  "the second session got a project.changed event for the new project",
+);
+const projectTask = await api.task.create({
+  title: "Draft the homepage",
+  projectId: project.id,
+  assigneeIds: [inbox.membershipId],
+});
+const work = await api.myWork.list();
+assert(
+  work.groups.some(
+    (group) =>
+      group.project?.id === project.id && group.tasks.some((item) => item.id === projectTask.id),
+  ),
+  "My work shows the project task under its project",
+);
+const page = await api.project.get({ id: project.id });
+assert(
+  page.company?.name === "Oro Coffee" && page.tasks.length === 1,
+  "the project page shows its company and its task",
+);
+step("started a project for a company; its task shows in My work and on the project page");
 
 const openApi = OpenApiDocument.parse(await (await fetch(`${BASE_URL}/api/v1/spec.json`)).json());
 assert("/inbox" in openApi.paths, "the OpenAPI document lists /inbox");
