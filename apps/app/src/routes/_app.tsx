@@ -1,7 +1,7 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 
 import { AppShell } from "#/components/app-shell.tsx";
-import { client } from "#/lib/orpc.ts";
+import { client, orpc } from "#/lib/orpc.ts";
 import { getMe } from "#/lib/session.ts";
 
 /** The signed-in user and their active workspace, or a redirect to sign in or to pick one. */
@@ -24,6 +24,8 @@ async function requireWorkspace() {
 // Every page inside a workspace: one shell and one realtime socket while moving between them.
 export const Route = createFileRoute("/_app")({
   beforeLoad: () => requireWorkspace(),
+  // The shell shows the inbox count, and task lists tell the caller's own tasks by it.
+  loader: ({ context }) => context.queryClient.ensureQueryData(orpc.inbox.list.queryOptions()),
   component: AppLayout,
 });
 

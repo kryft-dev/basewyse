@@ -91,7 +91,7 @@ function ProjectsPage() {
                   <span className="hidden text-sm text-muted tabular-nums sm:block">
                     {project.memberCount} {project.memberCount === 1 ? "person" : "people"}
                   </span>
-                  <span className="flex items-center gap-3">
+                  <span className="flex items-center justify-end gap-3 sm:w-[112px]">
                     <StatusPill status={project.status} />
                     <Icon name="chevron" size={16} color="var(--bw-muted)" />
                   </span>

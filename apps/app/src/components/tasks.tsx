@@ -51,13 +51,17 @@ function useTaskChange<I>(run: (input: I) => Promise<TaskItem>) {
   });
 }
 
-/** "On you and Sana", "On Sana", or "Open to anyone". */
-function onWhom(task: TaskItem, me: string | undefined) {
-  if (task.assignees.length === 0) {
-    return "Open to anyone";
-  }
-  const names = task.assignees.map((person) => (person.id === me ? "you" : person.name));
-  return `On ${names.length > 2 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : names.join(" and ")}`;
+/** "On you and Sana", "On Sana", or "Open to anyone"; then who it is from, unless that is you. */
+function describe(task: TaskItem, me: string | undefined) {
+  const names = [
+    ...task.assignees.filter((person) => person.id === me).map(() => "you"),
+    ...task.assignees.filter((person) => person.id !== me).map((person) => person.name),
+  ];
+  const on =
+    names.length === 0
+      ? "Open to anyone"
+      : `On ${names.length > 2 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : names.join(" and ")}`;
+  return task.createdById === me ? on : `${on} · from ${task.createdByName}`;
 }
 
 /** A glass card of tasks, or a friendly empty state. */
@@ -132,65 +136,67 @@ function TaskRow({
   const done = task.status === "done";
   const mine = me !== undefined && task.assigneeIds.includes(me);
   const mayWork = canWork || mine;
-  const from = task.createdById === me ? "you" : task.createdByName;
 
   return (
     <li
-      className={`grid grid-cols-[12px_minmax(0,1fr)_auto] items-center gap-4 px-5 py-4 sm:grid-cols-[12px_minmax(0,1fr)_72px_auto] ${first ? "" : "border-t border-line"}`}
+      className={`grid grid-cols-[12px_minmax(0,1fr)_auto] items-center gap-4 px-5 py-4 ${first ? "" : "border-t border-line"}`}
     >
       <span
         className={`size-2.5 rounded-full ${done ? "bg-[rgb(20_20_22/0.2)]" : task.assignees.length === 0 ? "border-2 border-accent" : "bg-accent"}`}
         aria-hidden="true"
       />
       <div className="flex min-w-0 flex-col gap-[3px]">
-        {showProject && task.project ? (
-          <Link
-            to="/projects/$projectId"
-            params={{ projectId: task.project.id }}
-            className="w-fit max-w-full truncate rounded-full text-xs font-semibold text-muted no-underline hover:text-ink"
-          >
-            {task.project.name}
-          </Link>
-        ) : (
-          <span className="text-xs font-semibold text-muted">{done ? "Done" : "Task"}</span>
-        )}
+        {showProject &&
+          (task.project ? (
+            <Link
+              to="/projects/$projectId"
+              params={{ projectId: task.project.id }}
+              className="w-fit max-w-full truncate rounded-full text-xs font-semibold text-muted no-underline hover:text-ink"
+            >
+              {task.project.name}
+            </Link>
+          ) : (
+            <span className="text-xs font-semibold text-muted">Task</span>
+          ))}
         <span
           className={`text-[15px] font-semibold [overflow-wrap:anywhere] sm:truncate ${done ? "text-muted line-through decoration-[rgb(20_20_22/0.35)]" : ""}`}
         >
           {task.title}
         </span>
-        <span className="truncate text-[13px] text-muted">
-          {onWhom(task, me)} · from {from}
+        <span className="text-[13px] text-muted sm:truncate">
+          {describe(task, me)} ·{" "}
+          <time
+            dateTime={(task.completedAt ?? task.createdAt).toISOString()}
+            // The server may be in another time zone than the browser.
+            suppressHydrationWarning
+          >
+            {done ? "done " : ""}
+            {when(task.completedAt ?? task.createdAt)}
+          </time>
         </span>
       </div>
-      <time
-        className="hidden text-right text-sm text-muted tabular-nums sm:block"
-        dateTime={(task.completedAt ?? task.createdAt).toISOString()}
-      >
-        {when(task.completedAt ?? task.createdAt)}
-      </time>
       <div className="flex items-center justify-end gap-2">
         {!done && mayWork && people && people.length > 0 && (
           <AssignMenu task={task} people={people} />
         )}
         {!done && mayWork && task.assignees.length === 0 && (
           <Button
-            className="btn btn-glass btn-small"
+            className="btn btn-glass btn-small max-sm:!w-[38px] max-sm:!px-0"
             aria-label={`Claim “${task.title}”`}
             onClick={() => claim.mutateAsync(task.id)}
           >
             <Icon name="hand" size={15} />
-            Claim
+            <span className="hidden sm:inline">Claim</span>
           </Button>
         )}
         {!done && mayWork && (
           <Button
-            className="btn btn-glass btn-small"
+            className="btn btn-glass btn-small max-sm:!w-[38px] max-sm:!px-0"
             aria-label={`Mark “${task.title}” done`}
             onClick={() => complete.mutateAsync(task.id)}
           >
             <Icon name="check" size={15} />
-            Done
+            <span className="hidden sm:inline">Done</span>
           </Button>
         )}
         {done && <Icon name="check" size={18} color="var(--bw-muted)" />}
