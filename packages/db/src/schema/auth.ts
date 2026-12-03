@@ -13,7 +13,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 
-import { appRole, currentWorkspaceId } from "./rls.ts";
+import { appRole, currentWorkspaceId, serverManages } from "./rls.ts";
 
 const id = () =>
   uuid("id")
@@ -44,6 +44,7 @@ export const user = pgTable(
       to: appRole,
       using: sql`exists (select 1 from membership m where m.user_id = ${t.id} and m.workspace_id = ${currentWorkspaceId})`,
     }),
+    serverManages("user_server"),
   ],
 );
 
@@ -85,6 +86,7 @@ export const workspace = pgTable(
       to: appRole,
       using: sql`${t.id} = ${currentWorkspaceId}`,
     }),
+    serverManages("workspace_server"),
   ],
 );
 
@@ -111,6 +113,7 @@ export const membership = pgTable(
       to: appRole,
       using: sql`${t.workspaceId} = ${currentWorkspaceId}`,
     }),
+    serverManages("membership_server"),
   ],
 );
 
@@ -138,5 +141,6 @@ export const invitation = pgTable(
       to: appRole,
       using: sql`${t.workspaceId} = ${currentWorkspaceId}`,
     }),
+    serverManages("invitation_server"),
   ],
 );

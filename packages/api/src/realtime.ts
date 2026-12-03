@@ -4,7 +4,10 @@ import type { Redis } from "ioredis";
  * What the realtime socket sends. Events carry ids only, never content, so a client
  * refetches what it needs through the API, where permissions and row-level security apply.
  */
-export type RealtimeEvent = { type: "task.changed"; workspaceId: string; taskId: string };
+export type RealtimeEvent =
+  | { type: "task.changed"; workspaceId: string; taskId: string }
+  | { type: "project.changed"; workspaceId: string; projectId: string }
+  | { type: "company.changed"; workspaceId: string; companyId: string };
 
 /** The Valkey channel for one workspace. App instances fan events out to their sockets from here (ADR 0008). */
 export const workspaceChannel = (workspaceId: string) => `basewyse:workspace:${workspaceId}`;

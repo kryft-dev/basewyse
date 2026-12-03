@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
-import { pgRole } from "drizzle-orm/pg-core";
+import { pgPolicy, pgRole } from "drizzle-orm/pg-core";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 
 /**
  * The role every workspace query runs as. It is not a superuser and does not own the tables,
@@ -7,5 +8,29 @@ import { pgRole } from "drizzle-orm/pg-core";
  */
 export const appRole = pgRole("basewyse_app").existing();
 
+/**
+ * The role the app server connects as (docs/database-roles.md). Not a superuser and not the
+ * owner, so it cannot change the schema or skip row-level security. Outside `withWorkspace` it
+ * reaches only the sign-in tables Better Auth manages; workspace data it reaches only by switching
+ * to `basewyse_app`. Created by migration 0003; the migrator gives it a password.
+ */
+export const serverRole = pgRole("basewyse_server").existing();
+
 /** The workspace the current transaction is scoped to, set by `withWorkspace`. Null when unset, so nothing matches. */
 export const currentWorkspaceId = sql`nullif(current_setting('app.workspace_id', true), '')::uuid`;
+
+/** The usual policy for a workspace table: `basewyse_app` sees and writes only the current workspace's rows. */
+export const inWorkspace = (name: string, workspaceId: AnyPgColumn) =>
+  pgPolicy(name, {
+    for: "all",
+    to: appRole,
+    using: sql`${workspaceId} = ${currentWorkspaceId}`,
+    withCheck: sql`${workspaceId} = ${currentWorkspaceId}`,
+  });
+
+/**
+ * Better Auth reads and writes its tables across workspaces (sign-in, creating a workspace, listing
+ * someone's memberships), so the server role may reach every row of those tables, and only those.
+ */
+export const serverManages = (name: string) =>
+  pgPolicy(name, { for: "all", to: serverRole, using: sql`true`, withCheck: sql`true` });

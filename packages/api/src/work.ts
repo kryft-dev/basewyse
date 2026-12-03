@@ -1,0 +1,866 @@
+// Companies, projects and the tasks on them (CONTEXT.md: Clients, Work).
+//
+// Who sees what:
+// - Client members get nothing here: every procedure is a staffProcedure. Their way in will be
+//   the portal, through their company (ADR 0003).
+// - Owners and admins see every company, project and task in the workspace, and run them.
+// - Staff see the projects they are on. A project role says what they may do there: managers
+//   run the project, contributors work on its tasks, viewers only look.
+// - A task with no project is seen by the member who created it, its assignees, owners and admins.
+import type { Transaction } from "@basewyse/db";
+import {
+  company,
+  membership,
+  project,
+  projectMember,
+  projectRole,
+  projectStatus,
+  task,
+  taskAssignee,
+  user,
+} from "@basewyse/db/schema";
+import type { ProjectRole } from "@basewyse/db/schema";
+import { ORPCError } from "@orpc/server";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  exists,
+  inArray,
+  isNotNull,
+  ne,
+  notExists,
+  sql,
+} from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
+import { z } from "zod";
+
+import type { ApiContext } from "./context.ts";
+import { doesTheWork, staffProcedure } from "./procedures.ts";
+import type { RealtimeEvent } from "./realtime.ts";
+
+/** A person's name on screen, falling back to their email until they set one. */
+export const displayName = (name: string, email: string) => name.trim() || email.split("@")[0];
+
+/**
+ * Tells sockets that something changed. The change is already saved by then, so a Valkey outage
+ * must not turn it into an error: the client would retry and save it twice. Clients refetch
+ * after reconnecting anyway (docs/api.md).
+ */
+export async function announce(context: ApiContext, event: RealtimeEvent) {
+  try {
+    await context.realtime.publish(event);
+  } catch (error) {
+    console.error("Realtime: could not publish", event.type, error);
+  }
+}
+
+const LEAD_ROLES = new Set(["owner", "admin"]);
+
+/** Owners and admins run the whole workspace. Better Auth keeps roles as one comma-separated string. */
+export const leadsWorkspace = (role: string) =>
+  role.split(",").some((one) => LEAD_ROLES.has(one.trim()));
+
+// ---------------------------------------------------------------------------------------------
+// Shapes
+
+const TaskStatus = z.enum(["to_do", "doing", "in_review", "done"]);
+const ProjectStatus = z.enum(projectStatus.enumValues);
+const ProjectRoleSchema = z.enum(projectRole.enumValues);
+
+/** A member as other members see them. `id` is the membership. */
+const Person = z.object({ id: z.uuid(), name: z.string() });
+
+export const Task = z.object({
+  id: z.uuid(),
+  title: z.string(),
+  status: TaskStatus,
+  projectId: z.uuid().nullable(),
+  /** Empty means the task is open to anyone. */
+  assigneeIds: z.array(z.uuid()),
+  createdById: z.uuid(),
+  createdAt: z.date(),
+  completedAt: z.date().nullable(),
+});
+
+/** A task with the names a list needs: who made it, who it is on, and its project. */
+export const TaskItem = Task.extend({
+  createdByName: z.string(),
+  assignees: z.array(Person),
+  project: z.object({ id: z.uuid(), name: z.string() }).nullable(),
+});
+export type TaskItem = z.infer<typeof TaskItem>;
+
+const CompanyRef = z.object({ id: z.uuid(), name: z.string() });
+
+const Company = CompanyRef.extend({ projectCount: z.number().int(), createdAt: z.date() });
+
+const ProjectSummary = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  status: ProjectStatus,
+  company: CompanyRef.nullable(),
+  openTaskCount: z.number().int(),
+  memberCount: z.number().int(),
+  /** The caller's project role, or null when they see it as an owner or admin. */
+  myRole: ProjectRoleSchema.nullable(),
+  createdAt: z.date(),
+});
+
+const ProjectMember = Person.extend({ role: ProjectRoleSchema });
+
+const ProjectPage = ProjectSummary.extend({
+  members: z.array(ProjectMember),
+  /** Open tasks first, newest first; then done ones, most recently done first. */
+  tasks: z.array(TaskItem),
+  /** May add, assign and complete tasks here. */
+  canWork: z.boolean(),
+  /** May rename it, change its status and say who is on it. */
+  canManage: z.boolean(),
+});
+
+// ---------------------------------------------------------------------------------------------
+// Reading tasks
+
+/** The caller, as the procedures below need them. */
+interface Caller {
+  workspaceId: string;
+  membership: { id: string; role: string };
+}
+
+/** Loads tasks matching `where`, with their creator, assignees and project. */
+export async function loadTaskItems(
+  tx: Transaction,
+  where: SQL | undefined,
+  orderBy: Array<SQL> = [desc(task.createdAt)],
+): Promise<Array<TaskItem>> {
+  const rows = await tx
+    .select({
+      id: task.id,
+      title: task.title,
+      status: task.status,
+      projectId: task.projectId,
+      projectName: project.name,
+      createdById: task.createdById,
+      createdAt: task.createdAt,
+      completedAt: task.completedAt,
+      creatorName: user.name,
+      creatorEmail: user.email,
+    })
+    .from(task)
+    .innerJoin(membership, eq(membership.id, task.createdById))
+    .innerJoin(user, eq(user.id, membership.userId))
+    .leftJoin(project, eq(project.id, task.projectId))
+    .where(where)
+    .orderBy(...orderBy);
+  if (rows.length === 0) {
+    return [];
+  }
+  const assigned = await tx
+    .select({
+      taskId: taskAssignee.taskId,
+      id: taskAssignee.membershipId,
+      name: user.name,
+      email: user.email,
+    })
+    .from(taskAssignee)
+    .innerJoin(membership, eq(membership.id, taskAssignee.membershipId))
+    .innerJoin(user, eq(user.id, membership.userId))
+    .where(
+      inArray(
+        taskAssignee.taskId,
+        rows.map((row) => row.id),
+      ),
+    )
+    .orderBy(asc(taskAssignee.createdAt));
+  const byTask = new Map<string, Array<{ id: string; name: string }>>();
+  for (const row of assigned) {
+    const list = byTask.get(row.taskId) ?? [];
+    list.push({ id: row.id, name: displayName(row.name, row.email) });
+    byTask.set(row.taskId, list);
+  }
+  return rows.map(({ creatorName, creatorEmail, projectName, ...row }) => {
+    const assignees = byTask.get(row.id) ?? [];
+    return {
+      ...row,
+      createdByName: displayName(creatorName, creatorEmail),
+      assignees,
+      assigneeIds: assignees.map((person) => person.id),
+      project: row.projectId && projectName ? { id: row.projectId, name: projectName } : null,
+    };
+  });
+}
+
+const isAssignee = (membershipId: string) =>
+  sql`exists (select 1 from ${taskAssignee} where ${taskAssignee.taskId} = ${task.id} and ${taskAssignee.membershipId} = ${membershipId})`;
+
+/** The caller's open tasks: Needs you in the inbox, and My work. */
+export const openTasksOn = (membershipId: string) =>
+  and(ne(task.status, "done"), isAssignee(membershipId));
+
+/** Tasks the caller started that wait on someone else: open, on others, and not on the caller. */
+export function waitingOnOthers(tx: Transaction, membershipId: string) {
+  return and(
+    eq(task.createdById, membershipId),
+    ne(task.status, "done"),
+    exists(
+      tx
+        .select({ one: sql`1` })
+        .from(taskAssignee)
+        .where(and(eq(taskAssignee.taskId, task.id), ne(taskAssignee.membershipId, membershipId))),
+    ),
+    notExists(
+      tx
+        .select({ one: sql`1` })
+        .from(taskAssignee)
+        .where(and(eq(taskAssignee.taskId, task.id), eq(taskAssignee.membershipId, membershipId))),
+    ),
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Access
+
+interface ProjectAccess {
+  row: typeof project.$inferSelect;
+  /** The caller's project role, or null if they are not on it (owners and admins see it anyway). */
+  role: ProjectRole | null;
+  canWork: boolean;
+  canManage: boolean;
+}
+
+/** What the caller may do on a project. NOT_FOUND when it is not theirs to see. */
+async function projectAccess(
+  tx: Transaction,
+  caller: Caller,
+  projectId: string,
+): Promise<ProjectAccess> {
+  const [row] = await tx.select().from(project).where(eq(project.id, projectId));
+  const [mine] = row
+    ? await tx
+        .select({ role: projectMember.role })
+        .from(projectMember)
+        .where(
+          and(
+            eq(projectMember.projectId, projectId),
+            eq(projectMember.membershipId, caller.membership.id),
+          ),
+        )
+    : [];
+  const lead = leadsWorkspace(caller.membership.role);
+  if (!row || (!lead && !mine)) {
+    throw new ORPCError("NOT_FOUND", { message: "No such project in this workspace." });
+  }
+  const role = mine?.role ?? null;
+  return {
+    row,
+    role,
+    canWork: lead || role === "manager" || role === "contributor",
+    canManage: lead || role === "manager",
+  };
+}
+
+/** Loads one task and checks the caller may work on it. NOT_FOUND when they may not see it. */
+async function taskForWork(tx: Transaction, caller: Caller, taskId: string) {
+  const [row] = await tx.select().from(task).where(eq(task.id, taskId));
+  if (!row) {
+    throw new ORPCError("NOT_FOUND", { message: "No such task in this workspace." });
+  }
+  const assignees = await tx
+    .select({ id: taskAssignee.membershipId })
+    .from(taskAssignee)
+    .where(eq(taskAssignee.taskId, taskId));
+  const onIt = assignees.some((one) => one.id === caller.membership.id);
+  const ownTask = onIt || row.createdById === caller.membership.id;
+  if (row.projectId) {
+    const access = await projectAccess(tx, caller, row.projectId).catch((error: unknown) => {
+      // A task on a project the caller cannot see, but which is on them, is still theirs.
+      if (onIt) {
+        return null;
+      }
+      throw error instanceof ORPCError && error.code === "NOT_FOUND"
+        ? new ORPCError("NOT_FOUND", { message: "No such task in this workspace." })
+        : error;
+    });
+    if (!onIt && !access?.canWork) {
+      throw new ORPCError(access ? "FORBIDDEN" : "NOT_FOUND", {
+        message: access
+          ? "Viewers can look at a project's tasks but not change them."
+          : "No such task in this workspace.",
+      });
+    }
+    return { row, assignees, access };
+  }
+  if (!ownTask && !leadsWorkspace(caller.membership.role)) {
+    throw new ORPCError("NOT_FOUND", { message: "No such task in this workspace." });
+  }
+  return { row, assignees, access: null };
+}
+
+/**
+ * Checks a list of memberships may hold the task: members of this workspace who are not clients,
+ * and, on a project task, people who can see the project. Returns them without duplicates.
+ */
+async function checkAssignees(
+  tx: Transaction,
+  ids: ReadonlyArray<string>,
+  projectId: string | null,
+): Promise<Array<string>> {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) {
+    return unique;
+  }
+  // Row-level security limits this to memberships in the caller's own workspace.
+  const found = await tx
+    .select({ id: membership.id, role: membership.role })
+    .from(membership)
+    .where(inArray(membership.id, unique));
+  if (found.length !== unique.length || !found.every((one) => doesTheWork(one.role))) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "A task can go only on members of this workspace who are not clients.",
+    });
+  }
+  if (projectId) {
+    const onProject = await tx
+      .select({ id: projectMember.membershipId })
+      .from(projectMember)
+      .where(
+        and(eq(projectMember.projectId, projectId), inArray(projectMember.membershipId, unique)),
+      );
+    const seesIt = new Set([
+      ...onProject.map((one) => one.id),
+      ...found.filter((one) => leadsWorkspace(one.role)).map((one) => one.id),
+    ]);
+    if (!unique.every((id) => seesIt.has(id))) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "Add them to the project first: a project's tasks go only on people on it.",
+      });
+    }
+  }
+  return unique;
+}
+
+async function setAssignees(
+  tx: Transaction,
+  workspaceId: string,
+  taskId: string,
+  ids: ReadonlyArray<string>,
+) {
+  await tx.delete(taskAssignee).where(eq(taskAssignee.taskId, taskId));
+  if (ids.length > 0) {
+    await tx
+      .insert(taskAssignee)
+      .values(ids.map((membershipId) => ({ workspaceId, taskId, membershipId })));
+  }
+}
+
+async function oneTaskItem(tx: Transaction, taskId: string) {
+  const [item] = await loadTaskItems(tx, eq(task.id, taskId));
+  return item;
+}
+
+async function projectSummaries(tx: Transaction, caller: Caller, where?: SQL) {
+  const openTasks = tx
+    .select({ projectId: task.projectId, open: count().as("open") })
+    .from(task)
+    .where(ne(task.status, "done"))
+    .groupBy(task.projectId)
+    .as("open_tasks");
+  const members = tx
+    .select({ projectId: projectMember.projectId, members: count().as("members") })
+    .from(projectMember)
+    .groupBy(projectMember.projectId)
+    .as("members");
+  const rows = await tx
+    .select({
+      id: project.id,
+      name: project.name,
+      status: project.status,
+      createdAt: project.createdAt,
+      companyId: company.id,
+      companyName: company.name,
+      openTaskCount: sql<number>`coalesce(${openTasks.open}, 0)::int`,
+      memberCount: sql<number>`coalesce(${members.members}, 0)::int`,
+      myRole: projectMember.role,
+    })
+    .from(project)
+    .leftJoin(company, eq(company.id, project.companyId))
+    .leftJoin(openTasks, eq(openTasks.projectId, project.id))
+    .leftJoin(members, eq(members.projectId, project.id))
+    .leftJoin(
+      projectMember,
+      and(
+        eq(projectMember.projectId, project.id),
+        eq(projectMember.membershipId, caller.membership.id),
+      ),
+    )
+    // Owners and admins see every project; staff, the ones they are on (the join above).
+    .where(
+      and(
+        leadsWorkspace(caller.membership.role) ? undefined : isNotNull(projectMember.role),
+        where,
+      ),
+    )
+    // Running projects first, then on hold, then done; by name within each.
+    .orderBy(asc(project.status), asc(sql`lower(${project.name})`));
+  return rows.map(({ companyId, companyName, ...row }) => ({
+    ...row,
+    company: companyId && companyName ? { id: companyId, name: companyName } : null,
+  }));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Procedures
+
+const leadsOnly = (caller: Caller, what: string) => {
+  if (!leadsWorkspace(caller.membership.role)) {
+    throw new ORPCError("FORBIDDEN", { message: `Only owners and admins can ${what}.` });
+  }
+};
+
+const Name = z.string().trim().min(1).max(120);
+
+export const member = {
+  /** The workspace's members who do the work, to put on projects and tasks. Clients are left out. */
+  list: staffProcedure
+    .route({ method: "GET", path: "/members", summary: "List the people who do the work" })
+    .output(z.array(Person.extend({ role: z.string() })))
+    .handler(async ({ context }) => {
+      const rows = await context.inWorkspace((tx) =>
+        tx
+          .select({ id: membership.id, role: membership.role, name: user.name, email: user.email })
+          .from(membership)
+          .innerJoin(user, eq(user.id, membership.userId))
+          .orderBy(asc(membership.createdAt)),
+      );
+      return rows
+        .filter((row) => doesTheWork(row.role))
+        .map((row) => ({ id: row.id, role: row.role, name: displayName(row.name, row.email) }));
+    }),
+};
+
+export const companyProcedures = {
+  /** Every company in the workspace, by name. */
+  list: staffProcedure
+    .route({ method: "GET", path: "/companies", summary: "List companies" })
+    .output(z.array(Company))
+    .handler(({ context }) =>
+      context.inWorkspace((tx) => {
+        const projects = tx
+          .select({ companyId: project.companyId, projects: count().as("projects") })
+          .from(project)
+          .groupBy(project.companyId)
+          .as("projects");
+        return tx
+          .select({
+            id: company.id,
+            name: company.name,
+            createdAt: company.createdAt,
+            projectCount: sql<number>`coalesce(${projects.projects}, 0)::int`,
+          })
+          .from(company)
+          .leftJoin(projects, eq(projects.companyId, company.id))
+          .orderBy(asc(sql`lower(${company.name})`));
+      }),
+    ),
+
+  /** Adds a company. Owners and admins. */
+  create: staffProcedure
+    .route({ method: "POST", path: "/companies", summary: "Add a company" })
+    .input(z.object({ name: Name }))
+    .output(Company)
+    .handler(async ({ input, context }) => {
+      leadsOnly(context, "add companies");
+      const [created] = await context.inWorkspace((tx) =>
+        tx
+          .insert(company)
+          .values({
+            workspaceId: context.workspaceId,
+            name: input.name,
+            createdById: context.membership.id,
+          })
+          .returning({ id: company.id, name: company.name, createdAt: company.createdAt }),
+      );
+      await announce(context, {
+        type: "company.changed",
+        workspaceId: context.workspaceId,
+        companyId: created.id,
+      });
+      return { ...created, projectCount: 0 };
+    }),
+};
+
+export const projectProcedures = {
+  /** The projects the caller can see: all of them for owners and admins, their own for staff. */
+  list: staffProcedure
+    .route({ method: "GET", path: "/projects", summary: "List projects" })
+    .output(z.array(ProjectSummary))
+    .handler(({ context }) => context.inWorkspace((tx) => projectSummaries(tx, context))),
+
+  /** One project: who is on it and its tasks. */
+  get: staffProcedure
+    .route({ method: "GET", path: "/projects/{id}", summary: "A project and its tasks" })
+    .input(z.object({ id: z.uuid() }))
+    .output(ProjectPage)
+    .handler(({ input, context }) =>
+      context.inWorkspace(async (tx) => {
+        const access = await projectAccess(tx, context, input.id);
+        const [summary] = await projectSummaries(tx, context, eq(project.id, input.id));
+        const members = await tx
+          .select({
+            id: projectMember.membershipId,
+            role: projectMember.role,
+            name: user.name,
+            email: user.email,
+          })
+          .from(projectMember)
+          .innerJoin(membership, eq(membership.id, projectMember.membershipId))
+          .innerJoin(user, eq(user.id, membership.userId))
+          .where(eq(projectMember.projectId, input.id))
+          .orderBy(asc(projectMember.createdAt));
+        const tasks = await loadTaskItems(tx, eq(task.projectId, input.id), [
+          sql`(${task.status} = 'done')`,
+          desc(sql`coalesce(${task.completedAt}, ${task.createdAt})`),
+        ]);
+        return {
+          ...summary,
+          members: members.map((one) => ({
+            id: one.id,
+            role: one.role,
+            name: displayName(one.name, one.email),
+          })),
+          tasks,
+          canWork: access.canWork,
+          canManage: access.canManage,
+        };
+      }),
+    ),
+
+  /** Starts a project, for a company or internal. Owners and admins; they become its manager. */
+  create: staffProcedure
+    .route({ method: "POST", path: "/projects", summary: "Start a project" })
+    .input(z.object({ name: Name, companyId: z.uuid().nullable().optional() }))
+    .output(z.object({ id: z.uuid() }))
+    .handler(async ({ input, context }) => {
+      leadsOnly(context, "start projects");
+      const created = await context.inWorkspace(async (tx) => {
+        if (input.companyId) {
+          const [found] = await tx
+            .select({ id: company.id })
+            .from(company)
+            .where(eq(company.id, input.companyId));
+          if (!found) {
+            throw new ORPCError("BAD_REQUEST", { message: "No such company in this workspace." });
+          }
+        }
+        const [row] = await tx
+          .insert(project)
+          .values({
+            workspaceId: context.workspaceId,
+            companyId: input.companyId ?? null,
+            name: input.name,
+            createdById: context.membership.id,
+          })
+          .returning({ id: project.id });
+        await tx.insert(projectMember).values({
+          workspaceId: context.workspaceId,
+          projectId: row.id,
+          membershipId: context.membership.id,
+          role: "manager",
+        });
+        return row;
+      });
+      await announce(context, {
+        type: "project.changed",
+        workspaceId: context.workspaceId,
+        projectId: created.id,
+      });
+      return created;
+    }),
+
+  /** Renames a project or changes its status. Its managers, owners and admins. */
+  update: staffProcedure
+    .route({ method: "POST", path: "/projects/{id}", summary: "Change a project" })
+    .input(z.object({ id: z.uuid(), name: Name.optional(), status: ProjectStatus.optional() }))
+    .output(z.object({ id: z.uuid() }))
+    .handler(async ({ input, context }) => {
+      await context.inWorkspace(async (tx) => {
+        const access = await projectAccess(tx, context, input.id);
+        if (!access.canManage) {
+          throw new ORPCError("FORBIDDEN", { message: "Only the project's managers can do that." });
+        }
+        if (input.name !== undefined || input.status !== undefined) {
+          await tx
+            .update(project)
+            .set({ name: input.name, status: input.status })
+            .where(eq(project.id, input.id));
+        }
+      });
+      await announce(context, {
+        type: "project.changed",
+        workspaceId: context.workspaceId,
+        projectId: input.id,
+      });
+      return { id: input.id };
+    }),
+
+  /** Puts a member on a project with a project role, or changes their role. Never a client (ADR 0003). */
+  addMember: staffProcedure
+    .route({ method: "POST", path: "/projects/{projectId}/members", summary: "Put someone on" })
+    .input(
+      z.object({
+        projectId: z.uuid(),
+        membershipId: z.uuid(),
+        role: ProjectRoleSchema.default("contributor"),
+      }),
+    )
+    .output(z.object({ projectId: z.uuid(), membershipId: z.uuid(), role: ProjectRoleSchema }))
+    .handler(async ({ input, context }) => {
+      await context.inWorkspace(async (tx) => {
+        const access = await projectAccess(tx, context, input.projectId);
+        if (!access.canManage) {
+          throw new ORPCError("FORBIDDEN", { message: "Only the project's managers can do that." });
+        }
+        const [who] = await tx
+          .select({ role: membership.role })
+          .from(membership)
+          .where(eq(membership.id, input.membershipId));
+        if (!who || !doesTheWork(who.role)) {
+          throw new ORPCError("BAD_REQUEST", {
+            message:
+              "Only members who are not clients go on a project. Clients see it through their company.",
+          });
+        }
+        await tx
+          .insert(projectMember)
+          .values({
+            workspaceId: context.workspaceId,
+            projectId: input.projectId,
+            membershipId: input.membershipId,
+            role: input.role,
+          })
+          .onConflictDoUpdate({
+            target: [projectMember.projectId, projectMember.membershipId],
+            set: { role: input.role },
+          });
+      });
+      await announce(context, {
+        type: "project.changed",
+        workspaceId: context.workspaceId,
+        projectId: input.projectId,
+      });
+      return input;
+    }),
+
+  /** Takes a member off a project. Their tasks there stay on them. */
+  removeMember: staffProcedure
+    .route({
+      method: "DELETE",
+      path: "/projects/{projectId}/members/{membershipId}",
+      summary: "Take someone off",
+    })
+    .input(z.object({ projectId: z.uuid(), membershipId: z.uuid() }))
+    .output(z.object({ projectId: z.uuid(), membershipId: z.uuid() }))
+    .handler(async ({ input, context }) => {
+      await context.inWorkspace(async (tx) => {
+        const access = await projectAccess(tx, context, input.projectId);
+        if (!access.canManage) {
+          throw new ORPCError("FORBIDDEN", { message: "Only the project's managers can do that." });
+        }
+        await tx
+          .delete(projectMember)
+          .where(
+            and(
+              eq(projectMember.projectId, input.projectId),
+              eq(projectMember.membershipId, input.membershipId),
+            ),
+          );
+      });
+      await announce(context, {
+        type: "project.changed",
+        workspaceId: context.workspaceId,
+        projectId: input.projectId,
+      });
+      return input;
+    }),
+};
+
+/** Tells sockets a task changed, and its project too, so project lists update their counts. */
+async function announceTask(context: ApiContext & Caller, taskId: string) {
+  await announce(context, { type: "task.changed", workspaceId: context.workspaceId, taskId });
+}
+
+export const taskProcedures = {
+  /**
+   * Creates a task, on a project or not. It goes on the caller unless `assigneeIds` says
+   * otherwise; an empty list leaves it open to anyone.
+   */
+  create: staffProcedure
+    .route({ method: "POST", path: "/tasks", summary: "Create a task" })
+    .input(
+      z.object({
+        title: z.string().trim().min(1).max(500),
+        projectId: z.uuid().optional(),
+        assigneeIds: z.array(z.uuid()).max(20).optional(),
+      }),
+    )
+    .output(TaskItem)
+    .handler(async ({ input, context }) => {
+      const created = await context.inWorkspace(async (tx) => {
+        if (input.projectId) {
+          const access = await projectAccess(tx, context, input.projectId);
+          if (!access.canWork) {
+            throw new ORPCError("FORBIDDEN", {
+              message: "Viewers can look at a project's tasks but not add them.",
+            });
+          }
+        }
+        const assigneeIds = await checkAssignees(
+          tx,
+          input.assigneeIds ?? [context.membership.id],
+          input.projectId ?? null,
+        );
+        const [row] = await tx
+          .insert(task)
+          .values({
+            workspaceId: context.workspaceId,
+            projectId: input.projectId ?? null,
+            title: input.title,
+            createdById: context.membership.id,
+          })
+          .returning({ id: task.id });
+        await setAssignees(tx, context.workspaceId, row.id, assigneeIds);
+        return oneTaskItem(tx, row.id);
+      });
+      await announceTask(context, created.id);
+      return created;
+    }),
+
+  /** Marks a task done. */
+  complete: staffProcedure
+    .route({ method: "POST", path: "/tasks/{id}/complete", summary: "Complete a task" })
+    .input(z.object({ id: z.uuid() }))
+    .output(TaskItem)
+    .handler(async ({ input, context }) => {
+      const done = await context.inWorkspace(async (tx) => {
+        await taskForWork(tx, context, input.id);
+        await tx
+          .update(task)
+          .set({ status: "done", completedAt: new Date() })
+          .where(eq(task.id, input.id));
+        return oneTaskItem(tx, input.id);
+      });
+      await announceTask(context, done.id);
+      return done;
+    }),
+
+  /** Says who a task is on, replacing whoever it was on. An empty list makes it open to anyone. */
+  setAssignees: staffProcedure
+    .route({ method: "POST", path: "/tasks/{id}/assignees", summary: "Say who a task is on" })
+    .input(z.object({ id: z.uuid(), assigneeIds: z.array(z.uuid()).max(20) }))
+    .output(TaskItem)
+    .handler(async ({ input, context }) => {
+      const changed = await context.inWorkspace(async (tx) => {
+        const { row } = await taskForWork(tx, context, input.id);
+        const ids = await checkAssignees(tx, input.assigneeIds, row.projectId);
+        await setAssignees(tx, context.workspaceId, row.id, ids);
+        await tx.update(task).set({ updatedAt: new Date() }).where(eq(task.id, row.id));
+        return oneTaskItem(tx, row.id);
+      });
+      await announceTask(context, changed.id);
+      return changed;
+    }),
+
+  /** Takes an open-to-anyone task onto the caller (CONTEXT.md: Claim). */
+  claim: staffProcedure
+    .route({ method: "POST", path: "/tasks/{id}/claim", summary: "Claim a task" })
+    .input(z.object({ id: z.uuid() }))
+    .output(TaskItem)
+    .handler(async ({ input, context }) => {
+      const claimed = await context.inWorkspace(async (tx) => {
+        const { row, assignees } = await taskForWork(tx, context, input.id);
+        if (assignees.length > 0) {
+          throw new ORPCError("CONFLICT", { message: "Someone already has this task." });
+        }
+        await setAssignees(tx, context.workspaceId, row.id, [context.membership.id]);
+        return oneTaskItem(tx, row.id);
+      });
+      await announceTask(context, claimed.id);
+      return claimed;
+    }),
+};
+
+export const myWork = {
+  /** My work (CONTEXT.md): every open task on the caller, grouped by project, then those on none. */
+  list: staffProcedure
+    .route({ method: "GET", path: "/my-work", summary: "Your open tasks, by project" })
+    .output(
+      z.object({
+        membershipId: z.uuid(),
+        groups: z.array(
+          z.object({
+            project: z
+              .object({ id: z.uuid(), name: z.string(), company: CompanyRef.nullable() })
+              .nullable(),
+            tasks: z.array(TaskItem),
+          }),
+        ),
+      }),
+    )
+    .handler(async ({ context }) => {
+      const { tasks, companies } = await context.inWorkspace(async (tx) => {
+        const items = await loadTaskItems(tx, openTasksOn(context.membership.id));
+        const projectIds = [
+          ...new Set(items.flatMap((item) => (item.projectId ? [item.projectId] : []))),
+        ];
+        const rows =
+          projectIds.length === 0
+            ? []
+            : await tx
+                .select({ projectId: project.id, id: company.id, name: company.name })
+                .from(project)
+                .innerJoin(company, eq(company.id, project.companyId))
+                .where(inArray(project.id, projectIds));
+        return { tasks: items, companies: rows };
+      });
+      const companyOf = new Map(companies.map((row) => [row.projectId, row]));
+      const groups = new Map<
+        string | null,
+        {
+          project: {
+            id: string;
+            name: string;
+            company: { id: string; name: string } | null;
+          } | null;
+          tasks: Array<TaskItem>;
+        }
+      >();
+      for (const item of tasks) {
+        const key = item.project?.id ?? null;
+        let group = groups.get(key);
+        if (!group) {
+          const found = key ? companyOf.get(key) : undefined;
+          group = {
+            project: item.project
+              ? {
+                  ...item.project,
+                  company: found ? { id: found.id, name: found.name } : null,
+                }
+              : null,
+            tasks: [],
+          };
+          groups.set(key, group);
+        }
+        group.tasks.push(item);
+      }
+      const sorted = [...groups.values()].sort((a, b) => {
+        if (!a.project || !b.project) {
+          return a.project ? -1 : b.project ? 1 : 0;
+        }
+        return a.project.name.localeCompare(b.project.name);
+      });
+      return { membershipId: context.membership.id, groups: sorted };
+    }),
+};

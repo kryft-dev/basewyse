@@ -3,20 +3,23 @@ import {
   foreignKey,
   index,
   pgEnum,
-  pgPolicy,
   pgTable,
+  primaryKey,
   text,
   timestamp,
+  unique,
   uuid,
 } from "drizzle-orm/pg-core";
 
 import { membership, workspace } from "./auth.ts";
-import { appRole, currentWorkspaceId } from "./rls.ts";
+import { project } from "./project.ts";
+import { inWorkspace } from "./rls.ts";
 
 /** Where a task is on the board (CONTEXT.md). */
 export const taskStatus = pgEnum("task_status", ["to_do", "doing", "in_review", "done"]);
 export type TaskStatus = (typeof taskStatus.enumValues)[number];
 
+/** A piece of work on a person, a project, or both (CONTEXT.md). */
 export const task = pgTable(
   "task",
   {
@@ -26,10 +29,10 @@ export const task = pgTable(
     workspaceId: uuid("workspace_id")
       .notNull()
       .references(() => workspace.id, { onDelete: "cascade" }),
+    /** The project the task is on, if any. */
+    projectId: uuid("project_id"),
     title: text("title").notNull(),
     status: taskStatus("status").default("to_do").notNull(),
-    /** The membership the task is on. Null means open to anyone. */
-    assigneeId: uuid("assignee_id"),
     createdById: uuid("created_by_id").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true })
@@ -39,23 +42,48 @@ export const task = pgTable(
     completedAt: timestamp("completed_at", { withTimezone: true }),
   },
   (t) => [
-    index("task_workspace_assignee_idx").on(t.workspaceId, t.assigneeId, t.status),
-    // Actors are memberships (ADR 0002), and they must belong to the task's own workspace.
+    unique("task_workspace_id_key").on(t.workspaceId, t.id),
+    index("task_workspace_project_idx").on(t.workspaceId, t.projectId, t.status),
+    index("task_workspace_created_by_idx").on(t.workspaceId, t.createdById, t.status),
     foreignKey({
-      name: "task_assignee_fk",
-      columns: [t.workspaceId, t.assigneeId],
-      foreignColumns: [membership.workspaceId, membership.id],
-    }),
+      name: "task_project_fk",
+      columns: [t.workspaceId, t.projectId],
+      foreignColumns: [project.workspaceId, project.id],
+    }).onDelete("cascade"),
+    // Actors are memberships (ADR 0002), and they must belong to the task's own workspace.
     foreignKey({
       name: "task_created_by_fk",
       columns: [t.workspaceId, t.createdById],
       foreignColumns: [membership.workspaceId, membership.id],
     }),
-    pgPolicy("task_in_workspace", {
-      for: "all",
-      to: appRole,
-      using: sql`${t.workspaceId} = ${currentWorkspaceId}`,
-      withCheck: sql`${t.workspaceId} = ${currentWorkspaceId}`,
-    }),
+    inWorkspace("task_in_workspace", t.workspaceId),
+  ],
+);
+
+/** A member a task is on (CONTEXT.md). A task can have several, or none: then it is open to anyone. */
+export const taskAssignee = pgTable(
+  "task_assignee",
+  {
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspace.id, { onDelete: "cascade" }),
+    taskId: uuid("task_id").notNull(),
+    membershipId: uuid("membership_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    primaryKey({ name: "task_assignee_pkey", columns: [t.taskId, t.membershipId] }),
+    index("task_assignee_membership_idx").on(t.workspaceId, t.membershipId),
+    foreignKey({
+      name: "task_assignee_task_fk",
+      columns: [t.workspaceId, t.taskId],
+      foreignColumns: [task.workspaceId, task.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "task_assignee_membership_fk",
+      columns: [t.workspaceId, t.membershipId],
+      foreignColumns: [membership.workspaceId, membership.id],
+    }).onDelete("cascade"),
+    inWorkspace("task_assignee_in_workspace", t.workspaceId),
   ],
 );

@@ -81,14 +81,16 @@ describe("inbox and tasks", () => {
     expect(inbox.items.map((item) => item.title)).toEqual(["Write the homepage copy"]);
     expect(inbox.items[0]).toMatchObject({
       createdByName: "worker",
-      assigneeId: inbox.membershipId,
+      assigneeIds: [inbox.membershipId],
     });
 
     const done = await api.task.complete({ id: created.id });
     expect(done.status).toBe("done");
     expect(done.completedAt).toBeInstanceOf(Date);
     expect((await api.inbox.list()).items).toEqual([]);
-    expect(events.filter((event) => event.taskId === created.id)).toHaveLength(2);
+    expect(events.filter((event) => "taskId" in event && event.taskId === created.id)).toHaveLength(
+      2,
+    );
   });
 
   it("will not put a task on someone from another workspace", async () => {
@@ -97,9 +99,9 @@ describe("inbox and tasks", () => {
     const { membershipId } = await outsider.inbox.list();
     const api = await signIn("assigner");
     await api.workspace.create({ name: "Here" });
-    expect(await errorCode(api.task.create({ title: "Not yours", assigneeId: membershipId }))).toBe(
-      "BAD_REQUEST",
-    );
+    expect(
+      await errorCode(api.task.create({ title: "Not yours", assigneeIds: [membershipId] })),
+    ).toBe("BAD_REQUEST");
   });
 
   it("answers with the saved task even if Valkey cannot take the event", async () => {
@@ -196,7 +198,7 @@ describe("client members", () => {
     const { owner, clientMembershipId } = await workspaceWithClient();
     expect(
       await errorCode(
-        owner.task.create({ title: "For the client", assigneeId: clientMembershipId }),
+        owner.task.create({ title: "For the client", assigneeIds: [clientMembershipId] }),
       ),
     ).toBe("BAD_REQUEST");
   });

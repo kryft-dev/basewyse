@@ -1,28 +1,23 @@
-import { membership, task, user, workspace } from "@basewyse/db/schema";
+import { membership, workspace } from "@basewyse/db/schema";
 import { ORPCError } from "@orpc/server";
-import { and, desc, eq, ne } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
 
-import type { ApiContext } from "./context.ts";
-import { authed, doesTheWork, staffProcedure } from "./procedures.ts";
-import type { RealtimeEvent } from "./realtime.ts";
+import { authed, staffProcedure } from "./procedures.ts";
+import {
+  companyProcedures,
+  displayName,
+  loadTaskItems,
+  member,
+  myWork,
+  openTasksOn,
+  projectProcedures,
+  TaskItem,
+  taskProcedures,
+  waitingOnOthers,
+} from "./work.ts";
 
 const Workspace = z.object({ id: z.uuid(), name: z.string(), slug: z.string(), role: z.string() });
-
-const Task = z.object({
-  id: z.uuid(),
-  title: z.string(),
-  status: z.enum(["to_do", "doing", "in_review", "done"]),
-  assigneeId: z.uuid().nullable(),
-  createdById: z.uuid(),
-  createdAt: z.date(),
-  completedAt: z.date().nullable(),
-});
-
-const InboxItem = Task.extend({ createdByName: z.string() });
-
-/** A person's name on screen, falling back to their email until they set one. */
-const displayName = (name: string, email: string) => name.trim() || email.split("@")[0];
 
 function slugify(name: string) {
   const base = name
@@ -33,29 +28,6 @@ function slugify(name: string) {
     .slice(0, 40);
   return `${base || "workspace"}-${crypto.randomUUID().slice(0, 6)}`;
 }
-
-/**
- * Tells sockets that a task changed. The change is already saved by then, so a Valkey outage
- * must not turn it into an error: the client would retry and save it twice. Clients refetch
- * after reconnecting anyway (docs/api.md).
- */
-async function announce(context: ApiContext, event: RealtimeEvent) {
-  try {
-    await context.realtime.publish(event);
-  } catch (error) {
-    console.error("Realtime: could not publish", event.type, error);
-  }
-}
-
-const taskColumns = {
-  id: task.id,
-  title: task.title,
-  status: task.status,
-  assigneeId: task.assigneeId,
-  createdById: task.createdById,
-  createdAt: task.createdAt,
-  completedAt: task.completedAt,
-};
 
 export const router = {
   /** Who is signed in, and which workspace they are in. */
@@ -139,95 +111,33 @@ export const router = {
   },
 
   inbox: {
-    /** The tasks on the caller in their active workspace that are not done yet, newest first. */
+    /**
+     * The caller's inbox in the active workspace. `items` is Needs you: open tasks on the caller,
+     * newest first. `waitingOnOthers`: open tasks the caller made that are on other people.
+     */
     list: staffProcedure
       .route({ method: "GET", path: "/inbox", summary: "Your inbox" })
-      .output(z.object({ membershipId: z.uuid(), items: z.array(InboxItem) }))
-      .handler(async ({ context }) => {
-        const rows = await context.inWorkspace((tx) =>
-          tx
-            .select({ ...taskColumns, creatorName: user.name, creatorEmail: user.email })
-            .from(task)
-            .innerJoin(membership, eq(membership.id, task.createdById))
-            .innerJoin(user, eq(user.id, membership.userId))
-            .where(and(eq(task.assigneeId, context.membership.id), ne(task.status, "done")))
-            .orderBy(desc(task.createdAt)),
-        );
-        return {
-          membershipId: context.membership.id,
-          items: rows.map(({ creatorName, creatorEmail, ...item }) => ({
-            ...item,
-            createdByName: displayName(creatorName, creatorEmail),
-          })),
-        };
-      }),
-  },
-
-  task: {
-    /** Creates a task. It goes on the caller unless another member is named. */
-    create: staffProcedure
-      .route({ method: "POST", path: "/tasks", summary: "Create a task" })
-      .input(
-        z.object({ title: z.string().trim().min(1).max(500), assigneeId: z.uuid().optional() }),
+      .output(
+        z.object({
+          membershipId: z.uuid(),
+          items: z.array(TaskItem),
+          waitingOnOthers: z.array(TaskItem),
+        }),
       )
-      .output(Task)
-      .handler(async ({ input, context }) => {
-        const [created] = await context.inWorkspace(async (tx) => {
-          const assigneeId = input.assigneeId ?? context.membership.id;
-          if (assigneeId !== context.membership.id) {
-            // Row-level security limits this to memberships in the caller's own workspace.
-            const [assignee] = await tx
-              .select({ role: membership.role })
-              .from(membership)
-              .where(eq(membership.id, assigneeId));
-            if (!assignee || !doesTheWork(assignee.role)) {
-              throw new ORPCError("BAD_REQUEST", {
-                message: "A task can go only on a member of this workspace who is not a client.",
-              });
-            }
-          }
-          return tx
-            .insert(task)
-            .values({
-              workspaceId: context.workspaceId,
-              title: input.title,
-              assigneeId,
-              createdById: context.membership.id,
-            })
-            .returning(taskColumns);
-        });
-        await announce(context, {
-          type: "task.changed",
-          workspaceId: context.workspaceId,
-          taskId: created.id,
-        });
-        return created;
-      }),
-
-    /** Marks a task done. */
-    complete: staffProcedure
-      .route({ method: "POST", path: "/tasks/{id}/complete", summary: "Complete a task" })
-      .input(z.object({ id: z.uuid() }))
-      .output(Task)
-      .handler(async ({ input, context }) => {
-        const [done] = await context.inWorkspace((tx) =>
-          tx
-            .update(task)
-            .set({ status: "done", completedAt: new Date() })
-            .where(eq(task.id, input.id))
-            .returning(taskColumns),
-        );
-        if (!done) {
-          throw new ORPCError("NOT_FOUND", { message: "No such task in this workspace." });
-        }
-        await announce(context, {
-          type: "task.changed",
-          workspaceId: context.workspaceId,
-          taskId: done.id,
-        });
-        return done;
-      }),
+      .handler(({ context }) =>
+        context.inWorkspace(async (tx) => ({
+          membershipId: context.membership.id,
+          items: await loadTaskItems(tx, openTasksOn(context.membership.id)),
+          waitingOnOthers: await loadTaskItems(tx, waitingOnOthers(tx, context.membership.id)),
+        })),
+      ),
   },
+
+  myWork,
+  member,
+  company: companyProcedures,
+  project: projectProcedures,
+  task: taskProcedures,
 };
 
 export type Router = typeof router;

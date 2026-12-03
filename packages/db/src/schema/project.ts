@@ -1,0 +1,119 @@
+import { sql } from "drizzle-orm";
+import {
+  foreignKey,
+  index,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+import { membership, workspace } from "./auth.ts";
+import { inWorkspace } from "./rls.ts";
+
+const id = () =>
+  uuid("id")
+    .default(sql`pg_catalog.gen_random_uuid()`)
+    .primaryKey();
+const workspaceId = () =>
+  uuid("workspace_id")
+    .notNull()
+    .references(() => workspace.id, { onDelete: "cascade" });
+const createdAt = () => timestamp("created_at", { withTimezone: true }).defaultNow().notNull();
+const updatedAt = () =>
+  timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .$onUpdate(() => new Date())
+    .notNull();
+
+/** An organisation in the CRM (CONTEXT.md). A client is a company with a won deal or a project. */
+export const company = pgTable(
+  "company",
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    name: text("name").notNull(),
+    createdById: uuid("created_by_id").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    // Lets projects require that their company is in their own workspace.
+    unique("company_workspace_id_key").on(t.workspaceId, t.id),
+    foreignKey({
+      name: "company_created_by_fk",
+      columns: [t.workspaceId, t.createdById],
+      foreignColumns: [membership.workspaceId, membership.id],
+    }),
+    inWorkspace("company_in_workspace", t.workspaceId),
+  ],
+);
+
+/** Where a project is: running, paused for now, or finished (CONTEXT.md, Project status). */
+export const projectStatus = pgEnum("project_status", ["active", "on_hold", "done"]);
+export type ProjectStatus = (typeof projectStatus.enumValues)[number];
+
+/** The spine of the work (CONTEXT.md). No company makes it an internal project. */
+export const project = pgTable(
+  "project",
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    /** The client's company. Client members reach the project through it (ADR 0003). */
+    companyId: uuid("company_id"),
+    name: text("name").notNull(),
+    status: projectStatus("status").default("active").notNull(),
+    createdById: uuid("created_by_id").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("project_workspace_id_key").on(t.workspaceId, t.id),
+    index("project_workspace_company_idx").on(t.workspaceId, t.companyId),
+    foreignKey({
+      name: "project_company_fk",
+      columns: [t.workspaceId, t.companyId],
+      foreignColumns: [company.workspaceId, company.id],
+    }),
+    foreignKey({
+      name: "project_created_by_fk",
+      columns: [t.workspaceId, t.createdById],
+      foreignColumns: [membership.workspaceId, membership.id],
+    }),
+    inWorkspace("project_in_workspace", t.workspaceId),
+  ],
+);
+
+/** What a member can do on one project (CONTEXT.md). Clients never hold one (ADR 0003). */
+export const projectRole = pgEnum("project_role", ["manager", "contributor", "viewer"]);
+export type ProjectRole = (typeof projectRole.enumValues)[number];
+
+/** A member on a project, with their project role. */
+export const projectMember = pgTable(
+  "project_member",
+  {
+    workspaceId: workspaceId(),
+    projectId: uuid("project_id").notNull(),
+    membershipId: uuid("membership_id").notNull(),
+    role: projectRole("role").default("contributor").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ name: "project_member_pkey", columns: [t.projectId, t.membershipId] }),
+    index("project_member_membership_idx").on(t.workspaceId, t.membershipId),
+    foreignKey({
+      name: "project_member_project_fk",
+      columns: [t.workspaceId, t.projectId],
+      foreignColumns: [project.workspaceId, project.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "project_member_membership_fk",
+      columns: [t.workspaceId, t.membershipId],
+      foreignColumns: [membership.workspaceId, membership.id],
+    }).onDelete("cascade"),
+    inWorkspace("project_member_in_workspace", t.workspaceId),
+  ],
+);
