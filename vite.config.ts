@@ -5,7 +5,7 @@ export default defineConfig({
   staged: {
     "*": "vp check --fix",
   },
-  fmt: { ignorePatterns: ["**/routeTree.gen.ts"] },
+  fmt: { ignorePatterns: ["**/routeTree.gen.ts", "**/migrations/meta/**"] },
   lint: {
     extends: [cloudflare],
     env: cloudflare.env,

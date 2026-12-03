@@ -1,0 +1,15 @@
+# For `vp run dev` and the tests: publishes Postgres, Valkey and Mailpit on localhost,
+# on unusual ports so they do not clash with other projects.
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres valkey mailpit
+
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:55432:5432"
+  valkey:
+    ports:
+      - "127.0.0.1:56379:6379"
+  mailpit:
+    ports:
+      - "127.0.0.1:51025:1025"
+      - "127.0.0.1:58025:8025"

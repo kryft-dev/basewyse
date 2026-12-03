@@ -1,0 +1,25 @@
+{
+  "name": "@basewyse/auth",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "schema": "auth generate --config auth.config.ts --output auth-schema.generated.ts -y"
+  },
+  "dependencies": {
+    "@basewyse/db": "workspace:*",
+    "@better-auth/expo": "catalog:",
+    "better-auth": "catalog:",
+    "ioredis": "catalog:",
+    "nodemailer": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/nodemailer": "catalog:",
+    "auth": "catalog:",
+    "typescript": "catalog:"
+  }
+}

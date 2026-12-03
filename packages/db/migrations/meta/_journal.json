@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796330565437,
+      "tag": "0000_app_role",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796330573817,
+      "tag": "0001_walking_skeleton",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796330578087,
+      "tag": "0002_app_role_grants",
+      "breakpoints": true
+    }
+  ]
+}
