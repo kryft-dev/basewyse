@@ -1,17 +1,23 @@
+import { clientAddress, trustedProxyCount } from "@basewyse/api";
 import { CLIENT_IP_HEADER } from "@basewyse/auth";
 import { createFileRoute } from "@tanstack/react-router";
 import { getRequestIP } from "@tanstack/react-start/server";
 
 import { getAuth } from "#/server/auth.ts";
 
-// Behind a reverse proxy, set TRUST_PROXY=true so the address comes from X-Forwarded-For.
-const trustProxy = process.env.TRUST_PROXY === "true";
+// Behind a reverse proxy, set TRUST_PROXY=true (or the number of proxies) so the address comes
+// from the entry the proxy appended to X-Forwarded-For, never from one the caller wrote.
+const trustedProxies = trustedProxyCount(process.env.TRUST_PROXY);
 
 /** Passes the request to Better Auth with the caller's address, which it rate-limits by. */
 async function handle({ request }: { request: Request }) {
   const headers = new Headers(request.headers);
   headers.delete(CLIENT_IP_HEADER);
-  const ip = getRequestIP({ xForwardedFor: trustProxy });
+  const ip = clientAddress({
+    forwardedFor: request.headers.get("x-forwarded-for"),
+    remoteAddress: getRequestIP(),
+    trustedProxies,
+  });
   if (ip) {
     headers.set(CLIENT_IP_HEADER, ip);
   }

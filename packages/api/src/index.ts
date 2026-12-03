@@ -1,5 +1,6 @@
 export type { ApiContext } from "./context.ts";
 export { openApiHandler, rpcHandler } from "./handlers.ts";
+export { clientAddress, trustedProxyCount } from "./http.ts";
 export { findMembership } from "./procedures.ts";
 export {
   type Publisher,
