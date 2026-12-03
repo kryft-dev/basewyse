@@ -13,7 +13,9 @@ services:
     restart: "no"
     environment:
       MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:-postgres://basewyse:${POSTGRES_PASSWORD}@postgres:5432/basewyse}
-      APP_DATABASE_PASSWORD: ${APP_DATABASE_PASSWORD:?Set APP_DATABASE_PASSWORD in .env, see .env.example}
+      APP_DATABASE_PASSWORD: ${APP_DATABASE_PASSWORD:-}
+      # Without it the app could not sign in, so stop here with a message that says so.
+      REQUIRE_APP_DATABASE_PASSWORD: "1"
     depends_on:
       postgres:
         condition: service_healthy

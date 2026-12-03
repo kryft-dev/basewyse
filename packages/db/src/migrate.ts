@@ -18,6 +18,14 @@ if (!url) {
   process.exit(1);
 }
 const serverPassword = process.env.APP_DATABASE_PASSWORD;
+if (!serverPassword && process.env.REQUIRE_APP_DATABASE_PASSWORD) {
+  console.error(
+    "APP_DATABASE_PASSWORD is not set. The app connects to Postgres as basewyse_server with it " +
+      "(docs/database-roles.md). Add one to .env, letters and digits only (`openssl rand -hex 32`), " +
+      "and start again.",
+  );
+  process.exit(1);
+}
 
 const migrationsFolder =
   process.env.MIGRATIONS_DIR ?? fileURLToPath(new URL("../migrations", import.meta.url));
