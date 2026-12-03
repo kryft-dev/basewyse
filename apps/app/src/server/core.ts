@@ -33,6 +33,11 @@ export function baseURL() {
   return env("BETTER_AUTH_URL", "http://localhost:3000").replace(/\/$/, "");
 }
 
+/** The origins this instance's own pages are served from: browser requests from anywhere else are refused. */
+export function trustedOrigins() {
+  return [baseURL()];
+}
+
 export function makeAuth(plugins: AuthDeps["plugins"] = []): Auth {
   return createAuth({
     db: getDatabase().db,
