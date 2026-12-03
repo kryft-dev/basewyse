@@ -24,7 +24,19 @@ export const rpcHandler = new RPCHandler<ApiContext>(router, {
  * Mounted at /api/v1: the document is /api/v1/spec.json and the reference is /api/v1/docs.
  */
 export const openApiHandler = new OpenAPIHandler<ApiContext>(router, {
-  interceptors: [onError(logServerErrors)],
+  interceptors: [
+    onError(logServerErrors),
+    // The reference page loads Scalar from a CDN. Sandboxing it gives the page an opaque origin,
+    // so that script can never act as the instance: no cookies, no same-origin calls to the API.
+    // The OpenAPI document is embedded in the page, so it renders the same.
+    async (options) => {
+      const result = await options.next();
+      if (result.matched && options.request.url.pathname.replace(/\/$/, "").endsWith("/docs")) {
+        result.response.headers["content-security-policy"] = "sandbox allow-scripts allow-popups";
+      }
+      return result;
+    },
+  ],
   plugins: [
     new OpenAPIReferencePlugin({
       docsPath: "/docs",
