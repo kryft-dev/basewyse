@@ -1,0 +1,42 @@
+packages:
+  - apps/*
+  - packages/*
+  - tools/*
+
+catalogMode: prefer
+
+catalog:
+  "@types/node": ^26.6.5
+  "@ui-sdk/core": 0.1.0-beta.23
+  "@ui-sdk/react": 0.1.0-beta.23
+  drizzle-kit: ^0.31.11
+  drizzle-orm: ^0.45.4
+  postgres: ^4.2.0
+  typescript: ^7.0.2
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.0
+  vite-plus: 1.9.0
+overrides:
+  vite@*: "catalog:"
+minimumReleaseAgeExclude:
+  - "@voidzero-dev/vite-plus-core@8.4.0"
+  - "@voidzero-dev/vite-plus-darwin-arm64@1.9.0"
+  - "@voidzero-dev/vite-plus-darwin-x64@1.9.0"
+  - "@voidzero-dev/vite-plus-linux-arm64-gnu@1.9.0"
+  - "@voidzero-dev/vite-plus-linux-arm64-musl@1.9.0"
+  - "@voidzero-dev/vite-plus-linux-x64-gnu@1.9.0"
+  - "@voidzero-dev/vite-plus-linux-x64-musl@1.9.0"
+  - "@voidzero-dev/vite-plus-win32-arm64-msvc@1.9.0"
+  - "@voidzero-dev/vite-plus-win32-x64-msvc@1.9.0"
+  - vite-plus@1.9.0
+  - "@expo/cli@58.1.23"
+  - "@expo/metro-config@58.0.25"
+  - "@expo/metro-file-map@58.0.8"
+  - "@expo/metro-runtime@58.0.18"
+  - "@expo/router-server@58.0.25"
+  - "@expo/ui@58.1.0"
+  - babel-preset-expo@58.0.28
+  - expo-file-system@58.0.16
+  - expo-modules-core@58.2.1
+  - expo-router@58.0.34
+  - expo-server@58.1.1
+  - expo@58.1.1

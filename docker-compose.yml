@@ -1,0 +1,47 @@
+# Run Basewyse on any machine with Docker: `docker compose up -d`, then open http://localhost:3000.
+# Copy .env.example to .env first and change the secrets.
+
+services:
+  app:
+    build: .
+    image: basewyse/basewyse:latest
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://basewyse:${POSTGRES_PASSWORD}@postgres:5432/basewyse
+      REDIS_URL: redis://valkey:6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: basewyse
+      POSTGRES_DB: basewyse
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U basewyse"]
+      interval: 5s
+      retries: 10
+
+  valkey:
+    image: valkey/valkey:9
+    restart: unless-stopped
+    volumes:
+      - valkey:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  postgres:
+  valkey:
