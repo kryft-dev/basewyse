@@ -45,6 +45,8 @@ A user can be in several workspaces. The session has one active workspace, and w
 | `task.create`         | `POST /api/v1/tasks`               | Creates a task, on the caller unless `assigneeId` names a membership |
 | `task.complete`       | `POST /api/v1/tasks/{id}/complete` | Marks a task done                                                    |
 
+`inbox.list` and the `task.*` procedures are for owners, admins and staff; client members get `FORBIDDEN`, as the portal never shows tasks. A task can go only on a non-client member of the same workspace.
+
 Errors use oRPC's codes: `UNAUTHORIZED` (no session), `PRECONDITION_FAILED` (no active workspace), `FORBIDDEN`, `NOT_FOUND`, `BAD_REQUEST`.
 
 ## Realtime

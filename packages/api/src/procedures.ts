@@ -51,3 +51,18 @@ export const workspaceProcedure = authed.use(async ({ context, next }) => {
     },
   });
 });
+
+/** The roles that do the work. Client members see only the portal, never tasks (CONTEXT.md). */
+const WORK_ROLES = new Set(["owner", "admin", "staff"]);
+
+/** Better Auth keeps a membership's roles as one comma-separated string. */
+export const doesTheWork = (role: string) =>
+  role.split(",").some((one) => WORK_ROLES.has(one.trim()));
+
+/** Procedures on the workspace's own work, such as tasks: owners, admins and staff, not clients. */
+export const staffProcedure = workspaceProcedure.use(({ context, next }) => {
+  if (!doesTheWork(context.membership.role)) {
+    throw new ORPCError("FORBIDDEN", { message: "Clients see the portal, not tasks." });
+  }
+  return next();
+});

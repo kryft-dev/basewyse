@@ -3,7 +3,7 @@ import { ORPCError } from "@orpc/server";
 import { and, desc, eq, ne } from "drizzle-orm";
 import { z } from "zod";
 
-import { authed, workspaceProcedure } from "./procedures.ts";
+import { authed, doesTheWork, staffProcedure } from "./procedures.ts";
 
 const Workspace = z.object({ id: z.uuid(), name: z.string(), slug: z.string(), role: z.string() });
 
@@ -125,7 +125,7 @@ export const router = {
 
   inbox: {
     /** The tasks on the caller in their active workspace that are not done yet, newest first. */
-    list: workspaceProcedure
+    list: staffProcedure
       .route({ method: "GET", path: "/inbox", summary: "Your inbox" })
       .output(z.object({ membershipId: z.uuid(), items: z.array(InboxItem) }))
       .handler(async ({ context }) => {
@@ -150,24 +150,37 @@ export const router = {
 
   task: {
     /** Creates a task. It goes on the caller unless another member is named. */
-    create: workspaceProcedure
+    create: staffProcedure
       .route({ method: "POST", path: "/tasks", summary: "Create a task" })
       .input(
         z.object({ title: z.string().trim().min(1).max(500), assigneeId: z.uuid().optional() }),
       )
       .output(Task)
       .handler(async ({ input, context }) => {
-        const [created] = await context.inWorkspace((tx) =>
-          tx
+        const [created] = await context.inWorkspace(async (tx) => {
+          const assigneeId = input.assigneeId ?? context.membership.id;
+          if (assigneeId !== context.membership.id) {
+            // Row-level security limits this to memberships in the caller's own workspace.
+            const [assignee] = await tx
+              .select({ role: membership.role })
+              .from(membership)
+              .where(eq(membership.id, assigneeId));
+            if (!assignee || !doesTheWork(assignee.role)) {
+              throw new ORPCError("BAD_REQUEST", {
+                message: "A task can go only on a member of this workspace who is not a client.",
+              });
+            }
+          }
+          return tx
             .insert(task)
             .values({
               workspaceId: context.workspaceId,
               title: input.title,
-              assigneeId: input.assigneeId ?? context.membership.id,
+              assigneeId,
               createdById: context.membership.id,
             })
-            .returning(taskColumns),
-        );
+            .returning(taskColumns);
+        });
         await context.realtime.publish({
           type: "task.changed",
           workspaceId: context.workspaceId,
@@ -177,7 +190,7 @@ export const router = {
       }),
 
     /** Marks a task done. */
-    complete: workspaceProcedure
+    complete: staffProcedure
       .route({ method: "POST", path: "/tasks/{id}/complete", summary: "Complete a task" })
       .input(z.object({ id: z.uuid() }))
       .output(Task)

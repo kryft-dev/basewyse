@@ -1,8 +1,8 @@
-import { task } from "@basewyse/db/schema";
+import { membership, task } from "@basewyse/db/schema";
 import { ORPCError } from "@orpc/server";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
-import { clientFor, closeAll, database, events, signIn } from "./harness.ts";
+import { auth, clientFor, closeAll, database, events, newSession, signIn } from "./harness.ts";
 
 afterAll(closeAll);
 
@@ -89,6 +89,17 @@ describe("inbox and tasks", () => {
     expect(events.filter((event) => event.taskId === created.id)).toHaveLength(2);
   });
 
+  it("will not put a task on someone from another workspace", async () => {
+    const outsider = await signIn("outsider");
+    await outsider.workspace.create({ name: "Elsewhere" });
+    const { membershipId } = await outsider.inbox.list();
+    const api = await signIn("assigner");
+    await api.workspace.create({ name: "Here" });
+    expect(await errorCode(api.task.create({ title: "Not yours", assigneeId: membershipId }))).toBe(
+      "BAD_REQUEST",
+    );
+  });
+
   it("rejects an empty title", async () => {
     const api = await signIn("sloppy");
     await api.workspace.create({ name: "Sloppy" });
@@ -130,5 +141,40 @@ describe("row-level security", () => {
       tx.select().from(task),
     );
     expect(unscoped).toEqual([]);
+  });
+});
+
+/** An owner's workspace with one of its tasks, and a client member of it, active there. */
+async function workspaceWithClient() {
+  const owner = await signIn("owner");
+  const ws = await owner.workspace.create({ name: "Agency" });
+  const ownersTask = await owner.task.create({ title: "Internal only" });
+  const client = await newSession("client");
+  const [row] = await database.db
+    .insert(membership)
+    .values({ workspaceId: ws.id, userId: client.user.id, role: "client" })
+    .returning({ id: membership.id });
+  await auth.api.setActiveOrganization({
+    body: { organizationId: ws.id },
+    headers: client.headers,
+  });
+  return { owner, ownersTask, client: clientFor(client.headers), clientMembershipId: row.id };
+}
+
+describe("client members", () => {
+  it("cannot see or change tasks: the portal never shows them (CONTEXT.md)", async () => {
+    const { client, ownersTask } = await workspaceWithClient();
+    expect(await errorCode(client.inbox.list())).toBe("FORBIDDEN");
+    expect(await errorCode(client.task.create({ title: "From the client" }))).toBe("FORBIDDEN");
+    expect(await errorCode(client.task.complete({ id: ownersTask.id }))).toBe("FORBIDDEN");
+  });
+
+  it("cannot be given a task", async () => {
+    const { owner, clientMembershipId } = await workspaceWithClient();
+    expect(
+      await errorCode(
+        owner.task.create({ title: "For the client", assigneeId: clientMembershipId }),
+      ),
+    ).toBe("BAD_REQUEST");
   });
 });
