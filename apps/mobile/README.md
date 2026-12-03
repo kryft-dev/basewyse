@@ -1,56 +1,39 @@
-# Welcome to your Expo app 👋
+# Basewyse for Android and iOS
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+The phone app: Expo with Expo Router. It talks to any Basewyse instance through the same API and realtime socket as the web app ([docs/api.md](../../docs/api.md)). Read [AGENTS.md](AGENTS.md) before changing it.
 
-## Get started
+## Run it
 
-1. Install dependencies
+The app uses native modules (SecureStore, blur, glass), so it needs a development build, not Expo Go.
 
-   ```bash
-   npm install
-   ```
+```sh
+# From the repo root: the backing services and the web app, which is also the API.
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres valkey mailpit
+vp run @basewyse/db#migrate
+vp run dev
 
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
+# Then, in apps/mobile, with an emulator running or a phone plugged in:
+npx expo run:android      # builds, installs and starts Metro
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+The sign-in screen starts with the dev server's address: `http://10.0.2.2:3000` on the Android emulator, `http://localhost:3000` on the iOS simulator. Set `EXPO_PUBLIC_BASEWYSE_URL` to use another. The web dev server listens on `127.0.0.1`, which the emulator reaches as `10.0.2.2`.
 
-### Other setup steps
+## Signing in on an emulator
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+Ask for a link in the app, then find it in Mailpit at http://localhost:58025. The emailed link opens the web page, which hands the token to the app. On an emulator you can skip the page and open the app's link directly:
 
-## Learn more
+```sh
+adb shell am start -a android.intent.action.VIEW -d "basewyse://sign-in?token=<token from the email>"
+```
 
-To learn more about developing your project with Expo, look at the following resources:
+## Layout
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+```
+src/app          screens (Expo Router): sign-in, workspace, (tabs), new-task, profile
+src/components   Glass, the Android tab bar, buttons, fields, icons, the logo
+src/lib          session (Better Auth Expo client), the typed API client, the inbox and its socket
+```
 
-## Join the community
+## Look
 
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+Liquid Glass ([ADR 0013](../../docs/adr/0013-liquid-glass-on-every-platform.md)). `Glass` in `src/components/glass.tsx` is the one panel: Apple's glass on iOS 26 and later, blur on Android 12 and later where a blur target is given (the tab bar), and a translucent fill everywhere else. "Reduce transparency" on iOS and "High contrast text" on Android make it solid. iOS uses the system's native tabs; Android draws its own floating bar, since Android's native tabs are Material.
