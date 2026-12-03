@@ -1,0 +1,38 @@
+import { NativeTabs } from "expo-router/native-tabs";
+import { Platform } from "react-native";
+
+import { GlassTabs } from "@/components/glass-tabs";
+import { colors } from "@/lib/theme";
+
+/**
+ * iOS: the system's native tabs, which float as Liquid Glass on iOS 26 (ADR 0013).
+ * Android: our own floating glass bar with the orange New button, as in the approved mockup,
+ * because Android's native tabs are Material and ADR 0013 rejects Material.
+ */
+export default function TabsLayout() {
+  if (Platform.OS !== "ios") {
+    return <GlassTabs />;
+  }
+  return (
+    <NativeTabs tintColor={colors.accent}>
+      <NativeTabs.Trigger name="index">
+        <NativeTabs.Trigger.Label>Inbox</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf={{ default: "tray", selected: "tray.fill" }} />
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="my-work">
+        <NativeTabs.Trigger.Label>My work</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon
+          sf={{ default: "checkmark.circle", selected: "checkmark.circle.fill" }}
+        />
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="chat">
+        <NativeTabs.Trigger.Label>Chat</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf={{ default: "bubble.left", selected: "bubble.left.fill" }} />
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="money">
+        <NativeTabs.Trigger.Label>Money</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf={{ default: "banknote", selected: "banknote.fill" }} />
+      </NativeTabs.Trigger>
+    </NativeTabs>
+  );
+}

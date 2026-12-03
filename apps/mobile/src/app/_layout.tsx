@@ -1,5 +1,62 @@
 import { Stack } from "expo-router";
+import { hideAsync, preventAutoHideAsync } from "expo-splash-screen";
+import { StatusBar } from "expo-status-bar";
+import { useEffect } from "react";
+
+import { InboxProvider } from "@/lib/inbox";
+import { SessionProvider, useSession } from "@/lib/session";
+import { colors } from "@/lib/theme";
+
+void preventAutoHideAsync();
 
 export default function RootLayout() {
-  return <Stack />;
+  return (
+    <SessionProvider>
+      <StatusBar style="dark" />
+      <RootStack />
+    </SessionProvider>
+  );
+}
+
+const overlay = {
+  presentation: "transparentModal",
+  animation: "fade",
+  contentStyle: { backgroundColor: "transparent" },
+} as const;
+
+function RootStack() {
+  const { status, workspace } = useSession();
+
+  useEffect(() => {
+    if (status !== "loading") {
+      void hideAsync();
+    }
+  }, [status]);
+
+  if (status === "loading") {
+    return null;
+  }
+
+  return (
+    <InboxProvider key={workspace?.id ?? "none"}>
+      <Stack
+        screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.ground } }}
+      >
+        <Stack.Protected guard={status === "signed-out"}>
+          <Stack.Screen name="sign-in" />
+        </Stack.Protected>
+        <Stack.Protected guard={status === "unreachable"}>
+          <Stack.Screen name="unreachable" />
+        </Stack.Protected>
+        <Stack.Protected guard={status === "no-workspace"}>
+          <Stack.Screen name="workspace" />
+        </Stack.Protected>
+        <Stack.Protected guard={status === "ready"}>
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="new-task" options={overlay} />
+          <Stack.Screen name="profile" options={overlay} />
+        </Stack.Protected>
+      </Stack>
+    </InboxProvider>
+  );
 }

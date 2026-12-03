@@ -1,0 +1,101 @@
+import { router } from "expo-router";
+import type { ReactNode } from "react";
+import {
+  Platform,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { colors } from "@/lib/theme";
+
+import { Background } from "./background";
+import { Glass } from "./glass";
+import { Icon } from "./icon";
+import { LogoSymbol } from "./logo";
+
+/** Room under the content for the floating tab bar. */
+const TAB_BAR_ROOM = Platform.OS === "android" ? 120 : 110;
+
+interface ScreenProps {
+  title: string;
+  children: ReactNode;
+  refreshing?: boolean;
+  onRefresh?: () => void;
+}
+
+/** A tab's page: the logo and actions on glass, a large title, and scrolling content. */
+export function Screen({ title, children, refreshing, onRefresh }: ScreenProps) {
+  const insets = useSafeAreaInsets();
+  return (
+    <Background>
+      <ScrollView
+        contentContainerStyle={[
+          styles.content,
+          { paddingTop: insets.top + 4, paddingBottom: insets.bottom + TAB_BAR_ROOM },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          onRefresh ? (
+            <RefreshControl
+              refreshing={refreshing ?? false}
+              onRefresh={onRefresh}
+              tintColor={colors.accent}
+              colors={[colors.accent]}
+              progressViewOffset={insets.top}
+            />
+          ) : undefined
+        }
+      >
+        <View style={styles.header}>
+          <Glass radius={22} style={styles.round}>
+            <LogoSymbol size={20} />
+          </Glass>
+          <Glass radius={22} style={styles.actions}>
+            {Platform.OS === "ios" ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="New task"
+                onPress={() => router.push("/new-task")}
+                style={styles.action}
+              >
+                <Icon name="plus" size={22} strokeWidth={2} />
+              </Pressable>
+            ) : null}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="You and your workspace"
+              onPress={() => router.push("/profile")}
+              style={styles.action}
+            >
+              <Icon name="more" size={22} strokeWidth={2.4} />
+            </Pressable>
+          </Glass>
+        </View>
+        <Text style={styles.title} accessibilityRole="header">
+          {title}
+        </Text>
+        {children}
+      </ScrollView>
+    </Background>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { paddingHorizontal: 16, gap: 14 },
+  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  round: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  actions: { flexDirection: "row" },
+  action: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  title: {
+    marginTop: 6,
+    fontSize: 34,
+    fontWeight: "700",
+    letterSpacing: Platform.OS === "ios" ? 0.3 : -0.3,
+    color: colors.ink,
+  },
+});
