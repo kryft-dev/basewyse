@@ -1,0 +1,90 @@
+import { sql } from "drizzle-orm";
+import {
+  bigint,
+  check,
+  date,
+  foreignKey,
+  index,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+import { membership, workspace } from "./auth.ts";
+import { company, project } from "./project.ts";
+import { inWorkspace } from "./rls.ts";
+
+/**
+ * Where a deal is (CONTEXT.md, Deal): lead, contacted, proposal, then won or lost. The glossary
+ * fixes the stages, so they are an enum rather than rows each workspace configures.
+ */
+export const dealStage = pgEnum("deal_stage", ["lead", "contacted", "proposal", "won", "lost"]);
+export type DealStage = (typeof dealStage.enumValues)[number];
+
+/** Work being pursued with a company (CONTEXT.md). Winning it offers to create the project. */
+export const deal = pgTable(
+  "deal",
+  {
+    id: uuid("id")
+      .default(sql`pg_catalog.gen_random_uuid()`)
+      .primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspace.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id").notNull(),
+    title: text("title").notNull(),
+    /** Integer minor units with the currency beside them, as all money is (ADR 0001). */
+    valueMinor: bigint("value_minor", { mode: "number" }).default(0).notNull(),
+    currency: text("currency").default("USD").notNull(),
+    /** The member pursuing it. Actors are memberships (ADR 0002). */
+    ownerId: uuid("owner_id").notNull(),
+    stage: dealStage("stage").default("lead").notNull(),
+    expectedCloseOn: date("expected_close_on", { mode: "string" }),
+    description: text("description").default("").notNull(),
+    /** Why it was won or lost. A lost deal always has one. */
+    closedReason: text("closed_reason"),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    /** The project a won deal became, or was linked to. */
+    projectId: uuid("project_id"),
+    createdById: uuid("created_by_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (t) => [
+    unique("deal_workspace_id_key").on(t.workspaceId, t.id),
+    index("deal_workspace_stage_idx").on(t.workspaceId, t.stage),
+    index("deal_workspace_owner_idx").on(t.workspaceId, t.ownerId, t.stage),
+    index("deal_workspace_company_idx").on(t.workspaceId, t.companyId),
+    check("deal_currency_check", sql`${t.currency} ~ '^[A-Z]{3}$'`),
+    check("deal_value_check", sql`${t.valueMinor} >= 0`),
+    check("deal_lost_reason_check", sql`${t.stage} <> 'lost' or ${t.closedReason} is not null`),
+    check("deal_project_when_won_check", sql`${t.projectId} is null or ${t.stage} = 'won'`),
+    foreignKey({
+      name: "deal_company_fk",
+      columns: [t.workspaceId, t.companyId],
+      foreignColumns: [company.workspaceId, company.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "deal_project_fk",
+      columns: [t.workspaceId, t.projectId],
+      foreignColumns: [project.workspaceId, project.id],
+    }),
+    foreignKey({
+      name: "deal_owner_fk",
+      columns: [t.workspaceId, t.ownerId],
+      foreignColumns: [membership.workspaceId, membership.id],
+    }),
+    foreignKey({
+      name: "deal_created_by_fk",
+      columns: [t.workspaceId, t.createdById],
+      foreignColumns: [membership.workspaceId, membership.id],
+    }),
+    inWorkspace("deal_in_workspace", t.workspaceId),
+  ],
+);
