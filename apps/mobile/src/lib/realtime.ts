@@ -111,7 +111,7 @@ export function useRealtime(onChange: () => void): SocketState {
           clearTimeout(readyTimer);
           setState("live");
           notify();
-        } else if (message.data.includes('"task.changed"')) {
+        } else if (/"(task|project|company)\.changed"/.test(message.data)) {
           notify();
         }
       };

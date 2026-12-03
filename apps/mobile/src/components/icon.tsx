@@ -14,6 +14,10 @@ const paths = {
   arrow: "M5 12h14M13 6l6 6-6 6",
   close: "M6 6l12 12M18 6L6 18",
   signOut: "M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10",
+  back: "M15 5l-7 7 7 7",
+  chevron: "M9 5l7 7-7 7",
+  projects: "M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z",
+  hand: "M8 13V6a1.5 1.5 0 0 1 3 0v5m0-6.5a1.5 1.5 0 0 1 3 0V11m0-4a1.5 1.5 0 0 1 3 0v6a7 7 0 0 1-7 7h-1a6 6 0 0 1-5-3l-2-3.5a1.5 1.5 0 0 1 2.5-1.5L8 13",
 } as const;
 
 export type IconName = keyof typeof paths;

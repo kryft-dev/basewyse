@@ -8,7 +8,12 @@ import type { SocketState } from "./realtime";
 import { useSession } from "./session";
 
 interface InboxValue {
+  /** Needs you: open tasks on the caller. */
   items: Array<InboxItem>;
+  /** Open tasks the caller made that are on other people. */
+  waitingOnOthers: Array<InboxItem>;
+  /** Calls `listener` on every realtime event, reconnect and change made here, so other screens refetch. Returns the unsubscribe. */
+  onChange: (listener: () => void) => () => void;
   /** The caller's membership, to tell their own tasks from others'. */
   membershipId: string | null;
   /** False until the first load finishes. */
@@ -39,6 +44,19 @@ export function useInbox() {
 export function InboxProvider({ children }: { children: ReactNode }) {
   const { api } = useSession();
   const [items, setItems] = useState<Array<InboxItem>>([]);
+  const [waitingOnOthers, setWaitingOnOthers] = useState<Array<InboxItem>>([]);
+  const listeners = useRef(new Set<() => void>());
+  const changed = useCallback(() => {
+    for (const listener of listeners.current) {
+      listener();
+    }
+  }, []);
+  const onChange = useCallback((listener: () => void) => {
+    listeners.current.add(listener);
+    return () => {
+      listeners.current.delete(listener);
+    };
+  }, []);
   const [membershipId, setMembershipId] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -57,6 +75,9 @@ export function InboxProvider({ children }: { children: ReactNode }) {
       const inbox = await api.inbox.list();
       if (call === latest.current) {
         setItems(inbox.items.filter((item) => !completing.current.has(item.id)));
+        setWaitingOnOthers(
+          inbox.waitingOnOthers.filter((item) => !completing.current.has(item.id)),
+        );
         setMembershipId(inbox.membershipId);
         setError(null);
       }
@@ -76,7 +97,10 @@ export function InboxProvider({ children }: { children: ReactNode }) {
   }, [fetchInbox]);
 
   // Any change in the workspace, and every (re)connect, means the inbox may be stale.
-  const socket = useRealtime(() => void fetchInbox());
+  const socket = useRealtime(() => {
+    changed();
+    void fetchInbox();
+  });
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -90,9 +114,10 @@ export function InboxProvider({ children }: { children: ReactNode }) {
         return;
       }
       await api.task.create({ title });
+      changed();
       await fetchInbox();
     },
-    [api, fetchInbox],
+    [api, fetchInbox, changed],
   );
 
   const complete = useCallback(
@@ -101,23 +126,38 @@ export function InboxProvider({ children }: { children: ReactNode }) {
         return;
       }
       completing.current.add(id);
-      const before = items;
+      const before = { items, waitingOnOthers };
       setItems((current) => current.filter((item) => item.id !== id));
+      setWaitingOnOthers((current) => current.filter((item) => item.id !== id));
       try {
         await api.task.complete({ id });
+        changed();
       } catch (error_) {
-        setItems(before);
+        setItems(before.items);
+        setWaitingOnOthers(before.waitingOnOthers);
         setError(describeError(error_));
       } finally {
         completing.current.delete(id);
       }
     },
-    [api, items],
+    [api, items, waitingOnOthers, changed],
   );
 
   return (
     <InboxContext
-      value={{ items, membershipId, loaded, refreshing, error, socket, refresh, add, complete }}
+      value={{
+        items,
+        waitingOnOthers,
+        onChange,
+        membershipId,
+        loaded,
+        refreshing,
+        error,
+        socket,
+        refresh,
+        add,
+        complete,
+      }}
     >
       {children}
     </InboxContext>

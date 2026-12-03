@@ -23,20 +23,24 @@ const TAB_BAR_ROOM = Platform.OS === "android" ? 120 : 110;
 
 interface ScreenProps {
   title: string;
+  /** A small line above the title, such as a project's company. */
+  overline?: string;
+  /** A screen pushed over the tabs: a back button instead of the logo, and no tab bar below. */
+  back?: boolean;
   children: ReactNode;
   refreshing?: boolean;
   onRefresh?: () => void;
 }
 
 /** A tab's page: the logo and actions on glass, a large title, and scrolling content. */
-export function Screen({ title, children, refreshing, onRefresh }: ScreenProps) {
+export function Screen({ title, overline, back, children, refreshing, onRefresh }: ScreenProps) {
   const insets = useSafeAreaInsets();
   return (
     <Background>
       <ScrollView
         contentContainerStyle={[
           styles.content,
-          { paddingTop: insets.top + 4, paddingBottom: insets.bottom + TAB_BAR_ROOM },
+          { paddingTop: insets.top + 4, paddingBottom: insets.bottom + (back ? 32 : TAB_BAR_ROOM) },
         ]}
         keyboardShouldPersistTaps="handled"
         refreshControl={
@@ -52,9 +56,22 @@ export function Screen({ title, children, refreshing, onRefresh }: ScreenProps) 
         }
       >
         <View style={styles.header}>
-          <Glass radius={22} style={styles.round}>
-            <LogoSymbol size={20} />
-          </Glass>
+          {back ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Back"
+              onPress={() => router.back()}
+              hitSlop={4}
+            >
+              <Glass radius={22} interactive style={styles.round}>
+                <Icon name="back" size={22} strokeWidth={2} />
+              </Glass>
+            </Pressable>
+          ) : (
+            <Glass radius={22} style={styles.round}>
+              <LogoSymbol size={20} />
+            </Glass>
+          )}
           <Glass radius={22} style={styles.actions}>
             {Platform.OS === "ios" ? (
               <Pressable
@@ -76,9 +93,12 @@ export function Screen({ title, children, refreshing, onRefresh }: ScreenProps) 
             </Pressable>
           </Glass>
         </View>
-        <Text style={styles.title} accessibilityRole="header">
-          {title}
-        </Text>
+        <View>
+          {overline ? <Text style={styles.overline}>{overline}</Text> : null}
+          <Text style={styles.title} accessibilityRole="header">
+            {title}
+          </Text>
+        </View>
         {children}
       </ScrollView>
     </Background>
@@ -91,6 +111,7 @@ const styles = StyleSheet.create({
   round: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   actions: { flexDirection: "row" },
   action: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  overline: { marginTop: 6, fontSize: 14, fontWeight: "600", color: colors.muted },
   title: {
     marginTop: 6,
     fontSize: 34,

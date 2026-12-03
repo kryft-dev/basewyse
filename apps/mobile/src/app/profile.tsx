@@ -22,6 +22,15 @@ export default function Profile() {
       </View>
       <Button
         variant="glass"
+        label="Projects"
+        icon={<Icon name="projects" size={20} />}
+        onPress={() => {
+          router.back();
+          router.push("/projects");
+        }}
+      />
+      <Button
+        variant="glass"
         label="Sign out"
         busy={busy}
         icon={<Icon name="signOut" size={20} />}

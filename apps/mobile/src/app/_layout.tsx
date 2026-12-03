@@ -55,6 +55,8 @@ function RootStack() {
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="new-task" options={overlay} />
           <Stack.Screen name="profile" options={overlay} />
+          <Stack.Screen name="projects/index" />
+          <Stack.Screen name="projects/[id]" />
         </Stack.Protected>
       </Stack>
     </InboxProvider>

@@ -8,6 +8,9 @@ export type { ApiClient };
 export type Me = Awaited<ReturnType<ApiClient["me"]>>;
 export type Workspace = Awaited<ReturnType<ApiClient["workspace"]["list"]>>[number];
 export type InboxItem = Awaited<ReturnType<ApiClient["inbox"]["list"]>>["items"][number];
+export type MyWork = Awaited<ReturnType<ApiClient["myWork"]["list"]>>;
+export type ProjectSummary = Awaited<ReturnType<ApiClient["project"]["list"]>>[number];
+export type ProjectPage = Awaited<ReturnType<ApiClient["project"]["get"]>>;
 
 /** The typed oRPC client, sending the session cookie the Expo client keeps in SecureStore. */
 export function createApi(instance: string, auth: AuthClient): ApiClient {
