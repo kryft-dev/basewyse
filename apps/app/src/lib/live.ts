@@ -5,7 +5,7 @@ export type LiveState = "connecting" | "live" | "offline";
 
 /**
  * Keeps every list on screen current: listens on the realtime socket and refetches when a task,
- * project or company in the active workspace changes, here or in any other tab, device or app
+ * project, company or deal in the active workspace changes, here or in any other tab, device or app
  * instance. Events carry ids only (docs/api.md), so the refetch goes through the API.
  */
 export function useLive(): LiveState {
@@ -29,7 +29,7 @@ export function useLive(): LiveState {
         void queryClient.invalidateQueries();
       });
       socket.addEventListener("message", (event: MessageEvent<string>) => {
-        if (/"(task|project|company)\.changed"/.test(event.data)) {
+        if (/"(task|project|company|deal)\.changed"/.test(event.data)) {
           void queryClient.invalidateQueries();
         }
       });

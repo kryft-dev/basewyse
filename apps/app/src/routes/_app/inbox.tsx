@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { LiveBadge } from "#/components/app-shell.tsx";
+import { OverdueDeals } from "#/components/deals.tsx";
 import { AddTask, TaskList } from "#/components/tasks.tsx";
 import { orpc } from "#/lib/orpc.ts";
 
@@ -18,6 +19,7 @@ function InboxPage() {
   const inbox = useQuery(orpc.inbox.list.queryOptions());
   const [view, setView] = useState<View>("needs-you");
   const needsYou = inbox.data?.items ?? [];
+  const deals = inbox.data?.deals ?? [];
   const waiting = inbox.data?.waitingOnOthers ?? [];
 
   return (
@@ -28,7 +30,7 @@ function InboxPage() {
           <Segment
             selected={view === "needs-you"}
             onSelect={() => setView("needs-you")}
-            label={`Needs you · ${needsYou.length}`}
+            label={`Needs you · ${needsYou.length + deals.length}`}
           />
           <Segment
             selected={view === "waiting"}
@@ -40,6 +42,8 @@ function InboxPage() {
       </header>
 
       <AddTask placeholder="Add a task for yourself" />
+
+      {view === "needs-you" && <OverdueDeals deals={deals} />}
 
       {view === "needs-you" ? (
         <TaskList

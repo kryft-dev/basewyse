@@ -30,7 +30,6 @@ function initials(name: string) {
 
 // Parts of the app that are not built yet. Shown so the shape of the app is clear, but inert.
 const comingSoon: Array<{ label: string; icon: IconName }> = [
-  { label: "Pipeline", icon: "pipeline" },
   { label: "Channels", icon: "channels" },
   { label: "Money", icon: "money" },
 ];
@@ -67,7 +66,7 @@ export function AppShell({
   const navigate = useNavigate();
   const live = useLive();
   const inbox = useQuery(orpc.inbox.list.queryOptions());
-  const inboxCount = inbox.data?.items.length;
+  const inboxCount = inbox.data ? inbox.data.items.length + inbox.data.deals.length : undefined;
   const signOut = async () => {
     await authClient.signOut();
     await navigate({ to: "/sign-in" });
@@ -82,6 +81,7 @@ export function AppShell({
             { to: "/inbox", label: "Inbox" },
             { to: "/my-work", label: "My work" },
             { to: "/projects", label: "Projects" },
+            { to: "/pipeline", label: "Pipeline" },
           ] as const
         ).map((item) => (
           <Link
@@ -119,6 +119,10 @@ export function AppShell({
         <Link to="/projects" className="nav-link" activeProps={{ "aria-current": "page" }}>
           <Icon name="projects" />
           <span className="flex-1">Projects</span>
+        </Link>
+        <Link to="/pipeline" className="nav-link" activeProps={{ "aria-current": "page" }}>
+          <Icon name="pipeline" />
+          <span className="flex-1">Pipeline</span>
         </Link>
         {comingSoon.map((item) => (
           <span key={item.label} className="nav-link" aria-disabled="true" title="Coming soon">
