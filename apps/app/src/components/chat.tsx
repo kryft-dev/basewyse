@@ -316,6 +316,13 @@ function MessageText({ message }: { message: Message }) {
   );
 }
 
+/** Whether `query` starts the name or one of its words, so "@li" offers Lina but not Malik. */
+function startsAWord(name: string, query: string) {
+  const wanted = query.toLowerCase();
+  const words = name.toLowerCase().split(/\s+/);
+  return words.some((_, index) => words.slice(index).join(" ").startsWith(wanted));
+}
+
 /** Messages from the same person within five minutes sit under one name. */
 const SAME_RUN = 5 * 60_000;
 
@@ -781,9 +788,7 @@ function MessageInput({
   const matches =
     query === undefined
       ? []
-      : people
-          .filter((one) => one.id !== me && one.name.toLowerCase().includes(query.toLowerCase()))
-          .slice(0, 6);
+      : people.filter((one) => one.id !== me && startsAWord(one.name, query)).slice(0, 6);
   const open = matches.length > 0 && dismissed !== `${caret}:${query}`;
 
   // Grow with the text, up to a few lines.

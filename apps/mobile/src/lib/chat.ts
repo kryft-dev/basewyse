@@ -42,3 +42,10 @@ export function initials(name: string) {
     (parts[0]?.[0] ?? "") + (parts.length > 1 ? (parts.at(-1)?.[0] ?? "") : (parts[0]?.[1] ?? ""))
   ).toUpperCase();
 }
+
+/** Whether `query` starts the name or one of its words, so "@li" offers Lina but not Malik. */
+export function startsAWord(name: string, query: string) {
+  const wanted = query.toLowerCase();
+  const words = name.toLowerCase().split(/\s+/);
+  return words.some((_, index) => words.slice(index).join(" ").startsWith(wanted));
+}

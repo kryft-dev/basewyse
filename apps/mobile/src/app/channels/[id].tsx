@@ -5,6 +5,7 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Keyboard,
   KeyboardAvoidingView,
   Pressable,
   StyleSheet,
@@ -20,7 +21,7 @@ import { Icon } from "@/components/icon";
 import { when } from "@/components/task-row";
 import { describeError } from "@/lib/api";
 import type { ApiClient, ChannelPage, Message } from "@/lib/api";
-import { channelTitle, initials, kindWords, mentionedIn } from "@/lib/chat";
+import { channelTitle, initials, kindWords, mentionedIn, startsAWord } from "@/lib/chat";
 import { useInbox } from "@/lib/inbox";
 import { useLiveQuery } from "@/lib/live-query";
 import { onLiveEvent, sendTyping } from "@/lib/realtime";
@@ -45,6 +46,7 @@ export default function ChannelScreen() {
   const [editing, setEditing] = useState<Message | null>(null);
   const [error, setError] = useState<string | null>(null);
   const newest = history.messages.at(-1)?.id;
+  const keyboardUp = useKeyboardUp();
 
   // Looking at a channel reads it: its unread count and its mentions in the Inbox clear.
   useEffect(() => {
@@ -168,7 +170,7 @@ export default function ChannelScreen() {
         </Text>
         {error ? <Text style={styles.error}>{error}</Text> : null}
         {channel ? (
-          <View style={{ paddingBottom: Math.max(insets.bottom, 12) }}>
+          <View style={{ paddingBottom: keyboardUp ? 8 : Math.max(insets.bottom, 12) }}>
             <Composer
               key={editing?.id ?? "new"}
               channel={channel}
@@ -188,6 +190,20 @@ export default function ChannelScreen() {
       </KeyboardAvoidingView>
     </Background>
   );
+}
+
+/** Whether the keyboard is showing: the composer then sits on it, without the room for the home bar. */
+function useKeyboardUp() {
+  const [up, setUp] = useState(false);
+  useEffect(() => {
+    const shown = Keyboard.addListener("keyboardDidShow", () => setUp(true));
+    const hidden = Keyboard.addListener("keyboardDidHide", () => setUp(false));
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
+  }, []);
+  return up;
 }
 
 /** A channel's messages: the newest page, refetched on every realtime event, and older pages on demand. */
@@ -401,9 +417,7 @@ function Composer({
   const matches =
     query === undefined
       ? []
-      : channel.people
-          .filter((one) => one.id !== me && one.name.toLowerCase().includes(query.toLowerCase()))
-          .slice(0, 5);
+      : channel.people.filter((one) => one.id !== me && startsAWord(one.name, query)).slice(0, 5);
   const trimmed = text.trim();
 
   if (!channel.canPost) {
