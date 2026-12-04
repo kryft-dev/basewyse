@@ -29,6 +29,8 @@ export const PortalProject = z.object({
   /** Unread messages in that channel. */
   unreadCount: z.number().int(),
   lastMessageAt: z.date().nullable(),
+  /** For a production: the stage it is at. */
+  productionStage: z.enum(PRODUCTION_STAGES).nullable(),
 });
 
 /** A task the agency shows the client: what it is and where it is, never who or why. */
@@ -96,8 +98,14 @@ async function loadProjects(tx: Transaction, caller: Caller, where?: ReturnType<
     return [];
   }
   const rows = await tx
-    .select({ id: project.id, name: project.name, status: project.status })
+    .select({
+      id: project.id,
+      name: project.name,
+      status: project.status,
+      productionStage: production.stage,
+    })
     .from(project)
+    .leftJoin(production, eq(production.projectId, project.id))
     .where(and(eq(project.companyId, companyId), where))
     // Running projects first, then on hold, then done; by name within each.
     .orderBy(asc(project.status), asc(sql`lower(${project.name})`));

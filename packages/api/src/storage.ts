@@ -152,7 +152,7 @@ export function s3FileStore(
           `AWS4-HMAC-SHA256 Credential=${options.accessKeyId}/${scope}, SignedHeaders=${names.join(";")}, Signature=${signature}`,
         ],
       ],
-      body,
+      body: body ? new Uint8Array(body) : undefined,
     });
   }
 
