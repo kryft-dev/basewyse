@@ -6,7 +6,7 @@ import { createAuthMiddleware } from "better-auth/api";
 import { bearer, magicLink, organization } from "better-auth/plugins";
 import type { Database } from "@basewyse/db";
 import { membership, schema, workspace } from "@basewyse/db/schema";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import type { Redis } from "ioredis";
 import { z } from "zod";
 
@@ -129,6 +129,15 @@ async function membershipOf(db: Database, workspaceId: string, userId: string) {
     .from(membership)
     .where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, userId)));
   return row;
+}
+
+/** The workspaces a user was removed from. Better Auth still finds their rows there. */
+async function removedFrom(db: Database, userId: string) {
+  const rows = await db
+    .select({ workspaceId: membership.workspaceId })
+    .from(membership)
+    .where(and(eq(membership.userId, userId), isNotNull(membership.removedAt)));
+  return new Set(rows.map((row) => row.workspaceId));
 }
 
 /** A membership's role, by its id. */
@@ -302,6 +311,34 @@ export function createAuth(deps: AuthDeps) {
             });
           }
         }
+      }),
+      // A removed member's row is still there, so Better Auth would list the workspace's name to
+      // them. Leave it out, as the API's `workspace.list` does.
+      after: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== "/organization/list") {
+          return;
+        }
+        const returned: unknown = ctx.context.returned;
+        const session = ctx.headers ? await auth.api.getSession({ headers: ctx.headers }) : null;
+        const userId = session?.user.id;
+        if (!Array.isArray(returned) || !userId) {
+          return;
+        }
+        const removed = await removedFrom(deps.db, userId);
+        if (removed.size === 0) {
+          return;
+        }
+        return ctx.json(
+          returned.filter(
+            (one: unknown) =>
+              !(
+                typeof one === "object" &&
+                one !== null &&
+                "id" in one &&
+                removed.has(String(one.id))
+              ),
+          ),
+        );
       }),
     },
     plugins: [

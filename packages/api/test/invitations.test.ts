@@ -322,6 +322,16 @@ describe("Better Auth's own workspace endpoints", () => {
     expect((await owner.workspace.list()).map((one) => one.id)).toContain(ws.id);
   });
 
+  it("leave a workspace out of a removed member's list", async () => {
+    const { owner, ws, join } = await agency();
+    const gone = await join("gone", "staff");
+    await owner.member.remove({ id: gone.id });
+    await gone.api.workspace.create({ name: "Gone's own" });
+    const listed = await auth.api.listOrganizations({ headers: gone.headers });
+    expect(listed.map((one) => one.name)).toEqual(["Gone's own"]);
+    expect(listed.map((one) => one.id)).not.toContain(ws.id);
+  });
+
   it("never list members' emails to a client, nor make anyone a client by a role change", async () => {
     const { owner, ws, ownerHeaders, join } = await agency();
     const oro = await owner.company.create({ name: "Oro" });

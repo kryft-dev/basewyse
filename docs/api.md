@@ -123,7 +123,7 @@ Removing a member (ADR 0002, actors are memberships):
 - From that moment they reach nothing in the workspace: every workspace procedure answers `FORBIDDEN`, `workspace.list` leaves the workspace out, `workspace.setActive` refuses it, the socket refuses them, and the sockets they have open close (code 1008) when `member.removed` arrives.
 - They come off every project and general channel, and off the tasks still to do (which may leave a task open to anyone). Done tasks and the deals they own keep them; owners and admins give those deals to someone else.
 - Nobody can put a removed member on anything again: tasks, projects, channels, deals and mentions refuse them, and `member.list` leaves them out.
-- Better Auth's own `/api/auth/organization/remove-member` and `/leave` answer 403: they would delete the row history points at. Its other workspace endpoints answer 403 to a removed member.
+- Better Auth's own `/api/auth/organization/remove-member` and `/leave` answer 403: they would delete the row history points at. Its other workspace endpoints answer 403 to a removed member, and its `/organization/list` leaves the workspace out, as `workspace.list` does.
 - Inviting a removed member's email again (`invitation.create`, which says `returning: true`) brings back their own membership when they accept, with the role and company of the new invite, so their history is theirs again.
 
 Money (CONTEXT.md, Money; [ADR 0001](adr/0001-double-entry-ledger-under-the-money-documents.md)):
