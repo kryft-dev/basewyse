@@ -43,7 +43,10 @@ const AccentColor = z
       "Pick a lighter accent colour: buttons put dark text on it, and it must stay readable.",
   });
 
-/** An uploaded logo is kept in the workspace row until file storage exists, so it stays small. */
+/**
+ * An uploaded logo is kept in the workspace row, so it stays small: the invite and sign-in pages
+ * show it before anyone signs in, without reaching the file store (docs/adr/0018-production.md).
+ */
 export const MAX_LOGO_DATA_URL = 400_000;
 
 const IMAGE_SIGNATURES = new Map<string, (bytes: Uint8Array) => boolean>([

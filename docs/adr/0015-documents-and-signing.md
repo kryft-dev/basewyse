@@ -34,7 +34,7 @@ Country rules are data (`packages/db/src/countries.ts`): a starter pack for the 
 
 ## Records
 
-The legal profile is dated facts (`record_fact`): a change is a new row from a date, so documents read the facts as of their own date. Templates read them through `record_facts_on`, a `SECURITY DEFINER` function, whatever the renderer's own permissions; browsing them needs `records.view`. Statutory records keep their original file names and SHA-256 in the file store (`FILES_DIR`, a Docker volume; an S3 store is another implementation of `FileStore`) and are archived, never deleted. Resolutions are numbered per workspace with no gaps and link to what they authorise. Policies are versioned and each member acknowledges a version.
+The legal profile is dated facts (`record_fact`): a change is a new row from a date, so documents read the facts as of their own date. Templates read them through `record_facts_on`, a `SECURITY DEFINER` function, whatever the renderer's own permissions; browsing them needs `records.view`. Statutory records keep their original file names and SHA-256 in the file store (`FILES_DIR`, a Docker volume, or any S3-compatible bucket with `FILES_STORE=s3`: [ADR 0018](0018-production.md), "Files") and are archived, never deleted. Resolutions are numbered per workspace with no gaps and link to what they authorise. Policies are versioned and each member acknowledges a version.
 
 ## Proposals
 
@@ -42,4 +42,4 @@ A proposal is a document made from a deal, prefilled from it. It becomes the SOW
 
 ## Not yet
 
-Distribution packs and playbooks, an in-app template editor that writes Typst, S3 storage, contacts, automatic expiry, and per-workspace country rules.
+Distribution packs and playbooks, an in-app template editor that writes Typst, contacts, automatic expiry, and per-workspace country rules.

@@ -147,7 +147,7 @@ Sales in the app, which replaced the Pipeline tab: overview and forecast, the bo
 _Avoid_: CRM
 
 **Portal**:
-The client-facing half of the app: their projects, milestones, the client channel, shared files, invoices, documents to see and sign. Never tasks, internal chat, or the ledger.
+The client-facing half of the app: their projects, milestones, the client channel, shared files, invoices, documents to see and sign, approvals asked of them, and the tasks shown to them. Never other tasks, internal chat, or the ledger.
 _Avoid_: client dashboard, client area
 
 **Branding**:
@@ -178,6 +178,10 @@ _Avoid_: phase, sprint, epic, deliverable
 A piece of work on a person, a project, or both. Numbered per workspace (#142), so it keeps its number when it moves. It may have a due day, past which, while open, it is overdue and comes first in the Inbox.
 _Avoid_: ticket, todo, issue (an issue is the GitHub thing), card
 
+**Shown to the client** (task):
+A task on a client's project the agency marks for the portal, where the client sees its number, title, status and due day, never who is on it.
+_Avoid_: public task, client task, shared task
+
 **Subtask**:
 A task with a parent task. One level only.
 _Avoid_: checklist item
@@ -191,8 +195,8 @@ A member a task is on. A task can have several or none.
 _Avoid_: owner (of a task), assigned user
 
 **Reviewer**:
-The member who approves a task in review. A task in review waits in its reviewer's Inbox; they finish it or send it back.
-_Avoid_: approver
+The member who checks a task in review. A task in review waits in its reviewer's Inbox; they finish it or send it back.
+_Avoid_: approver (approvers decide approvals)
 
 **Open to anyone**:
 A task with no assignee. Anyone in the workspace who can see it may claim it.
@@ -213,6 +217,68 @@ _Avoid_: kanban
 **Time entry**:
 Minutes a member logged against a task or a project on a day. Feeds hourly pay and project cost.
 _Avoid_: timesheet, timer (a timer is only the control that creates one), log
+
+### Production
+
+**Production**:
+A project that makes media: its format, brief, deliverables and stage. The project stays the spine, with its people, tasks, channels and invoices.
+_Avoid_: job, video project, shoot
+
+**Production stage**:
+Where a production is: brief, script, storyboard, assets, preview, approval, final render, delivered. The final render waits for an approved preview.
+_Avoid_: status (statuses belong to tasks), phase, step
+
+**Format**:
+What kind of piece a production makes: reel, edit, promo, product, episode, clip, or other.
+_Avoid_: type, template
+
+**Deliverable**:
+One output a production delivers: a name, an aspect ratio, a resolution and a file name pattern, such as a 9:16 reel at 1080×1920.
+_Avoid_: variant (in the UI), output, export, milestone (milestones are billable chunks)
+
+**Brand kit**:
+A company's colours, fonts, logo and do and don't rules, shown on every production for it and given to AI agents.
+_Avoid_: style guide, brand book, branding (branding is the workspace's own look in the portal)
+
+**Asset**:
+A file a production uses or makes, kept in the file store with its source, licence, expiry and credit. One with no production is in the shared library.
+_Avoid_: media, upload, file (as the general word)
+
+**Shared library**:
+The workspace's assets that belong to no production: music, sound effects, fonts, stock footage, each with its licence.
+_Avoid_: stock, media library
+
+**NDA project**:
+A project under a non-disclosure agreement: its assets are seen only by the people on it, whatever else they may see.
+_Avoid_: private project, confidential
+
+**Render runner**:
+The tool outside Basewyse that rents a machine, renders and gives it back, and reports each run through the API as a member holding render.run. Its cloud credentials never come into Basewyse.
+_Avoid_: render farm, worker, render server
+
+**Render run**:
+One render the runner did for a production: preview or final, the provider and machine, the minutes billed, the cost and the output files.
+_Avoid_: job, render (as a noun for the record), build
+
+**Project cost**:
+Money spent on a project, such as a render run's machine time, posted to the ledger with it so the project's margin includes it.
+_Avoid_: expense (expenses are claimed by members), overhead
+
+**Pass-through**:
+A cost billed on to the client at cost, such as rendering they pay for. Margin shows it apart, and the revenue target leaves it out.
+_Avoid_: rebill, recharge, disbursement
+
+**Margin** (project):
+Income from a project's invoices less its render costs, pass-through costs and approved expenses, in base.
+_Avoid_: profit (profit is the whole agency's), markup
+
+**Approval**:
+A request for one named member's yes or no, kept as a record: a client approving a preview in the portal, or a team member approving an internal step. Never inferred from chat, never an AI agent's to give, and decided once.
+_Avoid_: sign-off, review (reviews are flags on documents), consent
+
+**Approver**:
+The one member an approval names to decide it.
+_Avoid_: reviewer (reviewers check tasks), signer
 
 ### Conversation
 
@@ -408,7 +474,7 @@ _Avoid_: e-signature, approval
 
 **Review**:
 The green, yellow or red flag a person puts on a document before it goes out, with comments. Red stops it being sent. An AI agent may write comments, never set the flag.
-_Avoid_: approval, check
+_Avoid_: approval (an approval names one decider and gates work), check
 
 **Proposal**:
 A document made from a deal, offering the work. It becomes the SOW when the deal is won, and the deal is won when its SOW or contract is signed.
@@ -433,8 +499,8 @@ _Avoid_: activity (the app-wide log is a different thing)
 Who looked at or changed something sensitive, such as a restricted field, when and from where. Never changed.
 
 **File**:
-Uploaded bytes and their metadata. Marked internal or client; only client files reach the portal.
-_Avoid_: asset, upload, media
+Uploaded bytes and their metadata. Marked internal or client; only client files reach the portal. Kept in the file store: a folder, or any S3-compatible bucket.
+_Avoid_: upload, media, asset (an asset is a production's file, with its licence)
 
 **Legal profile**:
 The agency's own company facts with their history: name, addresses, partners, registrations, tax IDs, bank accounts. Templates read it as it stood on a document's date.

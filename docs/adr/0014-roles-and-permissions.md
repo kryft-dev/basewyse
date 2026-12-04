@@ -39,3 +39,7 @@ The finance module ([ADR 0016](0016-finance-on-the-ledger.md)) turned these rese
 ## Amended when sales were built (December 2026)
 
 The sales module ([ADR 0017](0017-sales-and-outreach.md)) turned these reserved names into working permissions: `lead.*`, `outreach.*`, `sales.reports.view.own` and `.all`, `payrule.manage` and `commission.view.own` and `.all`; `pipeline.configure` now edits stages, lost reasons, sources and the sales settings. Visibility gained `leads`, `outreach` and `commission`. The presets already carried these names, so existing workspaces needed no migration: the Sales rep works their own leads and logs their own touches, the Sales lead sees and hands out every lead and sees everyone's commission, the CFO sets pay rules and sees everyone's commission, and everyone who does the work sees their own. `commission.approve`, `payout.record` and `earnings.view.*` stay reserved.
+
+## Amended when production was built (December 2026)
+
+The production module ([ADR 0018](0018-production.md)) turned these reserved names into working permissions: `production.view.project` and `.all`, `production.manage`, `brandkit.manage`, `render.run`, `task.client_visible` and `portal.tasks`, and added `asset.upload`, `asset.library.manage`, `approval.request`, `approval.decide` and `portal.approvals`. No new visibility setting: productions, runs, costs and approvals follow their project, and an NDA project's assets reach only the people on it. Migration 0037 added the new permissions to the presets in existing workspaces, as `PRESET_ROLES` now has them.
