@@ -1,5 +1,7 @@
 // Production on the web (docs/adr/0018-production.md): stages, deliverables, brand kits, assets,
 // render runs with their costs, and approvals. Liquid Glass, rounded everywhere (ADR 0013).
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { client } from "#/lib/orpc.ts";
@@ -187,3 +189,70 @@ export function saveFile(file: File, name = file.name) {
 /** Downloads an asset. */
 export const downloadAsset = (id: string, name: string) =>
   client.asset.file({ id }).then((file) => saveFile(file, name));
+
+interface ApprovalItem {
+  id: string;
+  title: string;
+  kind: "preview" | "step" | "other";
+  project: { id: string; name: string } | null;
+  requestedBy: { name: string };
+}
+
+/** Approvals that name the member, in their Inbox: approve or reject right there. */
+export function ApprovalsForYou({ approvals }: { approvals: ReadonlyArray<ApprovalItem> }) {
+  const queryClient = useQueryClient();
+  const decide = useMutation({
+    mutationFn: (input: { id: string; decision: "approved" | "rejected" }) =>
+      client.approval.decide(input),
+    onSettled: () => queryClient.invalidateQueries(),
+  });
+  if (approvals.length === 0) {
+    return null;
+  }
+  return (
+    <Card title={`Approvals for you · ${approvals.length}`}>
+      <ul className="m-0 list-none p-0">
+        {approvals.map((one, index) => (
+          <li
+            key={one.id}
+            className={`flex flex-wrap items-center gap-2 py-3 ${index === 0 ? "" : "border-t border-line"}`}
+          >
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="text-[15px] font-semibold">{one.title}</span>
+              <span className="text-[13px] text-muted">
+                {one.project ? (
+                  <Link
+                    to="/production/$projectId"
+                    params={{ projectId: one.project.id }}
+                    className="text-ink"
+                  >
+                    {one.project.name}
+                  </Link>
+                ) : (
+                  "No production"
+                )}{" "}
+                · asked by {one.requestedBy.name}
+              </span>
+            </span>
+            <button
+              type="button"
+              className="btn btn-accent btn-small"
+              disabled={decide.isPending}
+              onClick={() => decide.mutate({ id: one.id, decision: "approved" })}
+            >
+              Approve
+            </button>
+            <button
+              type="button"
+              className="btn btn-glass btn-small"
+              disabled={decide.isPending}
+              onClick={() => decide.mutate({ id: one.id, decision: "rejected" })}
+            >
+              Reject
+            </button>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}

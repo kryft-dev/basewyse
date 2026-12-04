@@ -7,6 +7,7 @@ import { Mentions } from "#/components/chat.tsx";
 import { OverdueDeals } from "#/components/deals.tsx";
 import { LeadBriefs } from "#/components/leads.tsx";
 import { OverdueInvoices } from "#/components/money.tsx";
+import { ApprovalsForYou } from "#/components/production.tsx";
 import { AddTask, TaskList } from "#/components/tasks.tsx";
 import { orpc } from "#/lib/orpc.ts";
 
@@ -27,6 +28,7 @@ function InboxPage() {
   const invoices = inbox.data?.invoices ?? [];
   const briefs = inbox.data?.briefs ?? [];
   const reviews = inbox.data?.reviews ?? [];
+  const approvals = inbox.data?.approvals ?? [];
   const waiting = inbox.data?.waitingOnOthers ?? [];
 
   return (
@@ -37,7 +39,7 @@ function InboxPage() {
           <Segment
             selected={view === "needs-you"}
             onSelect={() => setView("needs-you")}
-            label={`Needs you · ${needsYou.length + deals.length + mentions.length + invoices.length + briefs.length + reviews.length}`}
+            label={`Needs you · ${needsYou.length + deals.length + mentions.length + invoices.length + briefs.length + reviews.length + approvals.length}`}
           />
           <Segment
             selected={view === "waiting"}
@@ -57,6 +59,8 @@ function InboxPage() {
       {view === "needs-you" && <OverdueDeals deals={deals} />}
 
       {view === "needs-you" && <LeadBriefs briefs={briefs} />}
+
+      {view === "needs-you" && <ApprovalsForYou approvals={approvals} />}
 
       {view === "needs-you" && reviews.length > 0 && (
         <TaskList
