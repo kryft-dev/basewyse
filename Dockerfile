@@ -30,11 +30,13 @@ RUN pnpm --filter @basewyse/app build && pnpm --filter @basewyse/db build
 # file, so the runtime needs no node_modules.
 FROM node:26-slim
 WORKDIR /app
-ENV NODE_ENV=production PORT=3000 MIGRATIONS_DIR=/app/migrations TYPST_BIN=/usr/local/bin/typst
+ENV NODE_ENV=production PORT=3000 MIGRATIONS_DIR=/app/migrations TYPST_BIN=/usr/local/bin/typst FILES_DIR=/app/files
 COPY --from=typst /usr/local/bin/typst /usr/local/bin/typst
 COPY --from=build /repo/apps/app/.output ./.output
 COPY --from=build /repo/packages/db/dist/migrate.mjs ./migrate.mjs
 COPY --from=build /repo/packages/db/migrations ./migrations
+# Uploaded files (records' statutory files) live here: mount a volume on it.
+RUN mkdir -p /app/files && chown node:node /app/files
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=3s --start-period=20s CMD node -e "fetch('http://localhost:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"

@@ -4,6 +4,7 @@ import type { createDatabase } from "@basewyse/db";
 import type { AccessCache } from "./access.ts";
 import type { Limiter } from "./limits.ts";
 import type { Publisher } from "./realtime.ts";
+import type { FileStore } from "./storage.ts";
 
 /** An invite to send: its link is `<instance>/invite?token=<token>` (docs/api.md). */
 export interface InvitationMail {
@@ -39,4 +40,6 @@ export interface ApiContext {
    * them from the database.
    */
   accessCache?: AccessCache;
+  /** Where uploaded files' bytes go (storage.ts). Without it, the folder in FILES_DIR. */
+  files?: FileStore;
 }

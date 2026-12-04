@@ -33,6 +33,7 @@ import { auditProcedures, partyProcedures } from "./parties.ts";
 import { documentProcedures } from "./documents.ts";
 import { documentLinkProcedures, portalDocumentLinkProcedures } from "./document-links.ts";
 import { portalDocumentProcedures } from "./portal-documents.ts";
+import { recordProcedures } from "./records.ts";
 import {
   companyProcedures,
   displayName,
@@ -268,6 +269,7 @@ export const router = {
   party: partyProcedures,
   audit: auditProcedures,
   document: { ...documentProcedures, ...documentLinkProcedures },
+  records: recordProcedures,
 };
 
 export type Router = typeof router;

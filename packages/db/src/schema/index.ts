@@ -46,6 +46,17 @@ import {
   projectRole,
   projectStatus,
 } from "./project.ts";
+import {
+  factCategory,
+  policy,
+  policyAck,
+  policyVersion,
+  recordCategory,
+  recordFact,
+  recordFile,
+  resolution,
+  resolutionLink,
+} from "./records.ts";
 import { task, taskAssignee, taskStatus } from "./task.ts";
 import { template, templateFile, templateKind, templateVersion } from "./templates.ts";
 
@@ -58,6 +69,7 @@ export * from "./money.ts";
 export * from "./parties.ts";
 export * from "./project.ts";
 export * from "./rls.ts";
+export * from "./records.ts";
 export * from "./task.ts";
 export * from "./templates.ts";
 
@@ -115,4 +127,13 @@ export const schema = {
   signerSide,
   signMethod,
   versionKind,
+  factCategory,
+  policy,
+  policyAck,
+  policyVersion,
+  recordCategory,
+  recordFact,
+  recordFile,
+  resolution,
+  resolutionLink,
 };

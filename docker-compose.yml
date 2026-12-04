@@ -41,6 +41,9 @@ services:
       SKIP_MIGRATIONS: "1"
       REDIS_URL: ${REDIS_URL:-redis://valkey:6379}
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3000}
+    # Uploaded files, such as the statutory records filed in Records. Back this up with Postgres.
+    volumes:
+      - files:/app/files
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -76,3 +79,4 @@ services:
 volumes:
   postgres:
   valkey:
+  files:

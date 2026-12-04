@@ -1,6 +1,6 @@
 // The server's shared services, made once per process on first use, from environment variables.
 // Server-only: never import this from code that runs in the browser.
-import { valkeyAccessCache, valkeyLimiter, valkeyPublisher } from "@basewyse/api";
+import { defaultFileStore, valkeyAccessCache, valkeyLimiter, valkeyPublisher } from "@basewyse/api";
 import type { ApiContext } from "@basewyse/api";
 import { checkAuthSecret, createAuth } from "@basewyse/auth";
 import type { Auth, AuthDeps } from "@basewyse/auth";
@@ -72,5 +72,7 @@ export function apiContext(headers: Headers, auth: Auth): ApiContext {
     limiter: valkeyLimiter(getRedis()),
     // Members' permissions, forgotten whenever a role in their workspace changes.
     accessCache: valkeyAccessCache(getRedis()),
+    // Uploaded files: the folder in FILES_DIR (a Docker volume in docker-compose.yml).
+    files: defaultFileStore(),
   };
 }

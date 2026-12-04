@@ -6,7 +6,7 @@ import { createRouterClient, ORPCError } from "@orpc/server";
 import { Redis } from "ioredis";
 
 import type { InvitationMail, RealtimeEvent } from "../src/index.ts";
-import { router, valkeyAccessCache, valkeyLimiter } from "../src/index.ts";
+import { localFileStore, router, valkeyAccessCache, valkeyLimiter } from "../src/index.ts";
 
 const databaseUrl = process.env.DATABASE_URL;
 const redisUrl = process.env.REDIS_URL;
@@ -23,6 +23,8 @@ export const redis = new Redis(redisUrl);
 export const limiter = valkeyLimiter(redis);
 export const accessCache = valkeyAccessCache(redis);
 export const events: Array<RealtimeEvent> = [];
+/** Uploaded files land in a folder of their own for the tests. */
+export const files = localFileStore(`${process.env.TMPDIR ?? "/tmp"}/basewyse-test-files`);
 /** Every invite the API emailed, newest last. */
 export const invites: Array<InvitationMail> = [];
 
@@ -73,6 +75,7 @@ export function clientFor(headers: Headers) {
       },
       limiter,
       accessCache,
+      files,
     },
   });
 }
