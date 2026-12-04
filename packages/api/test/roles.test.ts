@@ -128,6 +128,8 @@ describe("the permission catalogue", () => {
       partyTax: "none",
       partyIdentity: "none",
       audit: "none",
+      // A developer claims expenses, so sees their own.
+      expenses: "own",
     });
     expect(visibilityOf(holding("sales_rep"))).toMatchObject({ deals: "own", tasks: "own" });
     expect(visibilityOf(holding("bookkeeper"))).toMatchObject({

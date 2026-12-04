@@ -617,6 +617,35 @@ assert(
 );
 step("an NDA rendered by Typst, signed in the portal and by the agency, executed and locked");
 
+const trial = await api.report.statement({ kind: "trial" });
+assert(
+  trial.totals.find((one) => one.label === "Difference")?.minor === 0,
+  "the trial balance balances",
+);
+const balance = await api.report.statement({ kind: "balance" });
+assert(
+  balance.totals.find((one) => one.label === "Difference")?.minor === 0,
+  "the balance sheet balances",
+);
+const overview = await api.report.overview();
+assert(overview.owedToUsMinor > 0, "the finance overview reads what clients owe");
+const journal = await fetch(`${BASE_URL}/api/v1/exports/journal?format=ledger`, {
+  headers: { cookie: first },
+});
+const journalText = await journal.text();
+assert(journal.ok && journalText.includes("account Assets:"), "the journal exports for ledger-cli");
+const pdf = await fetch(`${BASE_URL}/api/v1/exports/statements/pl?format=pdf`, {
+  headers: { cookie: first },
+});
+assert(
+  pdf.ok &&
+    Buffer.from(await pdf.arrayBuffer())
+      .subarray(0, 5)
+      .toString() === "%PDF-",
+  "the profit and loss exports as a PDF",
+);
+step("finance: statements balance, the overview reads the ledger, the journal and a PDF export");
+
 clientLive.socket.close();
 live.socket.close();
 process.stdout.write("Smoke test passed\n");
