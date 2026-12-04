@@ -1,8 +1,9 @@
-# Run Basewyse on any machine with Docker: `docker compose up -d --build`, then open http://localhost:3000.
-# Keep --build after a `git pull`, or Docker goes on running the old image.
+# Run Basewyse on any machine with Docker: `docker compose up -d`, then open http://localhost:3000.
+# Every `up` builds the image from the code in this folder (pull_policy: build), so after a
+# `git pull` it runs the new code, never an old basewyse/basewyse:latest.
 # Copy .env.example to .env first, change the secrets, and set SMTP_* to your mail server.
 # To try it without a mail server, add the dev file, which catches mail in Mailpit:
-#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
 
 services:
   # Applies pending migrations as the database owner, then exits. It also lets the app's own
@@ -10,6 +11,7 @@ services:
   migrate:
     build: .
     image: basewyse/basewyse:latest
+    pull_policy: build
     command: ["node", "migrate.mjs"]
     restart: "no"
     environment:
@@ -24,6 +26,7 @@ services:
   app:
     build: .
     image: basewyse/basewyse:latest
+    pull_policy: build
     restart: unless-stopped
     ports:
       - "${APP_PORT:-3000}:3000"

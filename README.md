@@ -16,17 +16,17 @@ You need Docker and an SMTP server to send sign-in emails.
 ```sh
 git clone https://github.com/kryft-dev/basewyse.git && cd basewyse
 cp .env.example .env   # then set POSTGRES_PASSWORD, APP_DATABASE_PASSWORD, BETTER_AUTH_SECRET and SMTP_* in it
-docker compose up -d --build
+docker compose up -d
 ```
 
-The first build takes several minutes. Then open http://localhost:3000 and sign in with your email.
+Every `docker compose up` builds the image from the code in the folder, so it never runs an old one. The first build takes several minutes; later ones reuse what has not changed. Then open http://localhost:3000 and sign in with your email.
 
 Open Basewyse only at the address in `BETTER_AUTH_URL`. Sign-in links point there, and sign-in is refused from any other address, even http://127.0.0.1:3000. To use another port, set `APP_PORT` and change `BETTER_AUTH_URL` to match. If sign-in says the email could not be sent, `docker compose logs app` shows why.
 
 To try it without a mail server, start it with the development file too. It catches every email in Mailpit, at http://localhost:58025:
 
 ```sh
-docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
 ```
 
 A one-off `migrate` container applies database migrations as the database owner each time the stack starts; the app itself connects as a role that is not a superuser ([docs/database-roles.md](docs/database-roles.md)). `POSTGRES_PASSWORD` only takes effect when the database is first created; `APP_DATABASE_PASSWORD` can change any time. The app refuses to start while `BETTER_AUTH_SECRET` is still the example value. The API is described in [docs/api.md](docs/api.md), with a live reference at `/api/v1/docs`.
@@ -45,10 +45,10 @@ The proxy must pass WebSocket upgrades on `/api/socket`, or nothing updates live
 
 ```sh
 git pull
-docker compose up -d --build
+docker compose up -d
 ```
 
-Keep `--build`: without it Docker goes on running the old image. Migrations apply as the stack starts.
+`up` builds the new code before it starts anything, and migrations apply as the stack starts.
 
 ### Back up
 
@@ -58,7 +58,7 @@ Everything lives in Postgres. Valkey holds only sessions and short-lived counter
 docker compose exec -T postgres pg_dump -U basewyse -Fc basewyse > basewyse.dump
 ```
 
-To restore into a new install, start it once with `docker compose up -d --build` so the migrations create the database roles, then:
+To restore into a new install, start it once with `docker compose up -d` so the migrations create the database roles, then:
 
 ```sh
 docker compose exec -T postgres pg_restore -U basewyse -d basewyse --clean --if-exists < basewyse.dump

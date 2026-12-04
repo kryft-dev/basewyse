@@ -19,7 +19,7 @@ So workspace data such as tasks, companies and projects is reachable only throug
 
 ## Setting it up
 
-- **Bundled Postgres:** set `POSTGRES_PASSWORD` and `APP_DATABASE_PASSWORD` in `.env` (letters and digits, since it goes into a URL: `openssl rand -hex 32`). Existing installs need only the new `APP_DATABASE_PASSWORD`; the next `docker compose up -d --build` creates the role and switches the app to it. Without `--build` the old image runs, which knows nothing of the role.
+- **Bundled Postgres:** set `POSTGRES_PASSWORD` and `APP_DATABASE_PASSWORD` in `.env` (letters and digits, since it goes into a URL: `openssl rand -hex 32`). Existing installs need only the new `APP_DATABASE_PASSWORD`; the next `docker compose up -d` builds the current code, creates the role and switches the app to it.
 - **Your own Postgres (Neon and others):** set `MIGRATION_DATABASE_URL` to the owner's address, `APP_DATABASE_PASSWORD`, and `DATABASE_URL=postgres://basewyse_server:<that password>@<host>/<db>`. The owner must be allowed to create roles (`CREATEROLE`). Nothing needs `BYPASSRLS`. On Neon, use the database's owner role (such as `neondb_owner`) and give the migrator Neon's direct address, not the `-pooler` one, since it holds a lock for the whole run, and add `?sslmode=require` to both addresses. The bundled Postgres still starts, so keep `POSTGRES_PASSWORD` set.
 - **Development:** `apps/app/.env.local` may keep pointing `DATABASE_URL` at the owner, which is simpler. To run as production does, follow the commented lines in `apps/app/.env.example`.
 
