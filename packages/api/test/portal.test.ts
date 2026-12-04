@@ -439,6 +439,10 @@ const CLIENT_MAY = new Set([
   "portal.invoice",
   "portal.printLink",
   "print.invoice",
+  "portal.documents.list",
+  "portal.documents.get",
+  "portal.documents.pdf",
+  "portal.documents.link",
 ]);
 
 /** Every procedure's path in the router, such as `invoice.send`. */
@@ -460,6 +464,15 @@ describe("the access matrix for client members", () => {
     const pending = await f.owner.invitation.create({ email: inviteEmail, roleIds: staffRoles });
     const deal = f.theDeal.id;
     const task = f.theTask.id;
+    // A document sent to the client's company, from a starter template.
+    const [nda] = await f.owner.template.addStarters({ keys: ["nda"] });
+    const ndaDoc = await f.owner.document.create({
+      templateVersionId: nda.latestVersionId,
+      companyId: f.x.id,
+      fields: { "effective-date": "2026-12-04", purpose: "talk", "governing-law": "England" },
+    });
+    await f.owner.document.send({ id: ndaDoc.id });
+    const sent = { id: ndaDoc.id, templateId: nda.id, versionId: nda.latestVersionId };
 
     /** Each procedure, called with a valid input, so only access decides the answer. */
     const calls = new Map<string, () => Promise<string>>([
@@ -555,6 +568,139 @@ describe("the access matrix for client members", () => {
       [
         "payment.record",
         () => errorCode(api.payment.record({ invoiceId: f.xInvoice.id, amountMinor: 1 })),
+      ],
+      // Templates, parties, documents and records: the agency's, never a client's. The client here
+      // is a contributor, who sees their company's documents in the portal but does not sign.
+      ["template.list", () => errorCode(api.template.list())],
+      ["template.get", () => errorCode(api.template.get({ id: sent.templateId }))],
+      ["template.addStarters", () => errorCode(api.template.addStarters({}))],
+      [
+        "template.create",
+        () => errorCode(api.template.create({ key: "mine", name: "Mine", source: "x" })),
+      ],
+      ["template.update", () => errorCode(api.template.update({ id: sent.templateId, name: "X" }))],
+      [
+        "template.addVersion",
+        () => errorCode(api.template.addVersion({ id: sent.templateId, source: "x", fields: [] })),
+      ],
+      ["template.preview", () => errorCode(api.template.preview({ versionId: sent.versionId }))],
+      ["template.files.list", () => errorCode(api.template.files.list())],
+      ["template.files.get", () => errorCode(api.template.files.get({ id: sent.templateId }))],
+      [
+        "template.files.put",
+        () => errorCode(api.template.files.put({ path: "lib/x.typ", file: new Blob(["x"]) })),
+      ],
+      [
+        "template.files.remove",
+        () => errorCode(api.template.files.remove({ id: sent.templateId })),
+      ],
+      ["party.list", () => errorCode(api.party.list({}))],
+      ["party.get", () => errorCode(api.party.get({ id: f.x.id }))],
+      ["party.update", () => errorCode(api.party.update({ id: f.x.id, country: "GB" }))],
+      ["party.countryRules", () => errorCode(api.party.countryRules({ country: "GB" }))],
+      ["party.restricted.list", () => errorCode(api.party.restricted.list({ companyId: f.x.id }))],
+      [
+        "party.restricted.add",
+        () =>
+          errorCode(
+            api.party.restricted.add({
+              companyId: f.x.id,
+              kind: "tax",
+              label: "VAT",
+              value: "1",
+              reason: "Mine",
+            }),
+          ),
+      ],
+      ["audit.list", () => errorCode(api.audit.list({}))],
+      ["document.list", () => errorCode(api.document.list({}))],
+      ["document.get", () => errorCode(api.document.get({ id: sent.id }))],
+      [
+        "document.create",
+        () => errorCode(api.document.create({ templateVersionId: sent.versionId })),
+      ],
+      [
+        "document.upload",
+        () =>
+          errorCode(api.document.upload({ title: "Mine", file: new File(["%PDF-1.4"], "x.pdf") })),
+      ],
+      ["document.update", () => errorCode(api.document.update({ id: sent.id, title: "Mine" }))],
+      [
+        "document.setSigners",
+        () => errorCode(api.document.setSigners({ id: sent.id, signers: [{ side: "agency" }] })),
+      ],
+      ["document.requestReview", () => errorCode(api.document.requestReview({ id: sent.id }))],
+      ["document.review", () => errorCode(api.document.review({ id: sent.id, flag: "green" }))],
+      ["document.comment", () => errorCode(api.document.comment({ id: sent.id, body: "Mine" }))],
+      ["document.send", () => errorCode(api.document.send({ id: sent.id }))],
+      ["document.withdraw", () => errorCode(api.document.withdraw({ id: sent.id }))],
+      [
+        "document.sign",
+        () => errorCode(api.document.sign({ id: sent.id, typedName: "Mia", consent: true })),
+      ],
+      [
+        "document.uploadSigned",
+        () =>
+          errorCode(
+            api.document.uploadSigned({ id: sent.id, file: new File(["%PDF-1.4"], "x.pdf") }),
+          ),
+      ],
+      ["document.void", () => errorCode(api.document.void({ id: sent.id, reason: "Mine" }))],
+      ["document.expire", () => errorCode(api.document.expire({ id: sent.id }))],
+      ["document.remove", () => errorCode(api.document.remove({ id: sent.id }))],
+      ["document.pdf", () => errorCode(api.document.pdf({ id: sent.id }))],
+      ["document.link", () => errorCode(api.document.link({ id: sent.id }))],
+      ["document.fromDeal", () => errorCode(api.document.fromDeal({ dealId: deal }))],
+      ["document.toSow", () => errorCode(api.document.toSow({ id: sent.id }))],
+      ["portal.documents.list", () => errorCode(api.portal.documents.list())],
+      ["portal.documents.get", () => errorCode(api.portal.documents.get({ id: sent.id }))],
+      ["portal.documents.pdf", () => errorCode(api.portal.documents.pdf({ id: sent.id }))],
+      ["portal.documents.link", () => errorCode(api.portal.documents.link({ id: sent.id }))],
+      [
+        "portal.documents.sign",
+        () =>
+          errorCode(api.portal.documents.sign({ id: sent.id, typedName: "Mia", consent: true })),
+      ],
+      ["records.profile.get", () => errorCode(api.records.profile.get({}))],
+      [
+        "records.profile.set",
+        () =>
+          errorCode(
+            api.records.profile.set({ key: "name", value: "Mine", validFrom: "2026-01-01" }),
+          ),
+      ],
+      ["records.files.list", () => errorCode(api.records.files.list({ archived: false }))],
+      [
+        "records.files.upload",
+        () =>
+          errorCode(api.records.files.upload({ title: "Mine", file: new File(["x"], "x.pdf") })),
+      ],
+      ["records.files.download", () => errorCode(api.records.files.download({ id: sent.id }))],
+      [
+        "records.files.archive",
+        () => errorCode(api.records.files.archive({ id: sent.id, archived: true })),
+      ],
+      ["records.resolutions.list", () => errorCode(api.records.resolutions.list())],
+      [
+        "records.resolutions.create",
+        () => errorCode(api.records.resolutions.create({ title: "Mine", passedOn: "2026-01-01" })),
+      ],
+      ["records.policies.list", () => errorCode(api.records.policies.list())],
+      [
+        "records.policies.publish",
+        () =>
+          errorCode(
+            api.records.policies.publish({
+              key: "mine",
+              title: "Mine",
+              body: "Mine",
+              effectiveOn: "2026-01-01",
+            }),
+          ),
+      ],
+      [
+        "records.policies.acknowledge",
+        () => errorCode(api.records.policies.acknowledge({ versionId: sent.versionId })),
       ],
       // Last: signing up switches the active workspace to the new one.
       ["workspace.create", () => errorCode(api.workspace.create({ name: "Mia's own" }))],
