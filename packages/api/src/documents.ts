@@ -762,7 +762,27 @@ export const fileNameOf = (title: string, suffix = "") =>
   }${suffix}.pdf`;
 
 /** Whether a template uses a party's identity number. */
-const usesIdentity = (source: string) => /\bid_number\b/.test(source);
+const mentionsIdentity = (text: string) => /\bid_number\b/.test(text);
+
+/**
+ * Whether a template uses a party's identity number: in its own source, or in a template file it
+ * imports (`/lib/parties.typ`, say), which is where a contracts repository keeps party blocks.
+ */
+function usesIdentity(
+  source: string,
+  library: ReadonlyArray<{ path: string; content: Uint8Array }>,
+) {
+  if (mentionsIdentity(source)) {
+    return true;
+  }
+  const decoder = new TextDecoder();
+  return library.some(
+    (file) =>
+      file.path.endsWith(".typ") &&
+      source.includes(`/${file.path}`) &&
+      mentionsIdentity(decoder.decode(file.content)),
+  );
+}
 
 /**
  * Renders a template-made document: DRAFT across it unless `draft` is false. Identity numbers go
@@ -781,7 +801,8 @@ export async function renderDocument(
   const ids = partyIdsOf(row, version.fields);
   const parties = new Map<string, PartyData>();
   const taken = new Set<string>();
-  const identityUsed = usesIdentity(version.source);
+  const library = await templateLibrary(tx);
+  const identityUsed = usesIdentity(version.source, library);
   let included = false;
   for (const id of ids) {
     const party = await loadParty(tx, id);
@@ -818,7 +839,7 @@ export async function renderDocument(
   const day = row.effectiveOn ?? new Date().toISOString().slice(0, 10);
   const project = documentProject({
     template: version,
-    library: await templateLibrary(tx),
+    library,
     company: await companyFacts(tx, row.workspaceId, day),
     parties,
     values: row.fields,

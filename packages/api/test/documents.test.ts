@@ -421,6 +421,44 @@ describe("documents and identity numbers", () => {
     expect((await owner.document.pdf({ id: doc.id })).type).toBe("application/pdf");
   }, 60_000);
 
+  it("sees a party's identity number used in a template file the template imports", async () => {
+    const { owner, oro, acme } = await setUp();
+    await owner.party.restricted.add({
+      companyId: oro.id,
+      kind: "identity",
+      label: "Passport",
+      value: "P7654321",
+      reason: "Named in the agreement",
+    });
+    await owner.template.files.put({
+      path: "lib/who.typ",
+      file: new Blob(["#let who-line(p) = [#p.name, #p.id_type No. #p.id_number]"]),
+    });
+    const made = await owner.template.create({
+      key: "via_lib",
+      name: "Via lib",
+      source: '#import "/lib/who.typ": who-line\n#let render(who: (:)) = who-line(who)',
+      fields: [{ key: "who", label: "Who", kind: "party", required: true }],
+    });
+    // No number on record: a gap to fill, not a failure.
+    const blank = await owner.document.create({
+      templateVersionId: made.latestVersionId,
+      companyId: acme.id,
+    });
+    expect((await owner.document.pdf({ id: blank.id })).type).toBe("application/pdf");
+    // A number on record goes in for those who may see it, and the use is audited.
+    const doc = await owner.document.create({
+      templateVersionId: made.latestVersionId,
+      companyId: oro.id,
+    });
+    await owner.document.send({ id: doc.id });
+    expect(
+      (await owner.audit.list({ subjectType: "company", subjectId: oro.id })).some(
+        (one) => one.action === "party.restricted.used",
+      ),
+    ).toBe(true);
+  }, 60_000);
+
   it("renders a template that imports another template's version, as an amendment does", async () => {
     const { owner, oro } = await setUp();
     await owner.template.create({
