@@ -2,7 +2,7 @@ import { createContext, use, useCallback, useEffect, useRef, useState } from "re
 import type { ReactNode } from "react";
 
 import { describeError } from "./api";
-import type { InboxItem } from "./api";
+import type { InboxItem, MentionItem } from "./api";
 import { useRealtime } from "./realtime";
 import type { SocketState } from "./realtime";
 import { useSession } from "./session";
@@ -12,6 +12,8 @@ interface InboxValue {
   items: Array<InboxItem>;
   /** Open tasks the caller made that are on other people. */
   waitingOnOthers: Array<InboxItem>;
+  /** Needs you too: messages that mention the caller in channels they have not read since. */
+  mentions: Array<MentionItem>;
   /** Calls `listener` on every realtime event, reconnect and change made here, so other screens refetch. Returns the unsubscribe. */
   onChange: (listener: () => void) => () => void;
   /** The caller's membership, to tell their own tasks from others'. */
@@ -45,6 +47,7 @@ export function InboxProvider({ children }: { children: ReactNode }) {
   const { api } = useSession();
   const [items, setItems] = useState<Array<InboxItem>>([]);
   const [waitingOnOthers, setWaitingOnOthers] = useState<Array<InboxItem>>([]);
+  const [mentions, setMentions] = useState<Array<MentionItem>>([]);
   const listeners = useRef(new Set<() => void>());
   const changed = useCallback(() => {
     for (const listener of listeners.current) {
@@ -78,6 +81,7 @@ export function InboxProvider({ children }: { children: ReactNode }) {
         setWaitingOnOthers(
           inbox.waitingOnOthers.filter((item) => !completing.current.has(item.id)),
         );
+        setMentions(inbox.mentions);
         setMembershipId(inbox.membershipId);
         setError(null);
       }
@@ -148,6 +152,7 @@ export function InboxProvider({ children }: { children: ReactNode }) {
       value={{
         items,
         waitingOnOthers,
+        mentions,
         onChange,
         membershipId,
         loaded,

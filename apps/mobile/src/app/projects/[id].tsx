@@ -1,4 +1,4 @@
-import { useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
@@ -91,6 +91,30 @@ export default function ProjectScreen() {
             <Text style={styles.chipName}>{member.name}</Text>
             <Text style={styles.chipRole}>{roleWords[member.role]}</Text>
           </Glass>
+        ))}
+      </View>
+
+      <View style={styles.channels}>
+        {project.channels.map((one) => (
+          <Pressable
+            key={one.id}
+            accessibilityRole="link"
+            onPress={() => router.push({ pathname: "/channels/[id]", params: { id: one.id } })}
+            style={styles.channelPress}
+          >
+            <Glass radius={20} interactive style={styles.channel}>
+              <Icon
+                name={one.kind === "client" ? "person" : "chat"}
+                size={16}
+                color={one.kind === "client" ? colors.accentText : colors.ink}
+              />
+              <Text style={[styles.channelText, one.kind === "client" ? styles.clientText : null]}>
+                {one.kind === "client"
+                  ? `Client channel · ${project.company?.name ?? "client"}`
+                  : "Internal channel"}
+              </Text>
+            </Glass>
+          </Pressable>
         ))}
       </View>
 
@@ -213,6 +237,17 @@ function AddTask({
 }
 
 const styles = StyleSheet.create({
+  channels: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  channelPress: { borderRadius: 20, overflow: "hidden" },
+  channel: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    height: 40,
+    paddingHorizontal: 14,
+  },
+  channelText: { fontSize: 14, fontWeight: "600", color: colors.ink },
+  clientText: { color: colors.accentText },
   statusRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   meta: { fontSize: 14, color: colors.muted },
   people: { flexDirection: "row", flexWrap: "wrap", gap: 8 },

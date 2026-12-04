@@ -26,6 +26,52 @@ function openSocket(url: string, cookie: string): WebSocket {
   return new constructor(url, undefined, { headers: { cookie } });
 }
 
+/** A realtime event as the socket sends it (docs/api.md). Only the fields the app reads. */
+export interface LiveEvent {
+  type: string;
+  channelId?: string;
+  messageId?: string;
+  membershipId?: string;
+}
+
+const listeners = new Set<(event: LiveEvent) => void>();
+let current: WebSocket | null = null;
+
+/** Hears every event on the socket, for things that are not a refetch, such as typing. */
+export function onLiveEvent(listener: (event: LiveEvent) => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/** Tells a channel's readers the caller is typing. The server passes it on only if they may post. */
+export function sendTyping(channelId: string) {
+  if (current?.readyState === WebSocket.OPEN) {
+    current.send(JSON.stringify({ type: "typing", channelId }));
+  }
+}
+
+const text = (value: unknown) => (typeof value === "string" ? value : undefined);
+
+function parse(data: string): LiveEvent | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(data);
+  } catch {
+    return undefined;
+  }
+  if (typeof value !== "object" || value === null || !("type" in value)) {
+    return undefined;
+  }
+  return {
+    type: String(value.type),
+    channelId: "channelId" in value ? text(value.channelId) : undefined,
+    messageId: "messageId" in value ? text(value.messageId) : undefined,
+    membershipId: "membershipId" in value ? text(value.membershipId) : undefined,
+  };
+}
+
 const MAX_BACKOFF = 30_000;
 const PING_EVERY = 25_000;
 /** A socket that has not said "ready" by then is treated as dropped, so a half-open connection cannot hang. */
@@ -66,6 +112,9 @@ export function useRealtime(onChange: () => void): SocketState {
     function close() {
       clearTimers();
       if (socket) {
+        if (current === socket) {
+          current = null;
+        }
         socket.onclose = null;
         socket.onerror = null;
         socket.onmessage = null;
@@ -96,6 +145,7 @@ export function useRealtime(onChange: () => void): SocketState {
       }
       const next = openSocket(url, cookie);
       socket = next;
+      current = next;
       readyTimer = setTimeout(() => {
         close();
         setState("offline");
@@ -105,13 +155,22 @@ export function useRealtime(onChange: () => void): SocketState {
         if (typeof message.data !== "string" || message.data === "pong") {
           return;
         }
-        // Events carry ids only, and any of them means "refetch", so the type is all that matters.
-        if (message.data.includes('"ready"')) {
+        const event = parse(message.data);
+        if (!event) {
+          return;
+        }
+        if (event.type === "ready") {
           attempt = 0;
           clearTimeout(readyTimer);
           setState("live");
           notify();
-        } else if (/"(task|project|company|deal)\.changed"/.test(message.data)) {
+          return;
+        }
+        for (const listener of listeners) {
+          listener(event);
+        }
+        // Events carry ids only, and any of them but typing means "refetch".
+        if (event.type !== "typing") {
           notify();
         }
       };
@@ -124,6 +183,9 @@ export function useRealtime(onChange: () => void): SocketState {
       next.onclose = () => {
         clearTimers();
         socket = null;
+        if (current === next) {
+          current = null;
+        }
         setState("offline");
         scheduleRetry();
       };

@@ -5,7 +5,8 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-nati
 import { Button } from "@/components/button";
 import { Glass } from "@/components/glass";
 import { Screen } from "@/components/screen";
-import { TaskRow } from "@/components/task-row";
+import { TaskRow, when } from "@/components/task-row";
+import { channelTitle } from "@/lib/chat";
 import { useInbox } from "@/lib/inbox";
 import { colors, shadow } from "@/lib/theme";
 
@@ -16,13 +17,14 @@ export default function Inbox() {
   const inbox = useInbox();
   const [view, setView] = useState<"needs-you" | "waiting">("needs-you");
   const list = view === "needs-you" ? inbox.items : inbox.waitingOnOthers;
+  const mentions = view === "needs-you" ? inbox.mentions : [];
 
   return (
     <Screen title="Inbox" refreshing={inbox.refreshing} onRefresh={() => void inbox.refresh()}>
       <View style={styles.bar}>
         <Glass radius={20} style={styles.segments}>
           <Segment
-            label={`Needs you · ${inbox.items.length}`}
+            label={`Needs you · ${inbox.items.length + inbox.mentions.length}`}
             selected={view === "needs-you"}
             onPress={() => setView("needs-you")}
           />
@@ -49,6 +51,43 @@ export default function Inbox() {
 
       {inbox.error ? <Text style={styles.error}>{inbox.error}</Text> : null}
 
+      {mentions.length > 0 ? (
+        <View style={styles.group}>
+          <Text style={styles.groupTitle}>Mentions · {mentions.length}</Text>
+          <Glass radius={28} style={styles.list}>
+            {mentions.map((mention, index) => (
+              <Pressable
+                key={mention.messageId}
+                accessibilityRole="link"
+                accessibilityLabel={`${mention.author.name} mentioned you in ${channelTitle(mention.channel)}: ${mention.excerpt}`}
+                onPress={() =>
+                  router.push({ pathname: "/channels/[id]", params: { id: mention.channel.id } })
+                }
+                style={({ pressed }) => [
+                  styles.mention,
+                  index > 0 ? styles.rule : null,
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <View style={styles.at}>
+                  <Text style={styles.atText}>@</Text>
+                </View>
+                <View style={styles.mentionText}>
+                  <Text style={styles.mentionWhere} numberOfLines={1}>
+                    {mention.author.name} in {channelTitle(mention.channel)}
+                    {mention.channel.kind === "client" ? " · client channel" : ""}
+                  </Text>
+                  <Text style={styles.mentionExcerpt} numberOfLines={2}>
+                    {mention.excerpt}
+                  </Text>
+                </View>
+                <Text style={styles.mentionTime}>{when(mention.createdAt)}</Text>
+              </Pressable>
+            ))}
+          </Glass>
+        </View>
+      ) : null}
+
       {!inbox.loaded ? (
         <Glass radius={28} style={styles.empty}>
           <ActivityIndicator color={colors.accent} />
@@ -56,7 +95,9 @@ export default function Inbox() {
       ) : list.length === 0 ? (
         view === "needs-you" ? (
           <Glass radius={28} style={styles.empty}>
-            <Text style={styles.emptyTitle}>Nothing needs you</Text>
+            <Text style={styles.emptyTitle}>
+              {mentions.length > 0 ? "No tasks need you" : "Nothing needs you"}
+            </Text>
             <Text style={styles.emptyText}>Tasks put on you land here, as they happen.</Text>
             <Button
               label="Add a task"
@@ -122,6 +163,24 @@ const styles = StyleSheet.create({
   liveText: { fontSize: 13, color: colors.muted },
   error: { fontSize: 14, color: colors.accentText },
   list: { overflow: "hidden" },
+  group: { gap: 8 },
+  groupTitle: { fontSize: 15, fontWeight: "600", color: colors.muted, paddingHorizontal: 8 },
+  rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
+  pressed: { backgroundColor: "rgba(255,255,255,0.5)" },
+  mention: { flexDirection: "row", alignItems: "center", gap: 12, padding: 16 },
+  at: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.accent,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  atText: { fontSize: 16, fontWeight: "700", color: colors.ink },
+  mentionText: { flex: 1, gap: 2 },
+  mentionWhere: { fontSize: 12, fontWeight: "600", color: colors.muted },
+  mentionExcerpt: { fontSize: 15, fontWeight: "600", color: colors.ink },
+  mentionTime: { fontSize: 12, color: colors.muted },
   empty: { padding: 22, gap: 6, alignItems: "flex-start", minHeight: 80, justifyContent: "center" },
   emptyTitle: { fontSize: 20, fontWeight: "700", color: colors.ink },
   emptyText: { fontSize: 15, lineHeight: 22, color: colors.muted },

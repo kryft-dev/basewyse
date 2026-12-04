@@ -29,12 +29,12 @@ adb shell am start -a android.intent.action.VIEW -d "basewyse://sign-in?token=<t
 ## Layout
 
 ```
-src/app          screens (Expo Router): sign-in, workspace, (tabs), new-task, profile, projects, pipeline
+src/app          screens (Expo Router): sign-in, workspace, (tabs), new-task, profile, projects, pipeline, channels
 src/components   Glass, the Android tab bar, buttons, fields, icons, the logo
-src/lib          session (Better Auth Expo client), the typed API client, the inbox and its socket
+src/lib          session (Better Auth Expo client), the typed API client, the inbox and its socket, chat words
 ```
 
-Projects and the Pipeline are reached from the profile menu (the round button top right), since the four tabs are the approved Inbox, My work, Chat and Money.
+The Chat tab lists the channels you are in with their unread counts; a channel opens over the tabs, and a project's page links to its internal and client channels. Projects and the Pipeline are reached from the profile menu (the round button top right), since the four tabs are the approved Inbox, My work, Chat and Money.
 
 ## Look
 
