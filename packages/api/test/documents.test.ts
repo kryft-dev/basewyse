@@ -90,7 +90,7 @@ describe("document statuses", () => {
     });
     const partly = await owner.document.get({ id: draft.id });
     expect(partly.status).toBe("partly_signed");
-    expect(partly.signers).toEqual({ signed: 1, total: 2 });
+    expect(partly.signers).toEqual({ signed: 1, total: 2, onPaper: false });
 
     const executed = await owner.document.sign({
       id: draft.id,
@@ -100,6 +100,11 @@ describe("document statuses", () => {
     expect(executed.status).toBe("executed");
     expect(executed.executedSha256).toMatch(/^[0-9a-f]{64}$/);
     expect(executed.versions[0].kind).toBe("executed");
+    expect(
+      (await owner.document.list({})).find((one) => one.id === executed.id)?.signers,
+    ).toMatchObject({
+      onPaper: false,
+    });
     expect(executed.events.map((one) => one.type)).toEqual(
       expect.arrayContaining(["created", "reviewed", "sent", "signed", "executed"]),
     );
@@ -204,6 +209,9 @@ describe("the hash lock", () => {
     expect(executed.status).toBe("executed");
     expect(executed.executedSha256).toBe(sha(await scan.arrayBuffer()));
     expect(executed.versions[0]).toMatchObject({ kind: "signed_scan", fileName: "sow-signed.pdf" });
+    // Its signatures are on the paper: the list says so rather than "0 of 2 signed".
+    const listed = (await owner.document.list({})).find((one) => one.id === first.id);
+    expect(listed?.signers.onPaper).toBe(true);
     expect((await owner.deal.get({ id: deal.id })).outcome).toBe("won");
 
     // A later document that supersedes it makes it superseded once executed.

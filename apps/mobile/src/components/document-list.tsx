@@ -53,8 +53,10 @@ export function DocumentList({
             </Text>
             <Text style={styles.sub} numberOfLines={1}>
               {kindWords[one.kind]}
-              {one.company ? ` · ${one.company.name}` : ""} · {one.signers.signed} of{" "}
-              {one.signers.total} signed
+              {one.company ? ` · ${one.company.name}` : ""} ·{" "}
+              {one.signers.onPaper
+                ? "Signed on paper"
+                : `${one.signers.signed} of ${one.signers.total} signed`}
             </Text>
           </View>
           <DocumentPill status={one.status} />

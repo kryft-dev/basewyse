@@ -116,7 +116,8 @@ export const DocumentSummary = z.object({
   project: Ref.nullable(),
   /** The template and version it was made from; null for an uploaded PDF. */
   template: z.object({ id: z.uuid(), name: z.string(), version: z.number().int() }).nullable(),
-  signers: z.object({ signed: z.number().int(), total: z.number().int() }),
+  /** `onPaper`: executed from a signed scan, so its signatures are on the paper, not counted here. */
+  signers: z.object({ signed: z.number().int(), total: z.number().int(), onPaper: z.boolean() }),
   sentAt: z.date().nullable(),
   executedAt: z.date().nullable(),
   expiresOn: z.string().nullable(),
@@ -348,6 +349,7 @@ function partyIdsOf(
 
 const signedCount = sql<number>`(select count(distinct s.signer_id)::int from document_signature s where s.document_id = ${document.id} and s.version_id = ${document.currentVersionId})`;
 const signerCount = sql<number>`(select count(*)::int from document_signer s where s.document_id = ${document.id})`;
+const onPaper = sql<boolean>`exists (select 1 from document_version v where v.id = ${document.executedVersionId} and v.kind = 'signed_scan')`;
 
 /** Documents matching `where` that the transaction may see, newest change first. */
 export async function loadDocuments(tx: Transaction, where?: SQL): Promise<Array<DocumentSummary>> {
@@ -369,6 +371,7 @@ export async function loadDocuments(tx: Transaction, where?: SQL): Promise<Array
       templateVersion: templateVersion.version,
       signed: signedCount,
       total: signerCount,
+      onPaper,
       sentAt: document.sentAt,
       executedAt: document.executedAt,
       expiresOn: document.expiresOn,
@@ -397,7 +400,11 @@ export async function loadDocuments(tx: Transaction, where?: SQL): Promise<Array
       row.templateId && row.templateVersion
         ? { id: row.templateId, name: row.templateName ?? "", version: row.templateVersion }
         : null,
-    signers: { signed: row.status === "draft" ? 0 : row.signed, total: row.total },
+    signers: {
+      signed: row.status === "draft" ? 0 : row.signed,
+      total: row.total,
+      onPaper: row.onPaper,
+    },
     sentAt: row.sentAt,
     executedAt: row.executedAt,
     expiresOn: row.expiresOn,

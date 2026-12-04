@@ -219,7 +219,10 @@ function PortalDocuments() {
               <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
                 <span className="truncate text-[15px] font-semibold">{one.title}</span>
                 <span className="text-[13px] text-muted">
-                  {kindLabel(one.kind)} · {one.signers.signed} of {one.signers.total} signed
+                  {kindLabel(one.kind)} ·{" "}
+                  {one.signers.onPaper
+                    ? "Signed on paper"
+                    : `${one.signers.signed} of ${one.signers.total} signed`}
                 </span>
               </span>
               <DocumentStatusPill status={one.status} />

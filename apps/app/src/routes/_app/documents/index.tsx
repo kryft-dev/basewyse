@@ -140,7 +140,9 @@ function DocumentsPage() {
                   <span className="col-start-1 text-[13px] text-muted tabular-nums md:col-start-4">
                     {one.status === "draft"
                       ? `${one.signers.total} to sign`
-                      : `${one.signers.signed} of ${one.signers.total} signed`}
+                      : one.signers.onPaper
+                        ? "Signed on paper"
+                        : `${one.signers.signed} of ${one.signers.total} signed`}
                   </span>
                   <span className="col-start-2 row-start-1 justify-self-end md:col-start-5">
                     <DocumentStatusPill status={one.status} />
