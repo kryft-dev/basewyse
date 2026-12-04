@@ -7,6 +7,7 @@ import { useBrand } from "@/lib/brand";
 const tabs = [
   { name: "index", href: "/portal", label: "Projects", icon: "projects" },
   { name: "invoices", href: "/portal/invoices", label: "Invoices", icon: "money" },
+  { name: "documents", href: "/portal/documents", label: "Documents", icon: "document" },
   { name: "chat", href: "/portal/chat", label: "Chat", icon: "chat" },
 ] as const;
 
@@ -28,6 +29,10 @@ export default function PortalLayout() {
       <NativeTabs.Trigger name="invoices">
         <NativeTabs.Trigger.Label>Invoices</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf={{ default: "doc.text", selected: "doc.text.fill" }} />
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="documents">
+        <NativeTabs.Trigger.Label>Documents</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf={{ default: "signature", selected: "signature" }} />
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="chat">
         <NativeTabs.Trigger.Label>Chat</NativeTabs.Trigger.Label>

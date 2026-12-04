@@ -205,7 +205,7 @@ export function FieldsForm({
                   options={CURRENCIES.map((one) => ({ value: one, label: one }))}
                   onChange={(next) => set(field.key, { ...money, currency: next })}
                 />
-                {help}
+                {help && <div className="col-span-2 -mt-1">{help}</div>}
               </div>
             );
           }

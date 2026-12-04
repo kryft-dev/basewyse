@@ -48,6 +48,17 @@ export default function Profile() {
           }}
         />
       ) : null}
+      {!client && can("document.view.own") ? (
+        <Button
+          variant="glass"
+          label="Documents"
+          icon={<Icon name="document" size={20} />}
+          onPress={() => {
+            router.back();
+            router.push("/documents");
+          }}
+        />
+      ) : null}
       <Button
         variant="glass"
         label="Sign out"
