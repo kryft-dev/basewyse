@@ -21,10 +21,6 @@ export const stageWords = {
 export const hasStarted = (deal: Pick<Deal, "stage" | "project">) =>
   deal.stage === "won" && deal.project !== null;
 
-/** Owners and admins run the whole workspace, and start the project a won deal becomes. */
-export const leadsWorkspace = (role: string) =>
-  role.split(",").some((one) => ["owner", "admin"].includes(one.trim()));
-
 const digitsByCurrency = new Map<string, number>();
 
 function minorDigits(currency: string) {

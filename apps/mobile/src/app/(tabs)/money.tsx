@@ -8,7 +8,7 @@ import { Icon } from "@/components/icon";
 import { InvoicePill } from "@/components/invoice-pill";
 import { Screen } from "@/components/screen";
 import type { ApiClient } from "@/lib/api";
-import { formatDay, leadsWorkspace } from "@/lib/deals";
+import { formatDay } from "@/lib/deals";
 import { useLiveQuery } from "@/lib/live-query";
 import { formatAmount, formatAmounts, invoiceLabel } from "@/lib/money";
 import type { Invoice } from "@/lib/money";
@@ -39,26 +39,28 @@ function matches(invoice: Invoice, filter: Filter) {
 
 /**
  * Money (CONTEXT.md): what was invoiced and paid this month, what is owed with the overdue part,
- * and the invoices. For owners and admins, who handle money; live over the socket.
+ * and the invoices. For members whose roles see every invoice; live over the socket. The tab is
+ * hidden from everyone else, and this says why if they reach it anyway.
  */
 export default function Money() {
-  const { workspace } = useSession();
-  if (workspace && !leadsWorkspace(workspace.role)) {
+  const { workspace, can } = useSession();
+  if (workspace && !can("invoice.view.all")) {
     return (
       <Screen title="Money">
         <Glass radius={28} style={styles.empty}>
-          <Text style={styles.emptyTitle}>Money is for owners and admins</Text>
+          <Text style={styles.emptyTitle}>Money is not in your roles</Text>
           <Text style={styles.emptyText}>
-            Invoices and what clients owe are kept to the people who run the workspace.
+            Invoices and what clients owe are kept to the people whose roles handle money.
           </Text>
         </Glass>
       </Screen>
     );
   }
-  return <MoneyForLeads />;
+  return <MoneyForTheBooks />;
 }
 
-function MoneyForLeads() {
+function MoneyForTheBooks() {
+  const { can } = useSession();
   const [filter, setFilter] = useState<Filter>("all");
   // The newest hundred the filter shows, filtered on the server (docs/api.md, `invoice.list`).
   const loadMoney = useCallback(
@@ -116,11 +118,13 @@ function MoneyForLeads() {
             </Glass>
           </Pressable>
 
-          <Button
-            label="New invoice"
-            icon={<Icon name="plus" size={20} strokeWidth={2.2} />}
-            onPress={() => router.push("/money/new")}
-          />
+          {can("invoice.create") ? (
+            <Button
+              label="New invoice"
+              icon={<Icon name="plus" size={20} strokeWidth={2.2} />}
+              onPress={() => router.push("/money/new")}
+            />
+          ) : null}
 
           <Glass radius={22} style={styles.filters}>
             {FILTERS.map((one) => {

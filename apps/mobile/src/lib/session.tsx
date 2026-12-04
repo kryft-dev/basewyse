@@ -27,6 +27,11 @@ interface SessionValue {
   workspace: Workspace | null;
   /** A client member in the active workspace, who gets the portal instead of the agency's tabs. */
   client: boolean;
+  /**
+   * Whether the member may do `permission` in the active workspace, to show only the tabs and
+   * buttons they can use (docs/adr/0014-roles-and-permissions.md). The API checks again.
+   */
+  can: (permission: string) => boolean;
   /** Set while the app spends a sign-in link it was opened with. */
   verifying: boolean;
   /** Why the last sign-in link or load failed, in words a person can act on. */
@@ -38,10 +43,6 @@ interface SessionValue {
   signOut: () => Promise<void>;
   reload: () => Promise<void>;
 }
-
-/** Client members see the portal; owners, admins and staff do the work (CONTEXT.md, Role). */
-export const isClientRole = (role: string) =>
-  !role.split(",").some((one) => ["owner", "admin", "staff"].includes(one.trim()));
 
 const SessionContext = createContext<SessionValue | null>(null);
 
@@ -236,7 +237,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         instance: connection?.instance ?? null,
         me,
         workspace,
-        client: workspace ? isClientRole(workspace.role) : false,
+        client: workspace?.client ?? false,
+        can: (permission) => me?.membership?.permissions.includes(permission) ?? false,
         verifying,
         error,
         api: connection?.api ?? null,

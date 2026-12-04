@@ -1,7 +1,8 @@
 import { NativeTabs } from "expo-router/native-tabs";
 import { Platform } from "react-native";
 
-import { GlassTabs } from "@/components/glass-tabs";
+import { GlassTabs, staffTabs } from "@/components/glass-tabs";
+import { useSession } from "@/lib/session";
 import { colors } from "@/lib/theme";
 
 /**
@@ -10,8 +11,11 @@ import { colors } from "@/lib/theme";
  * because Android's native tabs are Material and ADR 0013 rejects Material.
  */
 export default function TabsLayout() {
+  // Tabs follow the member's permissions: Money only for those who see every invoice.
+  const { can } = useSession();
+  const money = can("invoice.view.all");
   if (Platform.OS !== "ios") {
-    return <GlassTabs />;
+    return <GlassTabs tabs={staffTabs.filter((tab) => tab.name !== "money" || money)} />;
   }
   return (
     <NativeTabs tintColor={colors.accent}>
@@ -29,7 +33,7 @@ export default function TabsLayout() {
         <NativeTabs.Trigger.Label>Chat</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf={{ default: "bubble.left", selected: "bubble.left.fill" }} />
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="money">
+      <NativeTabs.Trigger name="money" hidden={!money}>
         <NativeTabs.Trigger.Label>Money</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf={{ default: "banknote", selected: "banknote.fill" }} />
       </NativeTabs.Trigger>

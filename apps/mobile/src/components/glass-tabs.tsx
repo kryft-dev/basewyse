@@ -22,7 +22,8 @@ export interface GlassTab {
   icon: IconName;
 }
 
-const staffTabs = [
+/** The team's tabs. Money shows only to members whose roles see every invoice. */
+export const staffTabs = [
   { name: "index", href: "/", label: "Inbox", icon: "inbox" },
   { name: "my-work", href: "/my-work", label: "My work", icon: "check" },
   { name: "chat", href: "/chat", label: "Chat", icon: "chat" },

@@ -10,7 +10,12 @@ import { colors } from "@/lib/theme";
 
 /** Who is signed in, to which workspace on which instance, and the way out. */
 export default function Profile() {
-  const { me, workspace, instance, signOut, client } = useSession();
+  const { me, workspace, instance, signOut, client, can } = useSession();
+  // What they are here: the owner flag and their roles, which say what they may do.
+  const roles = [
+    ...(me?.membership?.owner ? ["Owner"] : []),
+    ...(me?.membership?.roles.map((one) => one.name) ?? []),
+  ];
   const [busy, setBusy] = useState(false);
 
   return (
@@ -18,30 +23,31 @@ export default function Profile() {
       <View style={styles.rows}>
         <Row label="Email" value={me?.user.email ?? ""} />
         <Row label="Workspace" value={workspace?.name ?? ""} />
+        <Row label={roles.length === 1 ? "Role" : "Roles"} value={roles.join(", ") || "None"} />
         <Row label="Basewyse address" value={instance ?? ""} last />
       </View>
-      {client ? null : (
-        <>
-          <Button
-            variant="glass"
-            label="Projects"
-            icon={<Icon name="projects" size={20} />}
-            onPress={() => {
-              router.back();
-              router.push("/projects");
-            }}
-          />
-          <Button
-            variant="glass"
-            label="Pipeline"
-            icon={<Icon name="pipeline" size={20} />}
-            onPress={() => {
-              router.back();
-              router.push("/pipeline");
-            }}
-          />
-        </>
-      )}
+      {!client && can("project.view.project") ? (
+        <Button
+          variant="glass"
+          label="Projects"
+          icon={<Icon name="projects" size={20} />}
+          onPress={() => {
+            router.back();
+            router.push("/projects");
+          }}
+        />
+      ) : null}
+      {!client && can("deal.view.own") ? (
+        <Button
+          variant="glass"
+          label="Pipeline"
+          icon={<Icon name="pipeline" size={20} />}
+          onPress={() => {
+            router.back();
+            router.push("/pipeline");
+          }}
+        />
+      ) : null}
       <Button
         variant="glass"
         label="Sign out"

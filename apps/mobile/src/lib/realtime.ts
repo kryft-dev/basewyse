@@ -84,9 +84,11 @@ const READY_WITHIN = 10_000;
  * when the app comes back to the foreground.
  */
 export function useRealtime(onChange: () => void): SocketState {
-  const { instance, workspace, getCookie } = useSession();
+  const { instance, workspace, getCookie, reload } = useSession();
   const [state, setState] = useState<SocketState>("connecting");
   const notify = useEffectEvent(onChange);
+  // Roles changed: fetch what the member may do now, so tabs and buttons follow.
+  const accessChanged = useEffectEvent(() => void reload());
   const workspaceId = workspace?.id;
 
   useEffect(() => {
@@ -168,6 +170,9 @@ export function useRealtime(onChange: () => void): SocketState {
         }
         for (const listener of listeners) {
           listener(event);
+        }
+        if (event.type === "access.changed") {
+          accessChanged();
         }
         // Events carry ids only, and any of them but typing means "refetch".
         if (event.type !== "typing") {

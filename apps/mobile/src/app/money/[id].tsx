@@ -45,7 +45,7 @@ export default function InvoiceScreen() {
 }
 
 function Details({ invoice }: { invoice: InvoicePage }) {
-  const { api } = useSession();
+  const { api, can } = useSession();
   const money = (minor: number) => formatAmount(minor, invoice.currency);
   const open = invoice.state === "sent" || invoice.state === "partly_paid";
   const dates = [
@@ -73,14 +73,14 @@ function Details({ invoice }: { invoice: InvoicePage }) {
         ) : null}
       </Glass>
 
-      {open ? (
+      {open && can("payment.record") ? (
         <Button
           label="Record a payment"
           icon={<Icon name="check" size={20} strokeWidth={2.2} />}
           onPress={() => router.push({ pathname: "/money/pay", params: { id: invoice.id } })}
         />
       ) : null}
-      {invoice.state === "draft" ? <SendDraft invoice={invoice} /> : null}
+      {invoice.state === "draft" && can("invoice.send") ? <SendDraft invoice={invoice} /> : null}
       {invoice.voidReason ? <Text style={styles.meta}>Voided: {invoice.voidReason}</Text> : null}
 
       <View style={styles.group}>
