@@ -77,6 +77,8 @@ async function allowAnotherLink(redis: Redis, email: string) {
  *   Invites go through the API's `invitation.*` and are accepted at `/invitation/accept`.
  * - Changing the workspace goes through the API's `workspace.update`, which checks the logo and
  *   accent colour the portal shows.
+ * - Deleting a workspace would take its ledger, invoices and history with it. It will come as
+ *   "export, then delete" (docs/api.md); until then nothing deletes one.
  */
 const REFUSED = new Map<string, string>([
   [
@@ -95,6 +97,10 @@ const REFUSED = new Map<string, string>([
   ["/organization/list-invitations", "List invites through the API's invitation.list."],
   ["/organization/list-user-invitations", "Open the invite's link instead."],
   ["/organization/update", "Change the workspace through the API's workspace.update."],
+  [
+    "/organization/delete",
+    "Workspaces cannot be deleted yet. Deleting will come as export, then delete, so nothing is lost by accident.",
+  ],
 ]);
 
 /**

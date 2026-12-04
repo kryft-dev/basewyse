@@ -312,6 +312,16 @@ describe("Better Auth's own workspace endpoints", () => {
     }
   });
 
+  it("refuse to delete a workspace, even to its owner", async () => {
+    const { owner, ws, ownerHeaders } = await agency();
+    expect(
+      await statusOf(
+        auth.api.deleteOrganization({ body: { organizationId: ws.id }, headers: ownerHeaders }),
+      ),
+    ).toBe("FORBIDDEN");
+    expect((await owner.workspace.list()).map((one) => one.id)).toContain(ws.id);
+  });
+
   it("never list members' emails to a client, nor make anyone a client by a role change", async () => {
     const { owner, ws, ownerHeaders, join } = await agency();
     const oro = await owner.company.create({ name: "Oro" });
