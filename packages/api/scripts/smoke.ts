@@ -559,6 +559,64 @@ assert(
 );
 step("the client wrote in the client channel; the agency heard it live, and the client the reply");
 
+// Documents: an NDA drafted from a starter template, rendered by Typst on the server, sent, signed
+// by the agency and by a client admin in the portal, then executed and locked.
+await api.template.addStarters({ keys: ["nda"] });
+const ndaTemplate = (await api.template.list()).templates.find((one) => one.key === "nda");
+assert(ndaTemplate !== undefined, "the starter NDA was added");
+await api.party.update({ id: oro.id, country: "GB", signatoryName: "Olive Oro" });
+const nda = await api.document.create({
+  templateVersionId: ndaTemplate.latestVersionId,
+  companyId: oro.id,
+  title: "NDA with Oro Coffee",
+  fields: {
+    "effective-date": new Date().toISOString().slice(0, 10),
+    purpose: "discuss a new website",
+    "governing-law": "England and Wales",
+  },
+});
+assert(
+  nda.checklist.some((one) => one.key === "dpa"),
+  "a UK party's country checklist asks about a DPA",
+);
+const preview = await fetch(`${BASE_URL}${(await api.document.link({ id: nda.id })).path}`);
+assert(
+  preview.ok && preview.headers.get("content-type") === "application/pdf",
+  `the draft renders to a PDF through a document link (${preview.status})`,
+);
+await api.document.send({ id: nda.id });
+assert(
+  (await client.portal.documents.list()).some((one) => one.id === nda.id),
+  "the client sees the sent NDA in the portal",
+);
+const contributorSigns = await client.portal.documents
+  .sign({ id: nda.id, typedName: "Contributor", consent: true })
+  .then(
+    () => "signed",
+    () => "refused",
+  );
+assert(contributorSigns === "refused", "a client contributor may not sign it");
+const signerEmail = `smoke-signer-${Date.now()}@example.com`;
+const signerAt = Date.now();
+await api.invitation.create({
+  email: signerEmail,
+  roleIds: [roleId("client_admin")],
+  companyId: oro.id,
+});
+const signer = apiFor(await acceptInvite(signerEmail, signerAt));
+await signer.portal.documents.sign({ id: nda.id, typedName: "Olive Oro", consent: true });
+const executed = await api.document.sign({ id: nda.id, typedName: "Smoke Owner", consent: true });
+assert(executed.status === "executed" && executed.executedSha256 !== null, "the NDA is executed");
+const lockedPdf = await fetch(
+  `${BASE_URL}${(await signer.portal.documents.link({ id: nda.id })).path}`,
+);
+const digest = await crypto.subtle.digest("SHA-256", await lockedPdf.arrayBuffer());
+assert(
+  Buffer.from(digest).toString("hex") === executed.executedSha256,
+  "the executed PDF the client downloads matches its locked hash",
+);
+step("an NDA rendered by Typst, signed in the portal and by the agency, executed and locked");
+
 clientLive.socket.close();
 live.socket.close();
 process.stdout.write("Smoke test passed\n");
