@@ -18,6 +18,7 @@ import { Route as AppChannelsRouteImport } from './routes/_app/channels'
 import { Route as AppInboxRouteImport } from './routes/_app/inbox'
 import { Route as AppMyWorkRouteImport } from './routes/_app/my-work'
 import { Route as AppPeopleRouteImport } from './routes/_app/people'
+import { Route as AppRecordsRouteImport } from './routes/_app/records'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as PortalIndexRouteImport } from './routes/portal/index'
@@ -25,6 +26,8 @@ import { Route as SignInIndexRouteImport } from './routes/sign-in/index'
 import { Route as SignInLinkRouteImport } from './routes/sign-in/link'
 import { Route as AppChannelsIndexRouteImport } from './routes/_app/channels/index'
 import { Route as AppChannelsChannelIdRouteImport } from './routes/_app/channels/$channelId'
+import { Route as AppDocumentsIndexRouteImport } from './routes/_app/documents/index'
+import { Route as AppDocumentsDocumentIdRouteImport } from './routes/_app/documents/$documentId'
 import { Route as AppMoneyIndexRouteImport } from './routes/_app/money/index'
 import { Route as AppMoneyInvoiceIdRouteImport } from './routes/_app/money/$invoiceId'
 import { Route as AppPipelineIndexRouteImport } from './routes/_app/pipeline/index'
@@ -34,6 +37,7 @@ import { Route as AppProjectsProjectIdRouteImport } from './routes/_app/projects
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiRpcSplatRouteImport } from './routes/api/rpc/$'
 import { Route as ApiV1SplatRouteImport } from './routes/api/v1/$'
+import { Route as PortalDocumentsDocumentIdRouteImport } from './routes/portal/documents/$documentId'
 import { Route as PortalInvoicesInvoiceIdRouteImport } from './routes/portal/invoices/$invoiceId'
 import { Route as PortalProjectsProjectIdRouteImport } from './routes/portal/projects/$projectId'
 import { Route as PrintInvoicesInvoiceIdRouteImport } from './routes/print/invoices/$invoiceId'
@@ -85,6 +89,11 @@ const AppPeopleRoute = AppPeopleRouteImport.update({
   path: '/people',
   getParentRoute: () => AppRoute,
 } as any)
+const AppRecordsRoute = AppRecordsRouteImport.update({
+  id: '/records',
+  path: '/records',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSettingsRoute = AppSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
@@ -119,6 +128,16 @@ const AppChannelsChannelIdRoute = AppChannelsChannelIdRouteImport.update({
   id: '/$channelId',
   path: '/$channelId',
   getParentRoute: () => AppChannelsRoute,
+} as any)
+const AppDocumentsIndexRoute = AppDocumentsIndexRouteImport.update({
+  id: '/documents/',
+  path: '/documents/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppDocumentsDocumentIdRoute = AppDocumentsDocumentIdRouteImport.update({
+  id: '/documents/$documentId',
+  path: '/documents/$documentId',
+  getParentRoute: () => AppRoute,
 } as any)
 const AppMoneyIndexRoute = AppMoneyIndexRouteImport.update({
   id: '/money/',
@@ -165,6 +184,12 @@ const ApiV1SplatRoute = ApiV1SplatRouteImport.update({
   path: '/api/v1/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PortalDocumentsDocumentIdRoute =
+  PortalDocumentsDocumentIdRouteImport.update({
+    id: '/documents/$documentId',
+    path: '/documents/$documentId',
+    getParentRoute: () => PortalRoute,
+  } as any)
 const PortalInvoicesInvoiceIdRoute = PortalInvoicesInvoiceIdRouteImport.update({
   id: '/invoices/$invoiceId',
   path: '/invoices/$invoiceId',
@@ -205,24 +230,28 @@ export interface FileRoutesByFullPath {
   '/inbox': typeof AppInboxRoute
   '/my-work': typeof AppMyWorkRoute
   '/people': typeof AppPeopleRoute
+  '/records': typeof AppRecordsRoute
   '/settings': typeof AppSettingsRoute
   '/api/health': typeof ApiHealthRoute
   '/sign-in/link': typeof SignInLinkRoute
   '/portal/': typeof PortalIndexRoute
   '/sign-in/': typeof SignInIndexRoute
   '/channels/$channelId': typeof AppChannelsChannelIdRoute
+  '/documents/$documentId': typeof AppDocumentsDocumentIdRoute
   '/money/$invoiceId': typeof AppMoneyInvoiceIdRoute
   '/pipeline/$dealId': typeof AppPipelineDealIdRoute
   '/projects/$projectId': typeof AppProjectsProjectIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
+  '/portal/documents/$documentId': typeof PortalDocumentsDocumentIdRoute
   '/portal/invoices/$invoiceId': typeof PortalInvoicesInvoiceIdRoute
   '/portal/projects/$projectId': typeof PortalProjectsProjectIdRoute
   '/print/invoices/$invoiceId': typeof PrintInvoicesInvoiceIdRoute
   '/print/link/$token': typeof PrintLinkTokenRoute
   '/print/portal/$invoiceId': typeof PrintPortalInvoiceIdRoute
   '/channels/': typeof AppChannelsIndexRoute
+  '/documents/': typeof AppDocumentsIndexRoute
   '/money/': typeof AppMoneyIndexRoute
   '/pipeline/': typeof AppPipelineIndexRoute
   '/projects/': typeof AppProjectsIndexRoute
@@ -235,24 +264,28 @@ export interface FileRoutesByTo {
   '/inbox': typeof AppInboxRoute
   '/my-work': typeof AppMyWorkRoute
   '/people': typeof AppPeopleRoute
+  '/records': typeof AppRecordsRoute
   '/settings': typeof AppSettingsRoute
   '/api/health': typeof ApiHealthRoute
   '/sign-in/link': typeof SignInLinkRoute
   '/portal': typeof PortalIndexRoute
   '/sign-in': typeof SignInIndexRoute
   '/channels/$channelId': typeof AppChannelsChannelIdRoute
+  '/documents/$documentId': typeof AppDocumentsDocumentIdRoute
   '/money/$invoiceId': typeof AppMoneyInvoiceIdRoute
   '/pipeline/$dealId': typeof AppPipelineDealIdRoute
   '/projects/$projectId': typeof AppProjectsProjectIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
+  '/portal/documents/$documentId': typeof PortalDocumentsDocumentIdRoute
   '/portal/invoices/$invoiceId': typeof PortalInvoicesInvoiceIdRoute
   '/portal/projects/$projectId': typeof PortalProjectsProjectIdRoute
   '/print/invoices/$invoiceId': typeof PrintInvoicesInvoiceIdRoute
   '/print/link/$token': typeof PrintLinkTokenRoute
   '/print/portal/$invoiceId': typeof PrintPortalInvoiceIdRoute
   '/channels': typeof AppChannelsIndexRoute
+  '/documents': typeof AppDocumentsIndexRoute
   '/money': typeof AppMoneyIndexRoute
   '/pipeline': typeof AppPipelineIndexRoute
   '/projects': typeof AppProjectsIndexRoute
@@ -269,24 +302,28 @@ export interface FileRoutesById {
   '/_app/inbox': typeof AppInboxRoute
   '/_app/my-work': typeof AppMyWorkRoute
   '/_app/people': typeof AppPeopleRoute
+  '/_app/records': typeof AppRecordsRoute
   '/_app/settings': typeof AppSettingsRoute
   '/api/health': typeof ApiHealthRoute
   '/sign-in/link': typeof SignInLinkRoute
   '/portal/': typeof PortalIndexRoute
   '/sign-in/': typeof SignInIndexRoute
   '/_app/channels/$channelId': typeof AppChannelsChannelIdRoute
+  '/_app/documents/$documentId': typeof AppDocumentsDocumentIdRoute
   '/_app/money/$invoiceId': typeof AppMoneyInvoiceIdRoute
   '/_app/pipeline/$dealId': typeof AppPipelineDealIdRoute
   '/_app/projects/$projectId': typeof AppProjectsProjectIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
+  '/portal/documents/$documentId': typeof PortalDocumentsDocumentIdRoute
   '/portal/invoices/$invoiceId': typeof PortalInvoicesInvoiceIdRoute
   '/portal/projects/$projectId': typeof PortalProjectsProjectIdRoute
   '/print/invoices/$invoiceId': typeof PrintInvoicesInvoiceIdRoute
   '/print/link/$token': typeof PrintLinkTokenRoute
   '/print/portal/$invoiceId': typeof PrintPortalInvoiceIdRoute
   '/_app/channels/': typeof AppChannelsIndexRoute
+  '/_app/documents/': typeof AppDocumentsIndexRoute
   '/_app/money/': typeof AppMoneyIndexRoute
   '/_app/pipeline/': typeof AppPipelineIndexRoute
   '/_app/projects/': typeof AppProjectsIndexRoute
@@ -303,24 +340,28 @@ export interface FileRouteTypes {
     | '/inbox'
     | '/my-work'
     | '/people'
+    | '/records'
     | '/settings'
     | '/api/health'
     | '/sign-in/link'
     | '/portal/'
     | '/sign-in/'
     | '/channels/$channelId'
+    | '/documents/$documentId'
     | '/money/$invoiceId'
     | '/pipeline/$dealId'
     | '/projects/$projectId'
     | '/api/auth/$'
     | '/api/rpc/$'
     | '/api/v1/$'
+    | '/portal/documents/$documentId'
     | '/portal/invoices/$invoiceId'
     | '/portal/projects/$projectId'
     | '/print/invoices/$invoiceId'
     | '/print/link/$token'
     | '/print/portal/$invoiceId'
     | '/channels/'
+    | '/documents/'
     | '/money/'
     | '/pipeline/'
     | '/projects/'
@@ -333,24 +374,28 @@ export interface FileRouteTypes {
     | '/inbox'
     | '/my-work'
     | '/people'
+    | '/records'
     | '/settings'
     | '/api/health'
     | '/sign-in/link'
     | '/portal'
     | '/sign-in'
     | '/channels/$channelId'
+    | '/documents/$documentId'
     | '/money/$invoiceId'
     | '/pipeline/$dealId'
     | '/projects/$projectId'
     | '/api/auth/$'
     | '/api/rpc/$'
     | '/api/v1/$'
+    | '/portal/documents/$documentId'
     | '/portal/invoices/$invoiceId'
     | '/portal/projects/$projectId'
     | '/print/invoices/$invoiceId'
     | '/print/link/$token'
     | '/print/portal/$invoiceId'
     | '/channels'
+    | '/documents'
     | '/money'
     | '/pipeline'
     | '/projects'
@@ -366,24 +411,28 @@ export interface FileRouteTypes {
     | '/_app/inbox'
     | '/_app/my-work'
     | '/_app/people'
+    | '/_app/records'
     | '/_app/settings'
     | '/api/health'
     | '/sign-in/link'
     | '/portal/'
     | '/sign-in/'
     | '/_app/channels/$channelId'
+    | '/_app/documents/$documentId'
     | '/_app/money/$invoiceId'
     | '/_app/pipeline/$dealId'
     | '/_app/projects/$projectId'
     | '/api/auth/$'
     | '/api/rpc/$'
     | '/api/v1/$'
+    | '/portal/documents/$documentId'
     | '/portal/invoices/$invoiceId'
     | '/portal/projects/$projectId'
     | '/print/invoices/$invoiceId'
     | '/print/link/$token'
     | '/print/portal/$invoiceId'
     | '/_app/channels/'
+    | '/_app/documents/'
     | '/_app/money/'
     | '/_app/pipeline/'
     | '/_app/projects/'
@@ -473,6 +522,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppPeopleRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/records': {
+      id: '/_app/records'
+      path: '/records'
+      fullPath: '/records'
+      preLoaderRoute: typeof AppRecordsRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/settings': {
       id: '/_app/settings'
       path: '/settings'
@@ -521,6 +577,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/channels/$channelId'
       preLoaderRoute: typeof AppChannelsChannelIdRouteImport
       parentRoute: typeof AppChannelsRoute
+    }
+    '/_app/documents/': {
+      id: '/_app/documents/'
+      path: '/documents'
+      fullPath: '/documents/'
+      preLoaderRoute: typeof AppDocumentsIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/documents/$documentId': {
+      id: '/_app/documents/$documentId'
+      path: '/documents/$documentId'
+      fullPath: '/documents/$documentId'
+      preLoaderRoute: typeof AppDocumentsDocumentIdRouteImport
+      parentRoute: typeof AppRoute
     }
     '/_app/money/': {
       id: '/_app/money/'
@@ -584,6 +654,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/v1/$'
       preLoaderRoute: typeof ApiV1SplatRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/portal/documents/$documentId': {
+      id: '/portal/documents/$documentId'
+      path: '/documents/$documentId'
+      fullPath: '/portal/documents/$documentId'
+      preLoaderRoute: typeof PortalDocumentsDocumentIdRouteImport
+      parentRoute: typeof PortalRoute
     }
     '/portal/invoices/$invoiceId': {
       id: '/portal/invoices/$invoiceId'
@@ -649,10 +726,13 @@ interface AppRouteChildren {
   AppInboxRoute: typeof AppInboxRoute
   AppMyWorkRoute: typeof AppMyWorkRoute
   AppPeopleRoute: typeof AppPeopleRoute
+  AppRecordsRoute: typeof AppRecordsRoute
   AppSettingsRoute: typeof AppSettingsRoute
+  AppDocumentsDocumentIdRoute: typeof AppDocumentsDocumentIdRoute
   AppMoneyInvoiceIdRoute: typeof AppMoneyInvoiceIdRoute
   AppPipelineDealIdRoute: typeof AppPipelineDealIdRoute
   AppProjectsProjectIdRoute: typeof AppProjectsProjectIdRoute
+  AppDocumentsIndexRoute: typeof AppDocumentsIndexRoute
   AppMoneyIndexRoute: typeof AppMoneyIndexRoute
   AppPipelineIndexRoute: typeof AppPipelineIndexRoute
   AppProjectsIndexRoute: typeof AppProjectsIndexRoute
@@ -663,10 +743,13 @@ const AppRouteChildren: AppRouteChildren = {
   AppInboxRoute: AppInboxRoute,
   AppMyWorkRoute: AppMyWorkRoute,
   AppPeopleRoute: AppPeopleRoute,
+  AppRecordsRoute: AppRecordsRoute,
   AppSettingsRoute: AppSettingsRoute,
+  AppDocumentsDocumentIdRoute: AppDocumentsDocumentIdRoute,
   AppMoneyInvoiceIdRoute: AppMoneyInvoiceIdRoute,
   AppPipelineDealIdRoute: AppPipelineDealIdRoute,
   AppProjectsProjectIdRoute: AppProjectsProjectIdRoute,
+  AppDocumentsIndexRoute: AppDocumentsIndexRoute,
   AppMoneyIndexRoute: AppMoneyIndexRoute,
   AppPipelineIndexRoute: AppPipelineIndexRoute,
   AppProjectsIndexRoute: AppProjectsIndexRoute,
@@ -676,12 +759,14 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 
 interface PortalRouteChildren {
   PortalIndexRoute: typeof PortalIndexRoute
+  PortalDocumentsDocumentIdRoute: typeof PortalDocumentsDocumentIdRoute
   PortalInvoicesInvoiceIdRoute: typeof PortalInvoicesInvoiceIdRoute
   PortalProjectsProjectIdRoute: typeof PortalProjectsProjectIdRoute
 }
 
 const PortalRouteChildren: PortalRouteChildren = {
   PortalIndexRoute: PortalIndexRoute,
+  PortalDocumentsDocumentIdRoute: PortalDocumentsDocumentIdRoute,
   PortalInvoicesInvoiceIdRoute: PortalInvoicesInvoiceIdRoute,
   PortalProjectsProjectIdRoute: PortalProjectsProjectIdRoute,
 }

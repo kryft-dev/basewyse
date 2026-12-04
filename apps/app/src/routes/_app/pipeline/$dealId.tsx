@@ -3,7 +3,7 @@ import { Input } from "@ui-sdk/react/input";
 import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { LiveBadge } from "#/components/app-shell.tsx";
@@ -20,6 +20,7 @@ import {
   useMoveDeal,
 } from "#/components/deals.tsx";
 import type { Closing, Deal } from "#/components/deals.tsx";
+import { ActionButton, DocumentStatusPill } from "#/components/documents.tsx";
 import { Icon } from "#/components/icons.tsx";
 import { SubmitButton } from "#/components/submit-button.tsx";
 import { when } from "#/components/tasks.tsx";
@@ -131,6 +132,8 @@ function DealPage() {
       ) : (
         <ReadOnlyDetails deal={deal} />
       )}
+
+      <DealDocuments dealId={deal.id} />
 
       <CloseDealDialog
         closing={closing}
@@ -394,5 +397,72 @@ function DealMissing() {
         The pipeline
       </Link>
     </div>
+  );
+}
+
+/** The deal's documents, and a proposal to write for it (CONTEXT.md, Proposal). */
+function DealDocuments({ dealId }: { dealId: string }) {
+  const navigate = useNavigate();
+  const permissions = Route.useRouteContext().me.membership?.permissions ?? [];
+  const sees = permissions.includes("document.view.own");
+  const writes = permissions.includes("proposal.create") || permissions.includes("document.create");
+  const list = useQuery({
+    ...orpc.document.list.queryOptions({ input: { dealId } }),
+    enabled: sees,
+  });
+  const [error, setError] = useState<string | null>(null);
+  if (!sees && !writes) {
+    return null;
+  }
+  const documents = list.data ?? [];
+  return (
+    <section aria-label="Documents" className="glass glass-card flex flex-col gap-4 p-6">
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="m-0 mr-auto text-[20px] font-bold tracking-[-0.02em]">Documents</h2>
+        {writes && (
+          <ActionButton
+            className="btn btn-glass btn-small"
+            onClick={async () => {
+              setError(null);
+              try {
+                const made = await client.document.fromDeal({ dealId });
+                await navigate({ to: "/documents/$documentId", params: { documentId: made.id } });
+              } catch (error_) {
+                setError(error_ instanceof Error ? error_.message : "Could not write it.");
+              }
+            }}
+          >
+            <Icon name="plus" size={15} />
+            Write a proposal
+          </ActionButton>
+        )}
+      </div>
+      {documents.length === 0 ? (
+        <p className="m-0 text-[15px] text-muted">
+          No proposal or contract yet. The deal is won when its SOW or contract is signed.
+        </p>
+      ) : (
+        <ul className="m-0 flex list-none flex-col p-0">
+          {documents.map((one, index) => (
+            <li key={one.id} className={index === 0 ? "" : "border-t border-line"}>
+              <Link
+                to="/documents/$documentId"
+                params={{ documentId: one.id }}
+                className="flex items-center gap-3 py-3 text-ink no-underline"
+              >
+                <span className="flex-1 truncate text-[15px] font-semibold">{one.title}</span>
+                <DocumentStatusPill status={one.status} />
+                <Icon name="chevron" size={15} color="var(--bw-muted)" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+      {error && (
+        <p role="alert" className="field-error m-0">
+          {error}
+        </p>
+      )}
+    </section>
   );
 }

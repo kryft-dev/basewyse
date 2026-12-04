@@ -9,15 +9,18 @@ export function SubmitButton({
   children,
   onSubmit,
   className = "btn btn-accent mt-6 w-full",
+  disabled = false,
 }: {
   children: ReactNode;
   onSubmit: (form: HTMLFormElement) => Promise<void>;
   className?: string;
+  disabled?: boolean;
 }) {
   return (
     <Button
       type="submit"
       className={className}
+      disabled={disabled}
       pendingAnnouncement="Working"
       onClick={(event) => {
         const form = event.currentTarget.closest("form");

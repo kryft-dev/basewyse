@@ -64,6 +64,9 @@ export function AppShell({
     projects: has("project.view.project"),
     pipeline: has("deal.view.own"),
     money: has("invoice.view.project"),
+    documents: has("document.view.own", "proposal.create"),
+    // Policies are for everyone to read and acknowledge; the rest of Records needs records.view.
+    records: true,
     people: has("people.view", "people.invite.staff", "people.invite.client"),
     // Everyone sees the roles; the page says who may change them.
     settings: true,
@@ -108,6 +111,8 @@ export function AppShell({
             { to: "/pipeline", label: "Pipeline", show: pages.pipeline },
             { to: "/channels", label: "Channels", show: true },
             { to: "/money", label: "Money", show: pages.money },
+            { to: "/documents", label: "Documents", show: pages.documents },
+            { to: "/records", label: "Records", show: pages.records },
             { to: "/people", label: "People", show: pages.people },
             { to: "/settings", label: "Settings", show: pages.settings },
           ] as const
@@ -175,6 +180,18 @@ export function AppShell({
           <Link to="/money" className="nav-link" activeProps={{ "aria-current": "page" }}>
             <Icon name="money" />
             <span className="flex-1">Money</span>
+          </Link>
+        )}
+        {pages.documents && (
+          <Link to="/documents" className="nav-link" activeProps={{ "aria-current": "page" }}>
+            <Icon name="document" />
+            <span className="flex-1">Documents</span>
+          </Link>
+        )}
+        {pages.records && (
+          <Link to="/records" className="nav-link" activeProps={{ "aria-current": "page" }}>
+            <Icon name="records" />
+            <span className="flex-1">Records</span>
           </Link>
         )}
         {pages.people && (

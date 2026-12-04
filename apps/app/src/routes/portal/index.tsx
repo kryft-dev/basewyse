@@ -6,6 +6,7 @@ import { formatDay, formatMoney } from "#/components/deals.tsx";
 import { Icon } from "#/components/icons.tsx";
 import { formatAmounts, invoiceLabel, StatePill } from "#/components/money.tsx";
 import { StatusPill } from "#/components/project-status.tsx";
+import { DocumentStatusPill, kindLabel } from "#/components/documents.tsx";
 import { orpc } from "#/lib/orpc.ts";
 
 export const Route = createFileRoute("/portal/")({
@@ -89,6 +90,8 @@ function PortalHome() {
         )}
       </section>
 
+      <PortalDocuments />
+
       <section aria-labelledby="invoices-heading" className="flex flex-col gap-3">
         <div className="flex flex-wrap items-baseline gap-3">
           <h2 id="invoices-heading" className="m-0 text-[22px] font-bold tracking-[-0.02em]">
@@ -145,5 +148,49 @@ function PortalHome() {
         </div>
       </section>
     </>
+  );
+}
+
+/** The company's documents: those waiting on a signature first. */
+function PortalDocuments() {
+  const list = useQuery({ ...orpc.portal.documents.list.queryOptions(), retry: false });
+  const documents = list.data ?? [];
+  if (list.isError || documents.length === 0) {
+    return null;
+  }
+  const waiting = documents.filter(
+    (one) => one.status === "sent" || one.status === "partly_signed",
+  );
+  return (
+    <section aria-labelledby="documents-heading" className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-baseline gap-3">
+        <h2 id="documents-heading" className="m-0 text-[22px] font-bold tracking-[-0.02em]">
+          Documents
+        </h2>
+        <span className="text-[15px] text-muted">
+          {waiting.length > 0 ? `${waiting.length} to sign` : "Nothing to sign"}
+        </span>
+      </div>
+      <ul className="glass glass-card m-0 list-none overflow-hidden p-0">
+        {[...waiting, ...documents.filter((one) => !waiting.includes(one))].map((one, index) => (
+          <li key={one.id} className={index > 0 ? "border-t border-line" : ""}>
+            <Link
+              to="/portal/documents/$documentId"
+              params={{ documentId: one.id }}
+              className="flex items-center gap-4 px-5 py-4 text-ink no-underline transition-colors hover:bg-[rgb(255_255_255/0.45)]"
+            >
+              <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
+                <span className="truncate text-[15px] font-semibold">{one.title}</span>
+                <span className="text-[13px] text-muted">
+                  {kindLabel(one.kind)} · {one.signers.signed} of {one.signers.total} signed
+                </span>
+              </span>
+              <DocumentStatusPill status={one.status} />
+              <Icon name="chevron" size={16} color="var(--bw-muted)" />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

@@ -91,7 +91,7 @@ export function useLive(): LiveState {
           listener(event);
         }
         if (
-          /^((task|project|company|deal|invoice|invitation|access)\.changed|member\.(removed|joined))$/.test(
+          /^((task|project|company|deal|invoice|document|invitation|access)\.changed|member\.(removed|joined))$/.test(
             event.type,
           )
         ) {

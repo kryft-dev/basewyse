@@ -59,7 +59,14 @@ import { audit, countryName, loadParty, partyData, restrictedOf } from "./partie
 import { activeMember, can, requireAny, requirePermission, teamProcedure } from "./procedures.ts";
 import { agencyCountry, companyFacts } from "./records.ts";
 import type { Certificate, PartyData } from "./render.ts";
-import { documentProject, isPdf, partySlug, pdfPageCount, uploadedProject } from "./render.ts";
+import {
+  documentProject,
+  factAt,
+  isPdf,
+  partySlug,
+  pdfPageCount,
+  uploadedProject,
+} from "./render.ts";
 import {
   Pdf,
   pdfFile,
@@ -216,7 +223,10 @@ const DocumentPage = DocumentSummary.extend({
     uploadSigned: z.boolean(),
     void: z.boolean(),
     remove: z.boolean(),
+    toSow: z.boolean(),
   }),
+  /** The company facts its fields read, as they stand on its date: shown, not typed. */
+  facts: z.record(z.string(), z.string()),
 });
 export type DocumentPage = z.infer<typeof DocumentPage>;
 
@@ -600,8 +610,35 @@ async function loadPage(tx: Transaction, caller: Caller, id: string): Promise<Do
         [...EDITABLE_STATUSES, ...SIGNING_STATUSES].includes(row.status) &&
         can(caller, "document.void"),
       remove: row.status === "draft" && can(caller, "document.create"),
+      toSow: row.kind === "proposal" && row.status !== "void" && can(caller, "document.create"),
     },
+    facts: await factsShown(tx, row, fields),
   };
+}
+
+/** The company facts a document's fields read, written out as text. */
+async function factsShown(tx: Transaction, row: DocumentRow, fields: Array<FieldDefinition>) {
+  const wanted = fields.filter((one) => one.kind === "company_fact");
+  if (wanted.length === 0) {
+    return {};
+  }
+  const facts = await companyFacts(
+    tx,
+    row.workspaceId,
+    row.effectiveOn ?? new Date().toISOString().slice(0, 10),
+  );
+  const shown: Record<string, string> = {};
+  for (const field of wanted) {
+    const key = field.fact ?? field.key;
+    const value = factAt(facts, key);
+    shown[key] =
+      value === undefined || value === null
+        ? ""
+        : typeof value === "string"
+          ? value
+          : JSON.stringify(value);
+  }
+  return shown;
 }
 
 /** Each party's country add-ons, and whether a document of that template key covers it. */

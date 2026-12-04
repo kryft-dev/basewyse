@@ -346,7 +346,9 @@ export const recordProcedures = {
         z.object({
           key: FactKey,
           category: z.enum(FACT_CATEGORIES).default("other"),
-          value: JsonValue,
+          value: JsonValue.optional(),
+          /** The value as JSON text, for clients that edit it as text: an address, a list. */
+          valueJson: z.string().max(20_000).optional(),
           validFrom: Day,
           note: z.string().trim().max(500).default(""),
         }),
@@ -354,6 +356,16 @@ export const recordProcedures = {
       .output(z.object({ id: z.uuid() }))
       .handler(({ input, context }) => {
         requirePermission(context, "records.manage");
+        let value: Json = input.value ?? null;
+        if (input.valueJson !== undefined) {
+          let parsed: unknown;
+          try {
+            parsed = JSON.parse(input.valueJson);
+          } catch {
+            throw new ORPCError("BAD_REQUEST", { message: "That JSON does not parse." });
+          }
+          value = JsonValue.parse(parsed);
+        }
         return context.inWorkspace(async (tx) => {
           const id = crypto.randomUUID();
           await tx.insert(recordFact).values({
@@ -361,7 +373,7 @@ export const recordProcedures = {
             workspaceId: context.workspaceId,
             key: input.key,
             category: input.category,
-            value: input.value,
+            value,
             validFrom: input.validFrom,
             note: input.note,
             enteredById: context.membership.id,
