@@ -29,6 +29,7 @@ import {
 } from "./procedures.ts";
 import { memberAccessProcedures, roleProcedures } from "./roles.ts";
 import { templateProcedures } from "./templates.ts";
+import { auditProcedures, partyProcedures } from "./parties.ts";
 import {
   companyProcedures,
   displayName,
@@ -257,6 +258,8 @@ export const router = {
   invoice: { ...invoiceProcedures, printLink: invoicePrintLink },
   payment: paymentProcedures,
   template: templateProcedures,
+  party: partyProcedures,
+  audit: auditProcedures,
 };
 
 export type Router = typeof router;

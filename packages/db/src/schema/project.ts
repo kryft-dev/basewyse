@@ -1,6 +1,9 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
+  check,
   foreignKey,
+  jsonb,
   index,
   pgEnum,
   pgTable,
@@ -11,6 +14,8 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 
+import { PARTY_KINDS } from "../documents.ts";
+import type { JsonObject } from "../documents.ts";
 import { membership, workspace } from "./auth.ts";
 import { clientCompanyId, forClients, forStaff, inWorkspace, scopeOf } from "./rls.ts";
 
@@ -29,13 +34,37 @@ const updatedAt = () =>
     .$onUpdate(() => new Date())
     .notNull();
 
-/** An organisation in the CRM (CONTEXT.md). A client is a company with a won deal or a project. */
+/** What a company is to the agency as a party to documents (CONTEXT.md, Party). */
+export const partyKind = pgEnum("party_kind", PARTY_KINDS);
+
+/**
+ * An organisation in the CRM (CONTEXT.md). A client is a company with a won deal or a project.
+ * As a party to documents it also carries its public details: only what the party could share
+ * publicly in its country. Identity and tax numbers never live here: they go in
+ * `party_restricted`, behind their own permissions (docs/adr/0015-documents-and-signing.md).
+ */
 export const company = pgTable(
   "company",
   {
     id: id(),
     workspaceId: workspaceId(),
     name: text("name").notNull(),
+    kind: partyKind("kind").default("client").notNull(),
+    /** A person rather than an organisation, such as a contractor working alone. */
+    individual: boolean("individual").default(false).notNull(),
+    /** ISO 3166-1 alpha-2, such as GB. Its country rules say what its documents need. */
+    country: text("country"),
+    /** The name documents use, if not `name`. */
+    legalName: text("legal_name").default("").notNull(),
+    address: text("address").default("").notNull(),
+    email: text("email").default("").notNull(),
+    website: text("website").default("").notNull(),
+    /** A public company registration number, not a person's identity number. */
+    registrationNumber: text("registration_number").default("").notNull(),
+    signatoryName: text("signatory_name").default("").notNull(),
+    signatoryTitle: text("signatory_title").default("").notNull(),
+    /** Other public details a template reads from the party, by name. */
+    details: jsonb("details").$type<JsonObject>().default({}).notNull(),
     createdById: uuid("created_by_id").notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -43,6 +72,7 @@ export const company = pgTable(
   (t) => [
     // Lets projects require that their company is in their own workspace.
     unique("company_workspace_id_key").on(t.workspaceId, t.id),
+    check("company_country_check", sql`${t.country} ~ '^[A-Z]{2}$'`),
     foreignKey({
       name: "company_created_by_fk",
       columns: [t.workspaceId, t.createdById],

@@ -72,8 +72,20 @@ export const currentMembershipId = sql`nullif(current_setting('app.membership_id
  * `withWorkspace` from the member's roles for every request. Unset reads as an empty string, which
  * no policy accepts, so a transaction that forgets to set them sees nothing of the area.
  */
-export const scopeOf = (area: "projects" | "tasks" | "deals" | "money" | "ledger" | "equity") =>
-  sql.raw(`coalesce(current_setting('app.scope.${area}', true), '')`);
+export const scopeOf = (
+  area:
+    | "projects"
+    | "tasks"
+    | "deals"
+    | "money"
+    | "ledger"
+    | "equity"
+    | "documents"
+    | "records"
+    | "party_tax"
+    | "party_identity"
+    | "audit",
+) => sql.raw(`coalesce(current_setting('app.scope.${area}', true), '')`);
 
 /**
  * A second, restrictive policy for a workspace table: in a team member's transaction a row must

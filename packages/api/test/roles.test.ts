@@ -123,6 +123,11 @@ describe("the permission catalogue", () => {
       money: "none",
       ledger: "none",
       equity: "none",
+      documents: "none",
+      records: "none",
+      partyTax: "none",
+      partyIdentity: "none",
+      audit: "none",
     });
     expect(visibilityOf(holding("sales_rep"))).toMatchObject({ deals: "own", tasks: "own" });
     expect(visibilityOf(holding("bookkeeper"))).toMatchObject({

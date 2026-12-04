@@ -58,7 +58,7 @@ const DEFINITIONS = {
     reserved: true,
     ownerOnly: true,
   },
-  "audit.view": { area: "workspace", label: "Read the audit log", reserved: true },
+  "audit.view": { area: "workspace", label: "Read the audit log" },
   "integrations.manage": {
     area: "workspace",
     label: "Set up email, payments, storage and API tokens",
@@ -77,12 +77,13 @@ const DEFINITIONS = {
   "company.manage.all": { area: "companies", label: "Add and change companies" },
   "contact.view.all": { area: "companies", label: "See contacts", reserved: true },
   "contact.manage": { area: "companies", label: "Add and change contacts", reserved: true },
-  "party.tax.view": { area: "companies", label: "See tax details of parties", reserved: true },
-  "party.tax.manage": {
+  "party.tax.view": { area: "companies", label: "See parties' tax numbers" },
+  "party.tax.manage": { area: "companies", label: "Record parties' tax numbers" },
+  "party.identity.view": {
     area: "companies",
-    label: "Change tax details of parties",
-    reserved: true,
+    label: "See parties' identity numbers, such as passports",
   },
+  "party.identity.manage": { area: "companies", label: "Record parties' identity numbers" },
 
   // Sales
   "deal.view.own": { area: "sales", label: "See the deals they own" },
@@ -205,6 +206,10 @@ const DEFINITIONS = {
   "payout.record": { area: "earnings", label: "Record payouts", reserved: true },
 
   // Contracts and records
+  "document.view.own": {
+    area: "documents",
+    label: "See the documents they made, and those of their deals",
+  },
   "document.view.project": {
     area: "documents",
     label: "See the documents of their projects",
@@ -363,6 +368,16 @@ export interface Visibility {
   ledger: "none" | "all";
   /** Sensitive ledger accounts: partner capital, draws and pay. */
   equity: "none" | "all";
+  /** Documents: none, the ones they made or whose deal they own, also their projects', or every one. */
+  documents: "none" | "own" | "project" | "all";
+  /** The agency's records: legal profile, statutory files, resolutions. */
+  records: "none" | "all";
+  /** Parties' tax numbers in the restricted field. */
+  partyTax: "none" | "all";
+  /** Parties' identity numbers in the restricted field. */
+  partyIdentity: "none" | "all";
+  /** The audit log. */
+  audit: "none" | "all";
 }
 
 /** What a transaction run by the server itself sees: everything in the workspace. */
@@ -373,6 +388,11 @@ export const SEES_EVERYTHING: Visibility = {
   money: "all",
   ledger: "all",
   equity: "all",
+  documents: "all",
+  records: "all",
+  partyTax: "all",
+  partyIdentity: "all",
+  audit: "all",
 };
 
 /** What a transaction sees with no permission at all. */
@@ -383,6 +403,11 @@ export const SEES_NOTHING: Visibility = {
   money: "none",
   ledger: "none",
   equity: "none",
+  documents: "none",
+  records: "none",
+  partyTax: "none",
+  partyIdentity: "none",
+  audit: "none",
 };
 
 /** The visibility a member's permissions give them. Clients get none: their own policies apply instead. */
@@ -404,6 +429,17 @@ export function visibilityOf(access: Access): Visibility {
     money: has("invoice.view.all") ? "all" : has("invoice.view.project") ? "project" : "none",
     ledger: has("ledger.view") ? "all" : "none",
     equity: has("ledger.view.equity") ? "all" : "none",
+    documents: has("document.view.all")
+      ? "all"
+      : has("document.view.project")
+        ? "project"
+        : has("document.view.own")
+          ? "own"
+          : "none",
+    records: has("records.view") ? "all" : "none",
+    partyTax: has("party.tax.view") ? "all" : "none",
+    partyIdentity: has("party.identity.view") ? "all" : "none",
+    audit: has("audit.view") ? "all" : "none",
   };
 }
 
@@ -502,6 +538,9 @@ const DRAFT_PRESETS: ReadonlyArray<PresetRole> = [
       "company.manage.all",
       "contact.view.all",
       "contact.manage",
+      "party.tax.view",
+      "party.identity.view",
+      "party.identity.manage",
       "deal.view.all",
       "lead.view.all",
       "outreach.view.all",
@@ -573,6 +612,7 @@ const DRAFT_PRESETS: ReadonlyArray<PresetRole> = [
       "contact.view.all",
       "party.tax.view",
       "party.tax.manage",
+      "party.identity.view",
       "deal.view.all",
       "sales.reports.view.all",
       "targets.manage",

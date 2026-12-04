@@ -24,7 +24,15 @@ import {
   payment,
   paymentMethod,
 } from "./money.ts";
-import { company, project, projectMember, projectRole, projectStatus } from "./project.ts";
+import { auditEvent, partyRestricted, restrictedKind } from "./parties.ts";
+import {
+  company,
+  partyKind,
+  project,
+  projectMember,
+  projectRole,
+  projectStatus,
+} from "./project.ts";
 import { task, taskAssignee, taskStatus } from "./task.ts";
 import { template, templateFile, templateKind, templateVersion } from "./templates.ts";
 
@@ -33,6 +41,7 @@ export * from "./auth.ts";
 export * from "./chat.ts";
 export * from "./deal.ts";
 export * from "./money.ts";
+export * from "./parties.ts";
 export * from "./project.ts";
 export * from "./rls.ts";
 export * from "./task.ts";
@@ -47,6 +56,10 @@ export const schema = {
   role,
   membershipRole,
   company,
+  partyKind,
+  partyRestricted,
+  restrictedKind,
+  auditEvent,
   project,
   projectMember,
   projectRole,
