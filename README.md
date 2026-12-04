@@ -14,19 +14,29 @@ Basewyse is early and under active development. Nothing here is ready to use yet
 You need Docker and an SMTP server to send sign-in emails.
 
 ```sh
+git clone https://github.com/kryft-dev/basewyse.git && cd basewyse
 cp .env.example .env   # then set POSTGRES_PASSWORD, APP_DATABASE_PASSWORD, BETTER_AUTH_SECRET and SMTP_* in it
-docker compose up -d
+docker compose up -d --build
 ```
 
-Open http://localhost:3000 and sign in with your email. Set `BETTER_AUTH_URL` to the address people will open, because sign-in links point there.
+The first build takes several minutes. Then open http://localhost:3000 and sign in with your email. Set `BETTER_AUTH_URL` to the address people will open, because sign-in links point there.
 
 To try it without a mail server, start it with the development file too. It catches every email in Mailpit, at http://localhost:58025:
 
 ```sh
-docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 ```
 
 A one-off `migrate` container applies database migrations as the database owner each time the stack starts; the app itself connects as a role that is not a superuser ([docs/database-roles.md](docs/database-roles.md)). In production the app refuses to start while `BETTER_AUTH_SECRET` is still the example value. The API is described in [docs/api.md](docs/api.md), with a live reference at `/api/v1/docs`.
+
+### Upgrade
+
+```sh
+git pull
+docker compose up -d --build
+```
+
+Keep `--build`: without it Docker goes on running the old image. Migrations apply as the stack starts.
 
 ## Develop
 

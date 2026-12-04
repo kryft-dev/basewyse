@@ -1,7 +1,8 @@
-# Run Basewyse on any machine with Docker: `docker compose up -d`, then open http://localhost:3000.
+# Run Basewyse on any machine with Docker: `docker compose up -d --build`, then open http://localhost:3000.
+# Keep --build after a `git pull`, or Docker goes on running the old image.
 # Copy .env.example to .env first, change the secrets, and set SMTP_* to your mail server.
 # To try it without a mail server, add the dev file, which catches mail in Mailpit:
-#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 
 services:
   # Applies pending migrations as the database owner, then exits. It also lets the app's own
