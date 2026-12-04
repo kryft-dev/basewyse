@@ -75,6 +75,22 @@ docker compose exec -T postgres pg_restore -U basewyse -d basewyse --clean --if-
 docker compose restart app
 ```
 
+### Files
+
+Uploaded files (receipts, statutory records, production assets and render outputs) go to a folder in the `files` volume by default, so back that volume up with Postgres. To keep them in any S3-compatible bucket instead, such as AWS S3, Cloudflare R2 or Backblaze B2, set these in `.env` and restart:
+
+| Setting                                    | What it is                                                                                              |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| `FILES_STORE`                              | `s3` to use a bucket; `local` (the default) for the folder in `FILES_DIR`                               |
+| `S3_ENDPOINT`                              | The service's address, such as `https://<account id>.r2.cloudflarestorage.com`; leave it out for AWS S3 |
+| `S3_REGION`                                | `auto` for R2, the bucket's region for AWS                                                              |
+| `S3_BUCKET`                                | The bucket                                                                                              |
+| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | A key that may read and write that bucket, and nothing else                                             |
+| `S3_PREFIX`                                | Optional folder inside the bucket, such as `basewyse/`                                                  |
+| `S3_PATH_STYLE`                            | `true` puts the bucket in the path, the default when `S3_ENDPOINT` is set                               |
+
+The app refuses to start with `FILES_STORE=s3` and a setting missing. Files already in the folder are not copied over: copy the folder's contents into the bucket (under `S3_PREFIX`) with any S3 tool, keeping their paths. To try it locally, `docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile s3 up -d s3` starts a small S3 gateway on port 59000 (settings in `docker-compose.dev.yml`).
+
 ### Get the phone app
 
 There is no store build yet. On Android, make a development build from this repo, as [apps/mobile/README.md](apps/mobile/README.md) describes, and type your instance's address (your `BETTER_AUTH_URL`) on its sign-in screen. It will come to the Play Store as `com.basewyse.app`. iOS comes later.

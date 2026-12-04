@@ -8,7 +8,13 @@ export { accessExtension, extendAccess, type AccessExtension } from "./extension
 export { findMembership } from "./procedures.ts";
 export { openDocumentLink } from "./document-links.ts";
 export { AGENT_HEADER } from "./extensions.ts";
-export { defaultFileStore, localFileStore, type FileStore } from "./storage.ts";
+export {
+  defaultFileStore,
+  fileStoreFromEnv,
+  localFileStore,
+  s3FileStore,
+  type FileStore,
+} from "./storage.ts";
 export {
   type Publisher,
   type RealtimeEvent,

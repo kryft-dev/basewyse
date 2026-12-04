@@ -32,3 +32,27 @@ services:
       test: ["CMD", "/mailpit", "readyz"]
       interval: 5s
       retries: 10
+
+  # An S3-compatible bucket for trying FILES_STORE=s3 (README, "Files"): Versity's S3 gateway over a
+  # folder, small and Apache-licensed. Off unless asked for:
+  #   docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile s3 up -d s3
+  # Then FILES_STORE=s3 S3_ENDPOINT=http://localhost:59000 S3_BUCKET=basewyse S3_REGION=us-east-1
+  # S3_ACCESS_KEY_ID=basewyse S3_SECRET_ACCESS_KEY=basewyse-dev-only.
+  s3:
+    image: versity/versitygw:latest
+    profiles: ["s3"]
+    restart: unless-stopped
+    environment:
+      ROOT_ACCESS_KEY_ID: basewyse
+      ROOT_SECRET_ACCESS_KEY: basewyse-dev-only
+    # Every folder under /data is a bucket.
+    entrypoint: ["sh", "-c"]
+    command:
+      - mkdir -p /data/basewyse && exec versitygw --port :9000 posix --nometa /data
+    ports:
+      - "127.0.0.1:59000:9000"
+    volumes:
+      - s3:/data
+
+volumes:
+  s3:
