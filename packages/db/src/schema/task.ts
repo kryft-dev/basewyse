@@ -13,7 +13,7 @@ import {
 
 import { membership, workspace } from "./auth.ts";
 import { project } from "./project.ts";
-import { inWorkspace, notForClients } from "./rls.ts";
+import { forStaff, inWorkspace, notForClients, staffMembershipId } from "./rls.ts";
 
 /** Where a task is on the board (CONTEXT.md). */
 export const taskStatus = pgEnum("task_status", ["to_do", "doing", "in_review", "done"]);
@@ -59,6 +59,11 @@ export const task = pgTable(
     inWorkspace("task_in_workspace", t.workspaceId),
     // Clients never see tasks (ADR 0003): a boundary, not a permission.
     notForClients("task_client"),
+    // Staff see the tasks of the projects they are on, and any task they made or that is on them.
+    forStaff(
+      "task_staff",
+      sql`(${t.projectId} is not null and staff_on_project(${t.projectId})) or ${t.createdById} = ${staffMembershipId} or staff_assigned(${t.id})`,
+    ),
   ],
 );
 
@@ -88,5 +93,9 @@ export const taskAssignee = pgTable(
     }).onDelete("cascade"),
     inWorkspace("task_assignee_in_workspace", t.workspaceId),
     notForClients("task_assignee_client"),
+    forStaff(
+      "task_assignee_staff",
+      sql`exists (select 1 from "task" t where t."id" = ${t.taskId})`,
+    ),
   ],
 );

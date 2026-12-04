@@ -55,8 +55,13 @@ export const workspaceProcedure = authed.use(async ({ context, next }) => {
   if (!row) {
     throw new ORPCError("FORBIDDEN", { message: "You are not a member of this workspace." });
   }
-  // A client member's queries run scoped to their company too (ADR 0003, docs/database-roles.md).
-  const scope = isClient(row.role) ? { client: true, clientCompanyId: row.companyId } : {};
+  // A client member's queries run scoped to their company too (ADR 0003), and a staff member's to
+  // what is theirs, so row-level security backs up the checks below (docs/database-roles.md).
+  const scope = isClient(row.role)
+    ? { client: true, clientCompanyId: row.companyId }
+    : isStaffOnly(row.role)
+      ? { staffMembershipId: row.id }
+      : {};
   return next({
     context: {
       workspaceId,
@@ -79,6 +84,10 @@ export const doesTheWork = (role: string) =>
  * also holds a role that does the work counts as doing the work.
  */
 export const isClient = (role: string) => !doesTheWork(role);
+
+/** Whether a membership does the work without leading the workspace: staff, not owner or admin. */
+export const isStaffOnly = (role: string) =>
+  doesTheWork(role) && !role.split(",").some((one) => ["owner", "admin"].includes(one.trim()));
 
 /** Procedures of the portal (CONTEXT.md, Portal): client members only. */
 export const portalProcedure = workspaceProcedure.use(({ context, next }) => {

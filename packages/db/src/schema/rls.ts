@@ -59,3 +59,31 @@ export const forClients = (name: string, visible: SQL) =>
 
 /** A table client members never see: tasks, deals, the inner workings of the workspace. */
 export const notForClients = (name: string) => forClients(name, sql`false`);
+
+/**
+ * The staff member a transaction is for, set by `withWorkspace` for staff only: members who do the
+ * work but are neither owners nor admins. Null for owners, admins and client members, so the staff
+ * policies below let them by (clients have their own).
+ */
+export const staffMembershipId = sql`nullif(current_setting('app.staff_membership_id', true), '')::uuid`;
+
+/**
+ * A second, restrictive policy for a workspace table: in a staff member's transaction a row must
+ * also pass `visible`. It backs up the API's own checks (docs/api.md, "Who sees what"), so a query
+ * that forgets them still cannot hand staff money, or projects, tasks, deals and channels that are
+ * not theirs. Checks that would read a table whose own policy reads back (project and its members,
+ * task and its assignees, channel and its members) go through the `staff_*` functions of migration
+ * 0012, which read past row-level security so the policies cannot loop. `writable`, if given,
+ * is what a row they write must pass instead, for a row that becomes theirs only afterwards.
+ */
+export const forStaff = (name: string, visible: SQL, writable: SQL = visible) =>
+  pgPolicy(name, {
+    as: "restrictive",
+    for: "all",
+    to: appRole,
+    using: sql`(${staffMembershipId} is null or (${visible}))`,
+    withCheck: sql`(${staffMembershipId} is null or (${writable}))`,
+  });
+
+/** A table staff never see: the money (CONTEXT.md, Money: only owners and admins handle it). */
+export const notForStaff = (name: string) => forStaff(name, sql`false`);

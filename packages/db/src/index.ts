@@ -28,13 +28,20 @@ export interface Scope {
   clientCompanyId?: string | null;
   /** Whether the caller is a client member: one with no company sees nothing of any company. */
   client?: boolean;
+  /**
+   * A staff member's membership: someone who does the work but is neither an owner nor an admin.
+   * Their transaction then sees no money, and only the projects, tasks, deals and channels that
+   * are theirs (docs/database-roles.md). Null or missing for owners, admins and clients.
+   */
+  staffMembershipId?: string | null;
 }
 
 /**
  * Runs `fn` in a transaction scoped to one workspace. Inside it the connection acts as the
  * `basewyse_app` role with `app.workspace_id` set, so row-level security hides every other
  * workspace's rows even if a query forgets its `workspace_id` filter. For a client member,
- * `app.client_company_id` narrows it further to their company.
+ * `app.client_company_id` narrows it further to their company, and for a staff member
+ * `app.staff_membership_id` narrows it to what is theirs.
  */
 export function withWorkspace<T>(
   db: Database,
@@ -43,9 +50,10 @@ export function withWorkspace<T>(
   scope: Scope = {},
 ): Promise<T> {
   const company = scope.client ? (scope.clientCompanyId ?? NO_COMPANY) : "";
+  const staff = scope.client ? "" : (scope.staffMembershipId ?? "");
   return db.transaction(async (tx) => {
     await tx.execute(
-      rawSql`select set_config('app.workspace_id', ${workspaceId}, true), set_config('app.client_company_id', ${company}, true)`,
+      rawSql`select set_config('app.workspace_id', ${workspaceId}, true), set_config('app.client_company_id', ${company}, true), set_config('app.staff_membership_id', ${staff}, true)`,
     );
     await tx.execute(rawSql`set local role basewyse_app`);
     return fn(tx);

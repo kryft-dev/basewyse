@@ -15,7 +15,7 @@ import {
 
 import { membership, workspace } from "./auth.ts";
 import { project } from "./project.ts";
-import { forClients, inWorkspace, notForClients } from "./rls.ts";
+import { forClients, forStaff, inWorkspace, notForClients, staffMembershipId } from "./rls.ts";
 
 const workspaceId = () =>
   uuid("workspace_id")
@@ -67,6 +67,13 @@ export const channel = pgTable(
       "channel_client",
       sql`${t.kind} = 'client' and exists (select 1 from "project" p where p."id" = ${t.projectId})`,
     ),
+    // Staff read public general channels, the private ones they are in, and the channels of the
+    // projects they are on. They start general channels, private ones too, before anyone is in them.
+    forStaff(
+      "channel_staff",
+      sql`(${t.kind} = 'general' and (not ${t.isPrivate} or staff_in_channel(${t.id}))) or (${t.kind} <> 'general' and staff_on_project(${t.projectId}))`,
+      sql`${t.kind} = 'general' or staff_on_project(${t.projectId})`,
+    ),
   ],
 );
 
@@ -97,6 +104,10 @@ export const channelMember = pgTable(
     }).onDelete("cascade"),
     inWorkspace("channel_member_in_workspace", t.workspaceId),
     notForClients("channel_member_client"),
+    forStaff(
+      "channel_member_staff",
+      sql`${t.membershipId} = ${staffMembershipId} or exists (select 1 from "channel" c where c."id" = ${t.channelId})`,
+    ),
   ],
 );
 
@@ -124,6 +135,10 @@ export const channelRead = pgTable(
     inWorkspace("channel_read_in_workspace", t.workspaceId),
     forClients(
       "channel_read_client",
+      sql`exists (select 1 from "channel" c where c."id" = ${t.channelId})`,
+    ),
+    forStaff(
+      "channel_read_staff",
       sql`exists (select 1 from "channel" c where c."id" = ${t.channelId})`,
     ),
   ],
@@ -164,6 +179,10 @@ export const message = pgTable(
       "message_client",
       sql`exists (select 1 from "channel" c where c."id" = ${t.channelId})`,
     ),
+    forStaff(
+      "message_staff",
+      sql`exists (select 1 from "channel" c where c."id" = ${t.channelId})`,
+    ),
   ],
 );
 
@@ -192,6 +211,10 @@ export const messageMention = pgTable(
     inWorkspace("message_mention_in_workspace", t.workspaceId),
     forClients(
       "message_mention_client",
+      sql`exists (select 1 from "message" m where m."id" = ${t.messageId})`,
+    ),
+    forStaff(
+      "message_mention_staff",
       sql`exists (select 1 from "message" m where m."id" = ${t.messageId})`,
     ),
   ],

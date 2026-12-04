@@ -535,22 +535,24 @@ export const channelProcedures = {
             message: "Only members of this workspace who are not clients go in a channel.",
           });
         }
-        const [row] = await tx
-          .insert(channel)
-          .values({
-            workspaceId: context.workspaceId,
-            kind: "general",
-            name: input.name,
-            isPrivate: input.isPrivate,
-          })
-          .returning();
+        // No RETURNING: a staff member reads a private channel only once they are in it
+        // (row-level security), so the row is read back after its members go in.
+        const id = crypto.randomUUID();
+        await tx.insert(channel).values({
+          id,
+          workspaceId: context.workspaceId,
+          kind: "general",
+          name: input.name,
+          isPrivate: input.isPrivate,
+        });
         await tx.insert(channelMember).values(
           ids.map((membershipId) => ({
             workspaceId: context.workspaceId,
-            channelId: row.id,
+            channelId: id,
             membershipId,
           })),
         );
+        const [row] = await tx.select().from(channel).where(eq(channel.id, id));
         return {
           created: { id: row.id },
           event: await announceToReaders(context, tx, row, { type: "channel.changed" }),

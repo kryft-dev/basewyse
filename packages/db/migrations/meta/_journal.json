@@ -85,6 +85,13 @@
       "when": 1796349507815,
       "tag": "0011_journal_lines_with_their_entry",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796350547396,
+      "tag": "0012_staff_rls",
+      "breakpoints": true
     }
   ]
 }

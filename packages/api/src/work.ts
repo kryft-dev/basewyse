@@ -33,6 +33,7 @@ import {
   isNotNull,
   ne,
   notExists,
+  notInArray,
   sql,
 } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -378,18 +379,42 @@ async function checkAssignees(
   return unique;
 }
 
+/** Puts a task on `ids` too, keeping whoever it is already on. */
+async function addAssignees(
+  tx: Transaction,
+  workspaceId: string,
+  taskId: string,
+  ids: ReadonlyArray<string>,
+) {
+  if (ids.length > 0) {
+    await tx
+      .insert(taskAssignee)
+      .values(ids.map((membershipId) => ({ workspaceId, taskId, membershipId })))
+      .onConflictDoNothing();
+  }
+}
+
+/** Takes everyone but `ids` off a task. */
+async function keepOnlyAssignees(tx: Transaction, taskId: string, ids: ReadonlyArray<string>) {
+  await tx
+    .delete(taskAssignee)
+    .where(
+      and(
+        eq(taskAssignee.taskId, taskId),
+        ids.length > 0 ? notInArray(taskAssignee.membershipId, [...ids]) : undefined,
+      ),
+    );
+}
+
+/** Puts a task on exactly `ids`. */
 async function setAssignees(
   tx: Transaction,
   workspaceId: string,
   taskId: string,
   ids: ReadonlyArray<string>,
 ) {
-  await tx.delete(taskAssignee).where(eq(taskAssignee.taskId, taskId));
-  if (ids.length > 0) {
-    await tx
-      .insert(taskAssignee)
-      .values(ids.map((membershipId) => ({ workspaceId, taskId, membershipId })));
-  }
+  await addAssignees(tx, workspaceId, taskId, ids);
+  await keepOnlyAssignees(tx, taskId, ids);
 }
 
 async function oneTaskItem(tx: Transaction, taskId: string) {
@@ -808,9 +833,19 @@ export const taskProcedures = {
       const changed = await context.inWorkspace(async (tx) => {
         const { row } = await taskForWork(tx, context, input.id);
         const ids = await checkAssignees(tx, input.assigneeIds, row.projectId);
-        await setAssignees(tx, context.workspaceId, row.id, ids);
         await tx.update(task).set({ updatedAt: new Date() }).where(eq(task.id, row.id));
-        return oneTaskItem(tx, row.id);
+        // New people go on before the others come off, and the task is read in between: staff
+        // who hand away a task with no project that they did not make stop seeing it once they
+        // are off it (row-level security, docs/database-roles.md), but they did just change it.
+        await addAssignees(tx, context.workspaceId, row.id, ids);
+        const between = await oneTaskItem(tx, row.id);
+        await keepOnlyAssignees(tx, row.id, ids);
+        const after = await oneTaskItem(tx, row.id);
+        if (after) {
+          return after;
+        }
+        const assignees = between.assignees.filter((one) => ids.includes(one.id));
+        return { ...between, assignees, assigneeIds: assignees.map((one) => one.id) };
       });
       await announceTask(context, changed.id);
       return changed;

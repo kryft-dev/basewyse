@@ -25,7 +25,7 @@ import type { AnyPgColumn } from "drizzle-orm/pg-core";
 
 import { membership, workspace } from "./auth.ts";
 import { company, project } from "./project.ts";
-import { clientCompanyId, forClients, inWorkspace, notForClients } from "./rls.ts";
+import { clientCompanyId, forClients, inWorkspace, notForClients, notForStaff } from "./rls.ts";
 
 const id = () =>
   uuid("id")
@@ -86,6 +86,8 @@ export const ledgerAccount = pgTable(
       "ledger_account_client",
       sql`${t.companyId} is null or ${t.companyId} = ${clientCompanyId}`,
     ),
+    // Only owners and admins handle money (CONTEXT.md, Money).
+    notForStaff("ledger_account_staff"),
   ],
 );
 
@@ -140,6 +142,8 @@ export const journalEntry = pgTable(
       "journal_entry_client",
       sql`exists (select 1 from "invoice" i where i."id" = ${t.invoiceId})`,
     ),
+    // Only owners and admins handle money (CONTEXT.md, Money).
+    notForStaff("journal_entry_staff"),
   ],
 );
 
@@ -178,6 +182,8 @@ export const journalLine = pgTable(
       "journal_line_client",
       sql`exists (select 1 from "journal_entry" e where e."id" = ${t.entryId})`,
     ),
+    // Only owners and admins handle money (CONTEXT.md, Money).
+    notForStaff("journal_line_staff"),
   ],
 );
 
@@ -270,6 +276,8 @@ export const invoice = pgTable(
       "invoice_client",
       sql`${t.companyId} = ${clientCompanyId} and ${t.number} is not null`,
     ),
+    // Only owners and admins handle money (CONTEXT.md, Money).
+    notForStaff("invoice_staff"),
   ],
 );
 
@@ -306,6 +314,8 @@ export const invoiceLine = pgTable(
       "invoice_line_client",
       sql`exists (select 1 from "invoice" i where i."id" = ${t.invoiceId})`,
     ),
+    // Only owners and admins handle money (CONTEXT.md, Money).
+    notForStaff("invoice_line_staff"),
   ],
 );
 
@@ -324,6 +334,8 @@ export const invoiceSequence = pgTable(
   (t) => [
     inWorkspace("invoice_sequence_in_workspace", t.workspaceId),
     notForClients("invoice_sequence_client"),
+    // Only owners and admins handle money (CONTEXT.md, Money).
+    notForStaff("invoice_sequence_staff"),
   ],
 );
 
@@ -366,5 +378,7 @@ export const payment = pgTable(
       "payment_client",
       sql`exists (select 1 from "invoice" i where i."id" = ${t.invoiceId})`,
     ),
+    // Only owners and admins handle money (CONTEXT.md, Money).
+    notForStaff("payment_staff"),
   ],
 );

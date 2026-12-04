@@ -104,6 +104,7 @@ Who sees what among the rest:
 - Staff see the projects they are on. Their project role decides the rest: managers rename the project, change its status and say who is on it; contributors add, assign, claim and complete its tasks; viewers only look. A project the caller cannot see answers `NOT_FOUND`.
 - A task with no project is seen by whoever made it, its assignees, owners and admins.
 - A task goes only on members who are not clients, and a project's task only on people who can see the project. Its assignees can always complete it.
+- Postgres enforces the same for staff underneath the API's checks: in a staff member's transaction, restrictive row-level security policies hide the money and every project, task, deal and channel that is not theirs (see `docs/database-roles.md`, Staff). A company's `projectCount` counts only the projects they can see.
 - Staff see and work the deals they own: they add them for an existing company, move, win and lose them, but do not give them to someone else. A deal they do not own answers `NOT_FOUND`.
 - A deal's owner is a member who is not a client. Values are integer minor units (cents) with a three-letter `currency`; `expectedCloseOn` is a day, `YYYY-MM-DD`.
 - Deals move through `lead`, `contacted` and `proposal` with `deal.move`, and reach `won` or `lost` only through `deal.win` and `deal.lose`. Losing needs a reason.
