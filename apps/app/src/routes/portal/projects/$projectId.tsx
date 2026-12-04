@@ -7,6 +7,7 @@ import { formatDay, formatMoney } from "#/components/deals.tsx";
 import { Icon } from "#/components/icons.tsx";
 import { invoiceLabel, StatePill } from "#/components/money.tsx";
 import { StatusPill } from "#/components/project-status.tsx";
+import { formatWords, Pill, StageTrack } from "#/components/production.tsx";
 import { orpc } from "#/lib/orpc.ts";
 
 export const Route = createFileRoute("/portal/projects/$projectId")({
@@ -59,6 +60,56 @@ function PortalProject() {
         </div>
         <LiveBadge />
       </header>
+
+      {project.production && (
+        <section aria-label="Where it is" className="glass glass-card flex flex-col gap-3 p-5">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="m-0 mr-auto text-[17px] font-bold">
+              {formatWords[project.production.format]} in production
+            </h2>
+            {project.production.dueOn && <Pill>Due {formatDay(project.production.dueOn)}</Pill>}
+          </div>
+          <StageTrack stage={project.production.stage} />
+        </section>
+      )}
+
+      {project.tasks.length > 0 && (
+        <section
+          aria-label="What the team is doing"
+          className="glass glass-card flex flex-col gap-2 p-5"
+        >
+          <h2 className="m-0 text-[17px] font-bold">What the team is doing</h2>
+          <ul className="m-0 flex list-none flex-col p-0">
+            {project.tasks.map((task, index) => (
+              <li
+                key={task.id}
+                className={`flex flex-wrap items-center gap-3 py-2.5 ${index === 0 ? "" : "border-t border-line"}`}
+              >
+                <span className="text-[13px] text-muted tabular-nums">#{task.number}</span>
+                <span
+                  className={`flex-1 text-[15px] ${task.status === "done" ? "text-muted line-through" : "font-semibold"}`}
+                >
+                  {task.title}
+                </span>
+                {task.dueOn && task.status !== "done" && (
+                  <span className="text-[13px] text-muted">due {formatDay(task.dueOn)}</span>
+                )}
+                <Pill
+                  tone={
+                    task.status === "done" ? "good" : task.status === "to_do" ? "plain" : "wait"
+                  }
+                >
+                  {
+                    { to_do: "To do", doing: "Doing", in_review: "In review", done: "Done" }[
+                      task.status
+                    ]
+                  }
+                </Pill>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
         {project.channelId ? (

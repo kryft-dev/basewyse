@@ -6,7 +6,8 @@
 // companies, deals or the ledger's entries. Every query here also runs under row-level security
 // scoped to the client's company (`withWorkspace`), so a mistake here cannot widen it.
 import type { Transaction } from "@basewyse/db";
-import { channel, company, invoice, project, task } from "@basewyse/db/schema";
+import { PRODUCTION_FORMATS, PRODUCTION_STAGES } from "@basewyse/db/schema";
+import { channel, company, invoice, production, project, task } from "@basewyse/db/schema";
 import { ORPCError } from "@orpc/server";
 import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -211,6 +212,14 @@ export const portalProcedures = {
         company: CompanyRef,
         invoices: z.array(InvoiceSummary),
         tasks: z.array(PortalTask),
+        /** For a production: where it is, its format and when it is due. */
+        production: z
+          .object({
+            stage: z.enum(PRODUCTION_STAGES),
+            format: z.enum(PRODUCTION_FORMATS),
+            dueOn: z.string().nullable(),
+          })
+          .nullable(),
       }),
     )
     .handler(({ input, context }) => {
@@ -235,6 +244,17 @@ export const portalProcedures = {
               )
             : [],
           tasks: can(context, "portal.tasks") ? await loadPortalTasks(tx, input.id) : [],
+          production:
+            (
+              await tx
+                .select({
+                  stage: production.stage,
+                  format: production.format,
+                  dueOn: production.dueOn,
+                })
+                .from(production)
+                .where(eq(production.projectId, input.id))
+            )[0] ?? null,
         };
       });
     }),

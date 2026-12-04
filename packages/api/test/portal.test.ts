@@ -129,6 +129,7 @@ describe("the portal", () => {
         "invoices",
         "lastMessageAt",
         "name",
+        "production",
         "status",
         "tasks",
         "unreadCount",
