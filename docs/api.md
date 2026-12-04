@@ -18,8 +18,8 @@ People sign in with a link sent by email. There are no passwords.
 
 1. `POST /api/auth/sign-in/magic-link` with `{ "email": "…", "callbackURL": "…" }`. The web app sends `"/"`; the phone app sends a `basewyse://` address.
 2. The email links to `<instance>/sign-in/link?token=…&callbackURL=…`. That page, not the link, spends the one-time token, so mail scanners that open links cannot use it up.
-3. On the web, the page calls `GET /api/auth/magic-link/verify?token=…`, which sets the session cookie.
-4. If the callback starts with `basewyse://`, the page instead opens that address with `token=…` added, unspent, and the phone app verifies it itself (below).
+3. On the web, the page calls `GET /api/auth/magic-link/verify?token=…`, which sets the session cookie. If its script has not run within a few seconds, it shows a Continue button: a form that sends the same request, so the cookie is set and Better Auth redirects to the callback, or back to the page with `error=…`.
+4. If the callback starts with `basewyse://`, the page instead hands that address, with `token=…` added and unspent, to the phone app, which verifies it itself (below). Browsers may block an app opening when no one tapped anything, so the page always shows an "Open the Basewyse app" button too, already in the server-rendered HTML. On Android both use an `intent://` address for the `com.basewyse.app` package, whose fallback brings Chrome back to the page with `app=missing` when the app is not installed. On a computer, the page says to open the link on the phone, and offers to sign in to the web app instead with the same token.
 
 Asking for links is rate-limited per caller address, and one email address gets at most five links in 15 minutes; past either limit the answer is `429`.
 

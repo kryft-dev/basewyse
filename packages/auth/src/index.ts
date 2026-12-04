@@ -13,9 +13,11 @@ import { z } from "zod";
 import { invitationPlugin } from "./invitations.ts";
 import type { MemberJoined } from "./invitations.ts";
 import { ac, roles } from "./roles.ts";
+import { PHONE_SCHEME } from "./sign-in-link.ts";
 import { valkeyStorage } from "./storage.ts";
 
 export { ac, roles, type Role } from "./roles.ts";
+export { PHONE_SCHEME } from "./sign-in-link.ts";
 export { checkAuthSecret, EXAMPLE_SECRETS } from "./secret.ts";
 export {
   hashInviteToken,
@@ -49,9 +51,6 @@ export interface AuthDeps {
  * removing any copy the caller sent. Rate limits are kept per address.
  */
 export const CLIENT_IP_HEADER = "x-basewyse-client-ip";
-
-/** The scheme the phone app registers, so magic links and redirects can open it. */
-export const PHONE_SCHEME = "basewyse://";
 
 const THIRTY_DAYS = 60 * 60 * 24 * 30;
 

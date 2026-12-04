@@ -274,6 +274,22 @@ body {
   }
 }
 
+/* A fallback that appears only if the script has not finished the job in a few seconds. */
+.reveal-late {
+  animation: bw-reveal 200ms ease 4s both;
+}
+
+@keyframes bw-reveal {
+  from {
+    visibility: hidden;
+    opacity: 0;
+  }
+  to {
+    visibility: visible;
+    opacity: 1;
+  }
+}
+
 /* A glass bar that holds an input shows the focus ring for it. */
 form.glass:has(input:focus-visible) {
   box-shadow: var(--bw-glass-shadow), var(--bw-focus);

@@ -20,7 +20,7 @@ The sign-in screen starts with the dev server's address: `http://10.0.2.2:3000` 
 
 ## Signing in on an emulator
 
-Ask for a link in the app, then find it in Mailpit at http://localhost:58025. The emailed link opens the web page, which hands the token to the app. On an emulator you can skip the page and open the app's link directly:
+Ask for a link in the app, then find it in Mailpit at http://localhost:58025. The emailed link opens the web page, which hands the token to the app. The link points at `BETTER_AUTH_URL`, `http://localhost:3000` in dev, so run `adb reverse tcp:3000 tcp:3000` before opening it in the emulator's Chrome. An emulator image's own Chrome can be too old to run the page's script (Chrome 74 cannot); tap "Open the Basewyse app", which works without it. You can also skip the page and open the app's link directly:
 
 ```sh
 adb shell am start -a android.intent.action.VIEW -d "basewyse://sign-in?token=<token from the email>"

@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./sign-in-link": "./src/sign-in-link.ts"
   },
   "scripts": {
     "schema": "auth generate --config auth.config.ts --output auth-schema.generated.ts -y"
