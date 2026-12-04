@@ -368,20 +368,27 @@ export function ChannelView({
   const people = page.data?.people ?? [];
   const typing = useTyping(channelId, people);
 
-  // Looking at a channel reads it: its unread count and its mentions in the Inbox clear.
+  // Looking at a channel reads it: its unread count and its mentions in the Inbox clear. It marks
+  // each newest message once: refetching the channel after marking it gives a new object (its
+  // dates are never structurally equal), which must not mark it again.
+  const marked = useRef<string | null>(null);
+  const unread = (page.data?.unreadCount ?? 0) + (page.data?.mentionCount ?? 0);
+  const loaded = page.data !== undefined;
   useEffect(() => {
-    if (!page.data || document.visibilityState !== "visible") {
+    if (!loaded || document.visibilityState !== "visible") {
       return;
     }
-    const channel = page.data;
-    if (channel.unreadCount === 0 && channel.mentionCount === 0 && newest === undefined) {
+    const mark = `${channelId}:${newest ?? ""}`;
+    if (unread === 0 && (newest === undefined || marked.current === mark)) {
       return;
     }
+    marked.current = mark;
     void client.channel.markRead({ id: channelId }).then(() => {
       void queryClient.invalidateQueries({ queryKey: orpc.channel.key() });
       void queryClient.invalidateQueries({ queryKey: orpc.inbox.key() });
+      void queryClient.invalidateQueries({ queryKey: orpc.portal.home.key() });
     });
-  }, [channelId, newest, page.data, queryClient]);
+  }, [channelId, newest, unread, loaded, queryClient]);
 
   if (page.isError) {
     return (

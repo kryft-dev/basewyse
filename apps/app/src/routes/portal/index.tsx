@@ -66,7 +66,7 @@ function PortalHome() {
                 >
                   {project.name.trim().charAt(0).toUpperCase()}
                 </span>
-                <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+                <span className="flex min-w-0 flex-1 flex-col items-start gap-1.5">
                   <span className="truncate text-[17px] font-semibold">{project.name}</span>
                   <StatusPill status={project.status} />
                 </span>

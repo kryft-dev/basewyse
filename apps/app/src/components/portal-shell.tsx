@@ -77,7 +77,7 @@ export function PortalShell({
         <header className="glass sticky top-4 z-10 flex items-center gap-3 rounded-[28px] py-2.5 pr-2.5 pl-3">
           <Link
             to="/portal"
-            className="flex min-w-0 items-center gap-3 rounded-[16px] text-ink no-underline"
+            className="mr-auto flex min-w-0 items-center gap-3 rounded-[16px] text-ink no-underline"
           >
             <BrandMark brand={brand} />
             <span className="flex min-w-0 flex-col">
@@ -89,7 +89,7 @@ export function PortalShell({
               )}
             </span>
           </Link>
-          <span className="ml-auto hidden max-w-[220px] truncate text-sm font-medium sm:block">
+          <span className="hidden max-w-[220px] truncate text-sm font-medium sm:block">
             {userName}
           </span>
           <Button
