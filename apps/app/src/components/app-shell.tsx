@@ -27,7 +27,7 @@ function initials(name: string) {
   ).toUpperCase();
 }
 
-const LiveContext = createContext<LiveState>("connecting");
+export const LiveContext = createContext<LiveState>("connecting");
 
 /** Whether the realtime socket is up, for a page's header. */
 export function LiveBadge() {
@@ -50,13 +50,13 @@ export function LiveBadge() {
 export function AppShell({
   workspaceName,
   userName,
-  handlesMoney,
+  leads,
   children,
 }: {
   workspaceName: string;
   userName: string;
-  /** Owners and admins handle money; staff see no Money page. */
-  handlesMoney: boolean;
+  /** Owners and admins handle money, people and settings; staff see none of those pages. */
+  leads: boolean;
   children: ReactNode;
 }) {
   const navigate = useNavigate();
@@ -98,7 +98,13 @@ export function AppShell({
             { to: "/projects", label: "Projects" },
             { to: "/pipeline", label: "Pipeline" },
             { to: "/channels", label: "Channels" },
-            ...(handlesMoney ? [{ to: "/money", label: "Money" } as const] : []),
+            ...(leads
+              ? ([
+                  { to: "/money", label: "Money" },
+                  { to: "/people", label: "People" },
+                  { to: "/settings", label: "Settings" },
+                ] as const)
+              : []),
           ] as const
         ).map((item) => (
           <Link
@@ -153,11 +159,21 @@ export function AppShell({
             </span>
           )}
         </Link>
-        {handlesMoney && (
-          <Link to="/money" className="nav-link" activeProps={{ "aria-current": "page" }}>
-            <Icon name="money" />
-            <span className="flex-1">Money</span>
-          </Link>
+        {leads && (
+          <>
+            <Link to="/money" className="nav-link" activeProps={{ "aria-current": "page" }}>
+              <Icon name="money" />
+              <span className="flex-1">Money</span>
+            </Link>
+            <Link to="/people" className="nav-link" activeProps={{ "aria-current": "page" }}>
+              <Icon name="people" />
+              <span className="flex-1">People</span>
+            </Link>
+            <Link to="/settings" className="nav-link" activeProps={{ "aria-current": "page" }}>
+              <Icon name="settings" />
+              <span className="flex-1">Settings</span>
+            </Link>
+          </>
         )}
         <div className="mt-auto flex items-center gap-2 px-3 pt-4">
           <span className="min-w-0 flex-1 truncate text-sm font-medium">{userName}</span>

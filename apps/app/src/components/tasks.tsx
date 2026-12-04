@@ -38,8 +38,8 @@ export function when(date: Date) {
 }
 
 /** The caller's membership, to tell their own tasks from others'. The shell keeps it loaded. */
-export function useMembershipId() {
-  return useQuery(orpc.inbox.list.queryOptions()).data?.membershipId;
+export function useMembershipId(enabled = true) {
+  return useQuery({ ...orpc.inbox.list.queryOptions(), enabled }).data?.membershipId;
 }
 
 /** Saves a task change, then refetches every list: the socket tells other tabs and devices. */

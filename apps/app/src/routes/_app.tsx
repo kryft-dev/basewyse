@@ -2,7 +2,7 @@ import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 
 import { AppShell } from "#/components/app-shell.tsx";
 import { client, orpc } from "#/lib/orpc.ts";
-import { getMe, leadsWorkspace } from "#/lib/session.ts";
+import { getMe, isClient, leadsWorkspace } from "#/lib/session.ts";
 
 /** The signed-in user and their active workspace, or a redirect to sign in or to pick one. */
 async function requireWorkspace() {
@@ -17,6 +17,10 @@ async function requireWorkspace() {
   const workspace = workspaces.find((item) => item.id === me.activeWorkspaceId);
   if (!workspace) {
     throw redirect({ to: "/" });
+  }
+  // Client members see the portal, never the agency's side (ADR 0003).
+  if (isClient(workspace.role)) {
+    throw redirect({ to: "/portal" });
   }
   return { me, workspace };
 }
@@ -35,7 +39,7 @@ function AppLayout() {
     <AppShell
       workspaceName={workspace.name}
       userName={me.user.name}
-      handlesMoney={leadsWorkspace(workspace.role)}
+      leads={leadsWorkspace(workspace.role)}
     >
       <Outlet />
     </AppShell>

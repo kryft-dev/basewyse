@@ -90,7 +90,11 @@ describe("invites", () => {
 
     const mia = await accept(mail.token);
     expect(mia).toMatchObject({ workspaceId: ws.id, role: "client" });
-    expect(await mia.api.me()).toMatchObject({ user: { email }, activeWorkspaceId: ws.id });
+    expect(await mia.api.me()).toMatchObject({
+      user: { email },
+      activeWorkspaceId: ws.id,
+      membership: { role: "client", companyId: oro.id },
+    });
     expect((await mia.api.portal.home()).company).toEqual({ id: oro.id, name: "Oro Coffee" });
     const [made] = await database.db
       .select({ role: membership.role, companyId: membership.companyId })

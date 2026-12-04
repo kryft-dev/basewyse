@@ -330,14 +330,18 @@ export function ChannelView({
   channelId,
   header,
   className = "",
+  portal,
 }: {
   channelId: string;
   /** Shown above the messages instead of the channel's own title, as on a project page. */
   header?: ReactNode;
   className?: string;
+  /** In the portal: the client's own membership, and their side of the client channel. */
+  portal?: { me: string };
 }) {
   const queryClient = useQueryClient();
-  const me = useMembershipId();
+  const staffMe = useMembershipId(!portal);
+  const me = portal?.me ?? staffMe;
   const page = useQuery(orpc.channel.get.queryOptions({ input: { id: channelId } }));
   const history = useInfiniteQuery(
     orpc.message.list.infiniteOptions({
@@ -407,7 +411,7 @@ export function ChannelView({
               ) : (
                 <span className="text-[13px] text-muted">{channelKindWords(page.data)}</span>
               )}
-              {page.data.project && (
+              {page.data.project && !portal && (
                 <Link
                   to="/projects/$projectId"
                   params={{ projectId: page.data.project.id }}
@@ -419,10 +423,10 @@ export function ChannelView({
             </>
           ))}
       </header>
-      {page.data?.kind === "client" && (
+      {page.data?.kind === "client" && !portal && (
         <p className="m-0 border-b border-line bg-[rgb(242_84_45/0.06)] px-5 py-2 text-[13px] text-accent-ink">
-          {page.data.company?.name ?? "The client"}’s people will read this channel once the portal
-          opens. Keep internal talk in the internal channel.
+          {page.data.company?.name ?? "The client"}’s people read this channel in their portal. Keep
+          internal talk in the internal channel.
         </p>
       )}
       {/* Reversed, so the list stays pinned to the newest message as messages arrive. */}

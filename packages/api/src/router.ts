@@ -52,16 +52,30 @@ export const router = {
       z.object({
         user: z.object({ id: z.uuid(), email: z.string(), name: z.string() }),
         activeWorkspaceId: z.uuid().nullable(),
+        /**
+         * The caller's membership in the active workspace: its id, its role, and for a client
+         * member the company they see the portal for. Null with no active workspace.
+         */
+        membership: z
+          .object({ id: z.uuid(), role: z.string(), companyId: z.uuid().nullable() })
+          .nullable(),
       }),
     )
-    .handler(({ context }) => ({
-      user: {
-        id: context.user.id,
-        email: context.user.email,
-        name: displayName(context.user.name, context.user.email),
-      },
-      activeWorkspaceId: context.session.activeOrganizationId ?? null,
-    })),
+    .handler(async ({ context }) => {
+      const workspaceId = context.session.activeOrganizationId ?? null;
+      const mine = workspaceId
+        ? await findMembership(context.database, workspaceId, context.user.id)
+        : undefined;
+      return {
+        user: {
+          id: context.user.id,
+          email: context.user.email,
+          name: displayName(context.user.name, context.user.email),
+        },
+        activeWorkspaceId: workspaceId,
+        membership: mine ? { id: mine.id, role: mine.role, companyId: mine.companyId } : null,
+      };
+    }),
 
   /** Sets the signed-in user's name, as every workspace they are in shows it. */
   setName: authed

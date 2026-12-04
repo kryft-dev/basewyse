@@ -17,3 +17,7 @@ export async function getMe() {
 /** Owners and admins run the whole workspace; staff see the projects they are on. */
 export const leadsWorkspace = (role: string) =>
   role.split(",").some((one) => ["owner", "admin"].includes(one.trim()));
+
+/** Client members see the portal only (CONTEXT.md, Client member). */
+export const isClient = (role: string) =>
+  !role.split(",").some((one) => ["owner", "admin", "staff"].includes(one.trim()));
