@@ -107,8 +107,16 @@ export const Person = z.object({ id: z.uuid(), name: z.string() });
 
 export const Task = z.object({
   id: z.uuid(),
+  /** Its number in the workspace, shown as #142. */
+  number: z.number().int(),
   title: z.string(),
   status: TaskStatus,
+  /** The day it is due, `YYYY-MM-DD`. */
+  dueOn: z.string().nullable(),
+  /** Open and past its due day. */
+  overdue: z.boolean(),
+  /** Who checks it when it is in review. */
+  reviewerId: z.uuid().nullable(),
   projectId: z.uuid().nullable(),
   /** Empty means the task is open to anyone. */
   assigneeIds: z.array(z.uuid()),
@@ -121,6 +129,7 @@ export const Task = z.object({
 export const TaskItem = Task.extend({
   createdByName: z.string(),
   assignees: z.array(Person),
+  reviewer: Person.nullable(),
   project: z.object({ id: z.uuid(), name: z.string() }).nullable(),
 });
 export type TaskItem = z.infer<typeof TaskItem>;
@@ -167,7 +176,10 @@ export interface Caller {
   access: Access;
 }
 
-/** Loads tasks matching `where`, with their creator, assignees and project. */
+/** Open and past its due day, by the database's clock. */
+export const taskOverdue = sql<boolean>`coalesce(${task.status} <> 'done' and ${task.dueOn} < current_date, false)`;
+
+/** Loads tasks matching `where`, with their creator, assignees, reviewer and project. */
 export async function loadTaskItems(
   tx: Transaction,
   where: SQL | undefined,
@@ -176,8 +188,15 @@ export async function loadTaskItems(
   const rows = await tx
     .select({
       id: task.id,
+      number: task.number,
       title: task.title,
       status: task.status,
+      dueOn: task.dueOn,
+      overdue: taskOverdue,
+      reviewerId: task.reviewerId,
+      reviewerName: sql<
+        string | null
+      >`(select coalesce(nullif(trim(u.name), ''), split_part(u.email, '@', 1)) from ${membership} m join ${user} u on u.id = m.user_id where m.id = ${task.reviewerId})`,
       projectId: task.projectId,
       projectName: project.name,
       createdById: task.createdById,
@@ -218,10 +237,11 @@ export async function loadTaskItems(
     list.push({ id: row.id, name: displayName(row.name, row.email) });
     byTask.set(row.taskId, list);
   }
-  return rows.map(({ creatorName, creatorEmail, projectName, ...row }) => {
+  return rows.map(({ creatorName, creatorEmail, projectName, reviewerName, ...row }) => {
     const assignees = byTask.get(row.id) ?? [];
     return {
       ...row,
+      reviewer: row.reviewerId ? { id: row.reviewerId, name: reviewerName ?? "" } : null,
       createdByName: displayName(creatorName, creatorEmail),
       assignees,
       assigneeIds: assignees.map((person) => person.id),
@@ -236,6 +256,17 @@ const isAssignee = (membershipId: string) =>
 /** The caller's open tasks: Needs you in the inbox, and My work. */
 export const openTasksOn = (membershipId: string) =>
   and(ne(task.status, "done"), isAssignee(membershipId));
+
+/** Tasks in review that the caller checks: Needs you in their Inbox. */
+export const reviewsFor = (membershipId: string) =>
+  and(eq(task.status, "in_review"), eq(task.reviewerId, membershipId));
+
+/** Overdue first, then soonest due, then newest: how the Inbox orders tasks. */
+export const inboxOrder = [
+  desc(taskOverdue),
+  sql`${task.dueOn} asc nulls last`,
+  desc(task.createdAt),
+];
 
 /** Tasks the caller started that wait on someone else: open, on others, and not on the caller. */
 export function waitingOnOthers(tx: Transaction, membershipId: string) {
@@ -313,8 +344,13 @@ async function taskForWork(tx: Transaction, caller: Caller, taskId: string) {
     .select({ id: taskAssignee.membershipId })
     .from(taskAssignee)
     .where(eq(taskAssignee.taskId, taskId));
+  const reviewing =
+    row.reviewerId === caller.membership.id &&
+    row.status === "in_review" &&
+    can(caller, "task.manage.own");
   const onIt =
-    assignees.some((one) => one.id === caller.membership.id) && can(caller, "task.manage.own");
+    (assignees.some((one) => one.id === caller.membership.id) || reviewing) &&
+    can(caller, "task.manage.own");
   const ownTask =
     (onIt || row.createdById === caller.membership.id) && can(caller, "task.manage.own");
   if (row.projectId) {
@@ -782,6 +818,9 @@ export const taskProcedures = {
         title: z.string().trim().min(1).max(500),
         projectId: z.uuid().optional(),
         assigneeIds: z.array(z.uuid()).max(20).optional(),
+        dueOn: z.iso.date().nullable().optional(),
+        /** Who checks it when it goes in review. */
+        reviewerId: z.uuid().nullable().optional(),
       }),
     )
     .output(TaskItem)
@@ -804,12 +843,17 @@ export const taskProcedures = {
           input.assigneeIds ?? [context.membership.id],
           input.projectId ?? null,
         );
+        if (input.reviewerId) {
+          await checkAssignees(tx, [input.reviewerId], input.projectId ?? null);
+        }
         const [row] = await tx
           .insert(task)
           .values({
             workspaceId: context.workspaceId,
             projectId: input.projectId ?? null,
             title: input.title,
+            dueOn: input.dueOn ?? null,
+            reviewerId: input.reviewerId ?? null,
             createdById: context.membership.id,
           })
           .returning({ id: task.id });
@@ -818,6 +862,68 @@ export const taskProcedures = {
       });
       await announceTask(context, created.id);
       return created;
+    }),
+
+  /**
+   * Changes a task's title, due day or reviewer. Whoever may work it may change these; the
+   * reviewer must be able to see the task's project, as an assignee must.
+   */
+  update: teamProcedure
+    .route({ method: "POST", path: "/tasks/{id}", summary: "Change a task" })
+    .input(
+      z.object({
+        id: z.uuid(),
+        title: z.string().trim().min(1).max(500).optional(),
+        dueOn: z.iso.date().nullable().optional(),
+        reviewerId: z.uuid().nullable().optional(),
+      }),
+    )
+    .output(TaskItem)
+    .handler(async ({ input, context }) => {
+      const { id, ...changes } = input;
+      const changed = await context.inWorkspace(async (tx) => {
+        const { row } = await taskForWork(tx, context, id);
+        if (changes.reviewerId) {
+          await checkAssignees(tx, [changes.reviewerId], row.projectId);
+        }
+        await tx
+          .update(task)
+          .set({ ...changes, updatedAt: new Date() })
+          .where(eq(task.id, id));
+        return oneTaskItem(tx, id);
+      });
+      await announceTask(context, id);
+      return changed;
+    }),
+
+  /**
+   * Moves a task along: to do, doing, in review (to its reviewer's Inbox; it needs one), or done.
+   * Its reviewer may move a task in review on, or back.
+   */
+  setStatus: teamProcedure
+    .route({ method: "POST", path: "/tasks/{id}/status", summary: "Move a task along" })
+    .input(z.object({ id: z.uuid(), status: TaskStatus }))
+    .output(TaskItem)
+    .handler(async ({ input, context }) => {
+      const moved = await context.inWorkspace(async (tx) => {
+        const { row } = await taskForWork(tx, context, input.id);
+        if (input.status === "in_review" && !row.reviewerId) {
+          throw new ORPCError("BAD_REQUEST", {
+            message: "Say who reviews it first: a task in review waits in its reviewer's Inbox.",
+          });
+        }
+        await tx
+          .update(task)
+          .set({
+            status: input.status,
+            completedAt: input.status === "done" ? (row.completedAt ?? new Date()) : null,
+          })
+          .where(eq(task.id, input.id));
+        // The reviewer may stop seeing it once it leaves review, so it is read as it was moved.
+        return oneTaskItem(tx, input.id);
+      });
+      await announceTask(context, input.id);
+      return moved;
     }),
 
   /** Marks a task done. */

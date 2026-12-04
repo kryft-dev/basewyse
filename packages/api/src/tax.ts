@@ -253,7 +253,7 @@ export const taxProcedures = {
 
   /**
    * Puts the tax calendar's duties for the next `months` months on the caller's task list, each
-   * once: the title carries the date it is due, since tasks have no due date yet.
+   * once, due on the day the duty is.
    */
   createTasks: teamProcedure
     .route({ method: "POST", path: "/tax/calendar/tasks", summary: "Add tax duties as tasks" })
@@ -267,16 +267,28 @@ export const taxProcedures = {
           throw new ORPCError("PRECONDITION_FAILED", { message: "Choose a tax pack first." });
         }
         const due = dutiesDue(pack, await today(tx), input.months);
-        const titles = due.map((one) => `${one.label} (due ${one.dueOn})`);
         const existing = await tx
-          .select({ title: task.title })
+          .select({ title: task.title, dueOn: task.dueOn })
           .from(task)
-          .where(inArray(task.title, titles));
-        const added = titles.filter((one) => !existing.some((row) => row.title === one));
-        for (const title of added) {
+          .where(
+            inArray(
+              task.title,
+              due.map((one) => one.label),
+            ),
+          );
+        const fresh = due.filter(
+          (one) => !existing.some((row) => row.title === one.label && row.dueOn === one.dueOn),
+        );
+        const added = fresh.map((one) => `${one.label} (due ${one.dueOn})`);
+        for (const duty of fresh) {
           const [row] = await tx
             .insert(task)
-            .values({ workspaceId: context.workspaceId, title, createdById: context.membership.id })
+            .values({
+              workspaceId: context.workspaceId,
+              title: duty.label,
+              dueOn: duty.dueOn,
+              createdById: context.membership.id,
+            })
             .returning({ id: task.id });
           await tx.insert(taskAssignee).values({
             workspaceId: context.workspaceId,

@@ -133,8 +133,12 @@ function TaskRow({
 }) {
   const complete = useTaskChange((id: string) => client.task.complete({ id }));
   const claim = useTaskChange((id: string) => client.task.claim({ id }));
+  const setStatus = useTaskChange((status: "doing" | "in_review" | "done") =>
+    client.task.setStatus({ id: task.id, status }),
+  );
   const done = task.status === "done";
   const mine = me !== undefined && task.assigneeIds.includes(me);
+  const reviewing = task.status === "in_review" && me !== undefined && task.reviewerId === me;
   const mayWork = canWork || mine;
 
   return (
@@ -161,8 +165,27 @@ function TaskRow({
         <span
           className={`text-[15px] font-semibold [overflow-wrap:anywhere] sm:truncate ${done ? "text-muted line-through decoration-[rgb(20_20_22/0.35)]" : ""}`}
         >
+          <span className="mr-1.5 font-medium text-muted tabular-nums">#{task.number}</span>
           {task.title}
         </span>
+        {(task.dueOn || task.status === "in_review") && !done && (
+          <span className="flex flex-wrap gap-1.5">
+            {task.dueOn && (
+              <span
+                className={`inline-flex h-6 items-center rounded-full px-2 text-xs font-semibold ${task.overdue ? "bg-[rgb(242_84_45/0.14)] text-accent-ink" : "bg-[rgb(20_20_22/0.06)] text-muted"}`}
+                suppressHydrationWarning
+              >
+                {task.overdue ? "Overdue · due " : "Due "}
+                {task.dueOn}
+              </span>
+            )}
+            {task.status === "in_review" && (
+              <span className="inline-flex h-6 items-center rounded-full bg-[rgb(120_170_230/0.22)] px-2 text-xs font-semibold text-[#1F4E86]">
+                In review{task.reviewer ? ` · ${task.reviewer.name}` : ""}
+              </span>
+            )}
+          </span>
+        )}
         <span className="text-[13px] text-muted sm:truncate">
           {describe(task, me)} ·{" "}
           <time
@@ -176,6 +199,24 @@ function TaskRow({
         </span>
       </div>
       <div className="flex items-center justify-end gap-2">
+        {reviewing && (
+          <Button
+            className="btn btn-glass btn-small"
+            aria-label={`Send “${task.title}” back`}
+            onClick={() => setStatus.mutateAsync("doing")}
+          >
+            Send back
+          </Button>
+        )}
+        {!done && mayWork && !reviewing && task.reviewerId && task.status !== "in_review" && (
+          <Button
+            className="btn btn-glass btn-small"
+            aria-label={`Send “${task.title}” for review`}
+            onClick={() => setStatus.mutateAsync("in_review")}
+          >
+            For review
+          </Button>
+        )}
         {!done && mayWork && people && people.length > 0 && (
           <AssignMenu task={task} people={people} />
         )}
@@ -189,7 +230,7 @@ function TaskRow({
             <span className="hidden sm:inline">Claim</span>
           </Button>
         )}
-        {!done && mayWork && (
+        {!done && (mayWork || reviewing) && (
           <Button
             className="btn btn-glass btn-small max-sm:!w-[38px] max-sm:!px-0"
             aria-label={`Mark “${task.title}” done`}
@@ -283,6 +324,7 @@ export function AddTask({
   const queryClient = useQueryClient();
   const field = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState("");
+  const [dueOn, setDueOn] = useState("");
   const create = useMutation(
     orpc.task.create.mutationOptions({
       onSuccess: () => queryClient.invalidateQueries(),
@@ -299,10 +341,11 @@ export function AddTask({
           return;
         }
         create.mutate(
-          { title: trimmed, ...extra },
+          { title: trimmed, ...extra, dueOn: dueOn || undefined },
           {
             onSuccess: () => {
               setTitle("");
+              setDueOn("");
               field.current?.focus();
             },
           },
@@ -320,6 +363,13 @@ export function AddTask({
           className="h-11 w-full border-0 bg-transparent text-[15px] text-ink outline-none placeholder:text-muted"
         />
       </Field>
+      <input
+        type="date"
+        aria-label="Due on (optional)"
+        value={dueOn}
+        onChange={(event) => setDueOn(event.target.value)}
+        className="h-10 rounded-[18px] border-0 bg-[rgb(20_20_22/0.05)] px-3 text-[14px] text-muted max-sm:w-[44px]"
+      />
       {create.isError ? (
         <span role="alert" className="text-[13px] font-medium text-accent-ink">
           Could not add it. Try again.

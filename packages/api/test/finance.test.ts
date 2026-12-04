@@ -584,6 +584,10 @@ describe("tax as data", () => {
     // The calendar goes on the task list once.
     const first = await owner.tax.createTasks({ months: 2 });
     expect(first.added.length).toBeGreaterThan(0);
+    // Each duty is a task due on its day, with the duty's name as its title.
+    const tasks = (await owner.inbox.list()).items;
+    expect(tasks.length).toBe(first.added.length);
+    expect(tasks.every((one) => one.dueOn !== null && !one.title.includes("(due"))).toBe(true);
     expect((await owner.tax.createTasks({ months: 2 })).added).toEqual([]);
   });
 });

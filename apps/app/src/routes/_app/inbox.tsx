@@ -26,6 +26,7 @@ function InboxPage() {
   const mentions = inbox.data?.mentions ?? [];
   const invoices = inbox.data?.invoices ?? [];
   const briefs = inbox.data?.briefs ?? [];
+  const reviews = inbox.data?.reviews ?? [];
   const waiting = inbox.data?.waitingOnOthers ?? [];
 
   return (
@@ -36,7 +37,7 @@ function InboxPage() {
           <Segment
             selected={view === "needs-you"}
             onSelect={() => setView("needs-you")}
-            label={`Needs you · ${needsYou.length + deals.length + mentions.length + invoices.length + briefs.length}`}
+            label={`Needs you · ${needsYou.length + deals.length + mentions.length + invoices.length + briefs.length + reviews.length}`}
           />
           <Segment
             selected={view === "waiting"}
@@ -56,6 +57,15 @@ function InboxPage() {
       {view === "needs-you" && <OverdueDeals deals={deals} />}
 
       {view === "needs-you" && <LeadBriefs briefs={briefs} />}
+
+      {view === "needs-you" && reviews.length > 0 && (
+        <TaskList
+          label={`For you to review · ${reviews.length}`}
+          tasks={reviews}
+          error={false}
+          empty={{ title: "", text: "" }}
+        />
+      )}
 
       {view === "needs-you" ? (
         <TaskList

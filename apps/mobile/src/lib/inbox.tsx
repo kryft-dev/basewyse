@@ -20,6 +20,8 @@ interface InboxValue {
   mentions: Array<MentionItem>;
   /** Needs you too, for owners and admins: invoices past their due date. */
   invoices: Array<Invoice>;
+  /** Needs you too: tasks in review that the caller reviews. */
+  reviews: Array<InboxItem>;
   /** Needs you too: the caller's open deals past their expected close date. */
   deals: Array<Deal>;
   /** Needs you too: AI lead briefs for the caller's leads, not yet marked done. */
@@ -60,6 +62,7 @@ export function InboxProvider({ children }: { children: ReactNode }) {
   const [mentions, setMentions] = useState<Array<MentionItem>>([]);
   const [invoices, setInvoices] = useState<Array<Invoice>>([]);
   const [deals, setDeals] = useState<Array<Deal>>([]);
+  const [reviews, setReviews] = useState<Array<InboxItem>>([]);
   const [briefs, setBriefs] = useState<Array<Brief>>([]);
   const listeners = useRef(new Set<() => void>());
   const changed = useCallback(() => {
@@ -101,6 +104,7 @@ export function InboxProvider({ children }: { children: ReactNode }) {
         setMentions(inbox.mentions);
         setInvoices(inbox.invoices);
         setDeals(inbox.deals);
+        setReviews(inbox.reviews);
         setBriefs(inbox.briefs);
         setMembershipId(inbox.membershipId);
         setError(null);
@@ -175,6 +179,7 @@ export function InboxProvider({ children }: { children: ReactNode }) {
         mentions,
         invoices,
         deals,
+        reviews,
         briefs,
         onChange,
         membershipId: client ? (me?.membership?.id ?? null) : membershipId,

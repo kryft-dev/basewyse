@@ -68,7 +68,19 @@ export function TaskRow({
         ) : showProject ? (
           <Text style={styles.kind}>Task</Text>
         ) : null}
-        <Text style={[styles.title, done ? styles.titleDone : null]}>{task.title}</Text>
+        <Text style={[styles.title, done ? styles.titleDone : null]}>
+          <Text style={styles.number}>#{task.number} </Text>
+          {task.title}
+        </Text>
+        {!done && (task.dueOn || task.status === "in_review") ? (
+          <Text style={[styles.meta, task.overdue ? styles.overdue : null]}>
+            {task.dueOn ? `${task.overdue ? "Overdue · due" : "Due"} ${task.dueOn}` : ""}
+            {task.dueOn && task.status === "in_review" ? " · " : ""}
+            {task.status === "in_review"
+              ? `In review${task.reviewer ? ` · ${task.reviewer.name}` : ""}`
+              : ""}
+          </Text>
+        ) : null}
         <Text style={styles.meta}>
           {describe(task, me)} · {when(task.completedAt ?? task.createdAt)}
         </Text>
@@ -108,6 +120,8 @@ function RoundButton({
 }
 
 const styles = StyleSheet.create({
+  number: { fontWeight: "500", color: colors.muted },
+  overdue: { color: colors.accentText, fontWeight: "600" },
   row: { flexDirection: "row", alignItems: "flex-start", gap: 10, padding: 16, paddingRight: 12 },
   rule: { borderTopWidth: StyleSheet.hairlineWidth * 2, borderTopColor: colors.hairline },
   dot: { width: 9, height: 9, marginTop: 7, borderRadius: 5, backgroundColor: colors.accent },

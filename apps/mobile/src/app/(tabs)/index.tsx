@@ -23,13 +23,14 @@ export default function Inbox() {
   const invoices = view === "needs-you" ? inbox.invoices : [];
   const deals = view === "needs-you" ? inbox.deals : [];
   const briefs = view === "needs-you" ? inbox.briefs : [];
+  const reviews = view === "needs-you" ? inbox.reviews : [];
 
   return (
     <Screen title="Inbox" refreshing={inbox.refreshing} onRefresh={() => void inbox.refresh()}>
       <View style={styles.bar}>
         <Glass radius={20} style={styles.segments}>
           <Segment
-            label={`Needs you · ${inbox.items.length + inbox.mentions.length + inbox.invoices.length + inbox.deals.length + inbox.briefs.length}`}
+            label={`Needs you · ${inbox.items.length + inbox.mentions.length + inbox.invoices.length + inbox.deals.length + inbox.briefs.length + inbox.reviews.length}`}
             selected={view === "needs-you"}
             onPress={() => setView("needs-you")}
           />
@@ -121,6 +122,23 @@ export default function Inbox() {
                   {formatMoney(deal.valueMinor, deal.currency)}
                 </Text>
               </Pressable>
+            ))}
+          </Glass>
+        </View>
+      ) : null}
+
+      {reviews.length > 0 ? (
+        <View style={styles.group}>
+          <Text style={styles.groupTitle}>For you to review · {reviews.length}</Text>
+          <Glass radius={28} style={styles.list}>
+            {reviews.map((item, index) => (
+              <TaskRow
+                key={item.id}
+                task={item}
+                me={inbox.membershipId}
+                first={index === 0}
+                onDone={() => void inbox.complete(item.id)}
+              />
             ))}
           </Glass>
         </View>

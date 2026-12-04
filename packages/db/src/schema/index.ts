@@ -72,7 +72,7 @@ import {
 } from "./records.ts";
 import { lead, leadBrief, outreachTouch, salesSettings } from "./outreach.ts";
 import { dealStageLog, lostReason, pipelineStage, salesSource } from "./sales.ts";
-import { task, taskAssignee, taskStatus } from "./task.ts";
+import { task, taskAssignee, taskSequence, taskStatus } from "./task.ts";
 import { template, templateFile, templateKind, templateVersion } from "./templates.ts";
 
 export * from "./access.ts";
@@ -112,6 +112,7 @@ export const schema = {
   projectStatus,
   task,
   taskAssignee,
+  taskSequence,
   taskStatus,
   deal,
   pipelineStage,

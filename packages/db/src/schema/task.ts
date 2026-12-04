@@ -1,7 +1,9 @@
 import { sql } from "drizzle-orm";
 import {
+  date,
   foreignKey,
   index,
+  integer,
   pgEnum,
   pgTable,
   primaryKey,
@@ -31,8 +33,17 @@ export const task = pgTable(
       .references(() => workspace.id, { onDelete: "cascade" }),
     /** The project the task is on, if any. */
     projectId: uuid("project_id"),
+    /**
+     * Its number in the workspace, #1, #2, …, given by a trigger from task_sequence as it is
+     * added, so two tasks added at once never share one.
+     */
+    number: integer("number").default(0).notNull(),
     title: text("title").notNull(),
     status: taskStatus("status").default("to_do").notNull(),
+    /** The day it is due; past it while open, it is overdue. */
+    dueOn: date("due_on", { mode: "string" }),
+    /** Who checks it when it is in review: it waits in their Inbox then. */
+    reviewerId: uuid("reviewer_id"),
     createdById: uuid("created_by_id").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true })
@@ -43,6 +54,8 @@ export const task = pgTable(
   },
   (t) => [
     unique("task_workspace_id_key").on(t.workspaceId, t.id),
+    unique("task_workspace_number_key").on(t.workspaceId, t.number),
+    index("task_workspace_reviewer_idx").on(t.workspaceId, t.reviewerId, t.status),
     index("task_workspace_project_idx").on(t.workspaceId, t.projectId, t.status),
     index("task_workspace_created_by_idx").on(t.workspaceId, t.createdById, t.status),
     foreignKey({
@@ -51,6 +64,11 @@ export const task = pgTable(
       foreignColumns: [project.workspaceId, project.id],
     }).onDelete("cascade"),
     // Actors are memberships (ADR 0002), and they must belong to the task's own workspace.
+    foreignKey({
+      name: "task_reviewer_fk",
+      columns: [t.workspaceId, t.reviewerId],
+      foreignColumns: [membership.workspaceId, membership.id],
+    }),
     foreignKey({
       name: "task_created_by_fk",
       columns: [t.workspaceId, t.createdById],
@@ -63,7 +81,7 @@ export const task = pgTable(
     // on; and with task.view.own (or more) any task they made or that is on them.
     forStaff(
       "task_staff",
-      sql`${scopeOf("tasks")} = 'all' or (${scopeOf("tasks")} = 'project' and ${t.projectId} is not null and staff_on_project(${t.projectId})) or (${scopeOf("tasks")} in ('own', 'project') and (${t.createdById} = ${currentMembershipId} or staff_assigned(${t.id})))`,
+      sql`${scopeOf("tasks")} = 'all' or (${scopeOf("tasks")} = 'project' and ${t.projectId} is not null and staff_on_project(${t.projectId})) or (${scopeOf("tasks")} in ('own', 'project') and (${t.createdById} = ${currentMembershipId} or ${t.reviewerId} = ${currentMembershipId} or staff_assigned(${t.id})))`,
     ),
   ],
 );
@@ -99,4 +117,16 @@ export const taskAssignee = pgTable(
       sql`exists (select 1 from "task" t where t."id" = ${t.taskId})`,
     ),
   ],
+);
+
+/** The last task number given in each workspace: the row is locked while the next is taken. */
+export const taskSequence = pgTable(
+  "task_sequence",
+  {
+    workspaceId: uuid("workspace_id")
+      .primaryKey()
+      .references(() => workspace.id, { onDelete: "cascade" }),
+    last: integer("last").default(0).notNull(),
+  },
+  (t) => [inWorkspace("task_sequence_in_workspace", t.workspaceId)],
 );

@@ -64,8 +64,10 @@ import {
   loadTaskItems,
   member,
   myWork,
+  inboxOrder,
   openTasksOn,
   projectProcedures,
+  reviewsFor,
   TaskItem,
   taskProcedures,
   waitingOnOthers,
@@ -241,7 +243,7 @@ export const router = {
   inbox: {
     /**
      * The caller's inbox in the active workspace. Needs you is `items`, open tasks on the caller,
-     * newest first, `deals`, the caller's open deals past their expected close date, and
+     * overdue first, then by due day, then newest; `reviews`, tasks in review they check; `deals`, the caller's open deals past their expected close date, and
      * `mentions`, messages naming the caller in channels they have not read since, and `briefs`,
      * AI lead briefs for the caller's leads.
      * `waitingOnOthers`: open tasks the caller made that are on other people.
@@ -254,6 +256,8 @@ export const router = {
           items: z.array(TaskItem),
           deals: z.array(Deal),
           invoices: z.array(InvoiceSummary),
+          /** Tasks in review that the caller reviews. */
+          reviews: z.array(TaskItem),
           mentions: z.array(MentionItem),
           /** AI lead briefs for the caller, not yet marked done. */
           briefs: z.array(Brief),
@@ -263,7 +267,8 @@ export const router = {
       .handler(({ context }) =>
         context.inWorkspace(async (tx) => ({
           membershipId: context.membership.id,
-          items: await loadTaskItems(tx, openTasksOn(context.membership.id)),
+          items: await loadTaskItems(tx, openTasksOn(context.membership.id), inboxOrder),
+          reviews: await loadTaskItems(tx, reviewsFor(context.membership.id), inboxOrder),
           deals: await loadDeals(tx, context, overdueDealsOf(context.membership.id)),
           // Overdue invoices wait on the people who see every invoice.
           invoices: can(context, "invoice.view.all") ? await overdueInvoices(tx) : [],
