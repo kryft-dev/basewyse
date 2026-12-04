@@ -1,0 +1,290 @@
+// Invites (CONTEXT.md, Invite): sending, accepting through the emailed link, resending, cancelling,
+// and bringing a removed member back with their history (ADR 0002).
+import { invitation, membership, task } from "@basewyse/db/schema";
+import { eq } from "drizzle-orm";
+import { afterAll, describe, expect, it } from "vite-plus/test";
+
+import {
+  agency,
+  auth,
+  clientFor,
+  closeAll,
+  database,
+  errorCode,
+  events,
+  invites,
+} from "./harness.ts";
+
+afterAll(closeAll);
+
+const address = (label: string) => `${label}-${crypto.randomUUID().slice(0, 8)}@example.com`;
+
+/** The token in the newest invite emailed to `email`. */
+function tokenFor(email: string) {
+  const mail = invites.findLast((one) => one.email === email);
+  if (!mail) {
+    throw new Error(`No invite was emailed to ${email}`);
+  }
+  return mail.token;
+}
+
+/** The status a Better Auth call failed with, or "no error". */
+async function statusOf(promise: Promise<unknown>) {
+  try {
+    await promise;
+    return "no error";
+  } catch (error) {
+    return typeof error === "object" && error !== null && "status" in error
+      ? String(error.status)
+      : String(error);
+  }
+}
+
+/** Accepts an invite as its link's page does, and an API client signed in by it. */
+async function accept(token: string) {
+  const accepted = await auth.api.acceptInvite({ body: { token }, headers: new Headers() });
+  return {
+    ...accepted,
+    api: clientFor(new Headers({ authorization: `Bearer ${accepted.token}` })),
+  };
+}
+
+describe("invites", () => {
+  it("emails a link that signs a new person in as a client of their company", async () => {
+    const { owner, ws } = await agency("Studio");
+    const oro = await owner.company.create({ name: "Oro Coffee" });
+    const email = address("mia");
+    const sent = await owner.invitation.create({
+      email: email.toUpperCase(),
+      role: "client",
+      companyId: oro.id,
+    });
+    expect(sent).toMatchObject({
+      email,
+      role: "client",
+      company: { id: oro.id, name: "Oro Coffee" },
+      state: "pending",
+      returning: false,
+    });
+    const mail = invites.findLast((one) => one.email === email)!;
+    expect(mail).toMatchObject({
+      workspaceName: "Studio",
+      role: "client",
+      companyName: "Oro Coffee",
+    });
+    expect(await owner.invitation.list()).toEqual([expect.objectContaining({ id: sent.id })]);
+
+    // Only a hash of the link's token is stored.
+    const [row] = await database.db.select().from(invitation).where(eq(invitation.id, sent.id));
+    expect(row.tokenHash).not.toContain(mail.token);
+    expect(JSON.stringify(row)).not.toContain(mail.token);
+
+    const preview = await auth.api.previewInvite({ query: { token: mail.token } });
+    expect(preview).toMatchObject({
+      email,
+      role: "client",
+      state: "pending",
+      company: "Oro Coffee",
+      workspace: { name: "Studio" },
+    });
+
+    const mia = await accept(mail.token);
+    expect(mia).toMatchObject({ workspaceId: ws.id, role: "client" });
+    expect(await mia.api.me()).toMatchObject({ user: { email }, activeWorkspaceId: ws.id });
+    expect((await mia.api.portal.home()).company).toEqual({ id: oro.id, name: "Oro Coffee" });
+    const [made] = await database.db
+      .select({ role: membership.role, companyId: membership.companyId })
+      .from(membership)
+      .where(eq(membership.userId, (await mia.api.me()).user.id));
+    expect(made).toEqual({ role: "client", companyId: oro.id });
+    expect(await owner.invitation.list()).toEqual([]);
+
+    // The link works once.
+    expect(await statusOf(accept(mail.token))).toBe("NOT_FOUND");
+  });
+
+  it("invites teammates with a role, and signs in someone who already has a user", async () => {
+    const { owner, ws } = await agency();
+    const other = await agency("Elsewhere");
+    const lee = await other.join("lee", "staff");
+    await owner.invitation.create({ email: lee.email, role: "admin" });
+    const accepted = await accept(tokenFor(lee.email));
+    expect(accepted.role).toBe("admin");
+    expect((await accepted.api.workspace.list()).map((one) => one.id).toSorted()).toEqual(
+      [ws.id, other.ws.id].toSorted(),
+    );
+    expect(await errorCode(accepted.api.invitation.list())).toBe("no error");
+  });
+
+  it("refuses what an invite cannot be", async () => {
+    const { owner, join } = await agency();
+    const oro = await owner.company.create({ name: "Oro" });
+    const staff = await join("staff", "staff");
+    const client = await join("client", "client", oro.id);
+    const email = address("x");
+    expect(await errorCode(owner.invitation.create({ email, role: "client" }))).toBe("BAD_REQUEST");
+    expect(
+      await errorCode(owner.invitation.create({ email, role: "staff", companyId: oro.id })),
+    ).toBe("BAD_REQUEST");
+    expect(
+      await errorCode(
+        owner.invitation.create({ email, role: "client", companyId: crypto.randomUUID() }),
+      ),
+    ).toBe("BAD_REQUEST");
+    expect(await errorCode(owner.invitation.create({ email: staff.email, role: "admin" }))).toBe(
+      "CONFLICT",
+    );
+    for (const who of [staff, client]) {
+      expect(await errorCode(who.api.invitation.create({ email, role: "staff" }))).toBe(
+        "FORBIDDEN",
+      );
+      expect(await errorCode(who.api.invitation.list())).toBe("FORBIDDEN");
+    }
+  });
+
+  it("resends with a new link, so the old one stops working, and cancels", async () => {
+    const { owner } = await agency();
+    const email = address("ana");
+    const sent = await owner.invitation.create({ email, role: "staff" });
+    const first = tokenFor(email);
+    const from = events.length;
+    await owner.invitation.resend({ id: sent.id });
+    expect(events.slice(from)).toContainEqual(
+      expect.objectContaining({ type: "invitation.changed" }),
+    );
+    const second = tokenFor(email);
+    expect(second).not.toBe(first);
+    expect(await statusOf(accept(first))).toBe("NOT_FOUND");
+
+    await owner.invitation.cancel({ id: sent.id });
+    expect(await statusOf(accept(second))).toBe("NOT_FOUND");
+    expect(await owner.invitation.list()).toEqual([]);
+    expect(await errorCode(owner.invitation.resend({ id: sent.id }))).toBe("CONFLICT");
+  });
+
+  it("replaces a pending invite to the same address", async () => {
+    const { owner } = await agency();
+    const email = address("dup");
+    const one = await owner.invitation.create({ email, role: "staff" });
+    const oldToken = tokenFor(email);
+    const two = await owner.invitation.create({ email, role: "admin" });
+    expect((await owner.invitation.list()).map((row) => row.id)).toEqual([two.id]);
+    expect(two.id).not.toBe(one.id);
+    expect(await statusOf(accept(oldToken))).toBe("NOT_FOUND");
+    expect((await accept(tokenFor(email))).role).toBe("admin");
+  });
+
+  it("refuses an expired link", async () => {
+    const { owner } = await agency();
+    const email = address("late");
+    const sent = await owner.invitation.create({ email, role: "staff" });
+    await database.db
+      .update(invitation)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(invitation.id, sent.id));
+    expect((await owner.invitation.list())[0].state).toBe("expired");
+    expect(await statusOf(accept(tokenFor(email)))).toBe("CONFLICT");
+    // Resending gives it a new week.
+    await owner.invitation.resend({ id: sent.id });
+    expect((await accept(tokenFor(email))).role).toBe("staff");
+  });
+});
+
+describe("bringing a removed member back", () => {
+  it("reactivates their own membership, so what they did keeps their name", async () => {
+    const { owner, join, ws } = await agency();
+    const oro = await owner.company.create({ name: "Oro" });
+    const sana = await join("sana", "staff");
+    const made = await sana.api.task.create({ title: "Sana's task" });
+    await owner.member.remove({ id: sana.id });
+    expect(await errorCode(sana.api.myWork.list())).toBe("FORBIDDEN");
+
+    const people = await owner.member.people();
+    expect(people.find((one) => one.id === sana.id)).toMatchObject({
+      email: sana.email,
+      removedAt: expect.any(Date),
+    });
+    const again = await owner.invitation.create({
+      email: sana.email,
+      role: "client",
+      companyId: oro.id,
+    });
+    expect(again.returning).toBe(true);
+    const back = await accept(tokenFor(sana.email));
+    expect(back).toMatchObject({ workspaceId: ws.id, role: "client" });
+
+    const rows = await database.db
+      .select()
+      .from(membership)
+      .where(eq(membership.userId, (await back.api.me()).user.id));
+    expect(rows.filter((one) => one.workspaceId === ws.id)).toEqual([
+      expect.objectContaining({ id: sana.id, role: "client", companyId: oro.id, removedAt: null }),
+    ]);
+    const [kept] = await database.db.select().from(task).where(eq(task.id, made.id));
+    expect(kept.createdById).toBe(sana.id);
+    expect((await back.api.portal.home()).company?.id).toBe(oro.id);
+    // Their old session works again too: the membership is back.
+    expect(await errorCode(sana.api.portal.home())).toBe("no error");
+  });
+});
+
+describe("Better Auth's own workspace endpoints", () => {
+  it("refuse its invitations and workspace changes to everyone", async () => {
+    const { ws, ownerHeaders } = await agency();
+    const calls = [
+      () =>
+        auth.api.createInvitation({
+          body: { email: address("x"), role: "staff", organizationId: ws.id },
+          headers: ownerHeaders,
+        }),
+      () => auth.api.listInvitations({ query: { organizationId: ws.id }, headers: ownerHeaders }),
+      () =>
+        auth.api.updateOrganization({
+          body: { data: { logo: "javascript:alert(1)" }, organizationId: ws.id },
+          headers: ownerHeaders,
+        }),
+    ];
+    for (const call of calls) {
+      expect(await statusOf(call())).toBe("FORBIDDEN");
+    }
+  });
+
+  it("never list members' emails to a client, nor make anyone a client by a role change", async () => {
+    const { owner, ws, ownerHeaders, join } = await agency();
+    const oro = await owner.company.create({ name: "Oro" });
+    const client = await join("client", "client", oro.id);
+    const staff = await join("staff", "staff");
+    for (const call of [
+      () => auth.api.listMembers({ query: { organizationId: ws.id }, headers: client.headers }),
+      () =>
+        auth.api.getFullOrganization({ query: { organizationId: ws.id }, headers: client.headers }),
+      () => auth.api.listMembers({ headers: client.headers }),
+    ]) {
+      expect(await statusOf(call())).toBe("FORBIDDEN");
+    }
+    // What concerns only themselves still works.
+    expect(await statusOf(auth.api.getActiveMember({ headers: client.headers }))).toBe("no error");
+    expect(await statusOf(auth.api.listOrganizations({ headers: client.headers }))).toBe(
+      "no error",
+    );
+    // Staff still see the members, as the agency's own people.
+    expect(await statusOf(auth.api.listMembers({ headers: staff.headers }))).toBe("no error");
+
+    for (const body of [
+      { memberId: staff.id, role: "client", organizationId: ws.id },
+      { memberId: client.id, role: "staff", organizationId: ws.id },
+    ]) {
+      expect(await statusOf(auth.api.updateMemberRole({ body, headers: ownerHeaders }))).toBe(
+        "FORBIDDEN",
+      );
+    }
+    expect(
+      await statusOf(
+        auth.api.updateMemberRole({
+          body: { memberId: staff.id, role: "admin", organizationId: ws.id },
+          headers: ownerHeaders,
+        }),
+      ),
+    ).toBe("no error");
+  });
+});

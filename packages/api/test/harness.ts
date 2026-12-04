@@ -93,17 +93,23 @@ export async function agency(name = "Agency") {
   const owner = clientFor(ownerSession.headers);
   const ws = await owner.workspace.create({ name });
   const ownerId = (await owner.inbox.list()).membershipId;
-  async function join(label: string, role: "admin" | "staff" | "client") {
+  /** A new member with `role`; a client of `companyId` if given, as an accepted invite makes them. */
+  async function join(label: string, role: "admin" | "staff" | "client", companyId?: string) {
     const session = await newSession(label);
     const [row] = await database.db
       .insert(membership)
-      .values({ workspaceId: ws.id, userId: session.user.id, role })
+      .values({ workspaceId: ws.id, userId: session.user.id, role, companyId: companyId ?? null })
       .returning({ id: membership.id });
     await auth.api.setActiveOrganization({
       body: { organizationId: ws.id },
       headers: session.headers,
     });
-    return { api: clientFor(session.headers), id: row.id, headers: session.headers };
+    return {
+      api: clientFor(session.headers),
+      id: row.id,
+      headers: session.headers,
+      email: session.user.email,
+    };
   }
   return { owner, ownerId, ownerHeaders: ownerSession.headers, ws, join };
 }

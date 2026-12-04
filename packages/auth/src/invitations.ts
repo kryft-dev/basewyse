@@ -81,10 +81,10 @@ export function invitationPlugin(options: {
 }) {
   const { db } = options;
   return {
-    id: "basewyse-invitations",
+    id: "basewyse-invitations" as const,
     endpoints: {
       /** What an invite link is for, so the page can say it before anyone accepts. */
-      previewInvitation: createAuthEndpoint(
+      previewInvite: createAuthEndpoint(
         "/invitation/preview",
         { method: "GET", query: z.object({ token: Token }) },
         async (ctx) => {
@@ -110,7 +110,7 @@ export function invitationPlugin(options: {
        * Accepts an invite: creates the user if needed, makes the membership (or brings a removed
        * one back), signs the person in with that workspace active, and spends the link.
        */
-      acceptInvitation: createAuthEndpoint(
+      acceptInvite: createAuthEndpoint(
         "/invitation/accept",
         { method: "POST", body: z.object({ token: Token }) },
         async (ctx) => {

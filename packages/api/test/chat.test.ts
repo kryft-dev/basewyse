@@ -66,7 +66,8 @@ describe("channels", () => {
         "NOT_FOUND",
       );
     }
-    // Clients reach no channel until the portal opens, not even their own client channel.
+    // A client with no company reaches no channel, not even a client channel (portal.test.ts
+    // covers a client of the project's company).
     expect(await client.api.channel.list()).toEqual({ channels: [], others: [] });
     expect(await errorCode(client.api.channel.get({ id: withClient }))).toBe("NOT_FOUND");
     expect(await errorCode(client.api.message.send({ channelId: withClient, body: "Hi" }))).toBe(
