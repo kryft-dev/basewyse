@@ -85,6 +85,8 @@ export const Deal = z.object({
   lostReason: ReasonRef.nullable(),
   /** Where it came from. An agency partner's jobs are each a deal under the agency's company. */
   source: SourceRef.nullable(),
+  /** The member who referred it, who earns their referrer share of its net receipts. */
+  referrerId: z.uuid().nullable(),
   closedAt: z.date().nullable(),
   company: CompanyRef,
   owner: Person,
@@ -162,6 +164,7 @@ export async function loadDeals(
       stageProbability: pipelineStage.probability,
       lostReasonId: lostReason.id,
       lostReasonName: lostReason.name,
+      referrerId: deal.referrerId,
       sourceId: salesSource.id,
       sourceName: salesSource.name,
       sourceKind: salesSource.kind,
@@ -575,6 +578,8 @@ export const dealProcedures = {
         currency: Currency.optional(),
         ownerId: z.uuid().optional(),
         sourceId: z.uuid().nullable().optional(),
+        /** Who referred it (deal.reassign, as it decides who is paid). */
+        referrerId: z.uuid().nullable().optional(),
         expectedCloseOn: Day.nullable().optional(),
         description: Description.optional(),
       }),
@@ -586,6 +591,24 @@ export const dealProcedures = {
         const row = await dealForWork(tx, context, id);
         if (changes.sourceId) {
           await sourceFor(tx, changes.sourceId);
+        }
+        if (changes.referrerId !== undefined && changes.referrerId !== row.referrerId) {
+          requirePermission(
+            context,
+            "deal.reassign",
+            "You need deal.reassign to say who referred a deal: it decides who is paid.",
+          );
+          if (changes.referrerId) {
+            const [who] = await tx
+              .select({ client: membership.client })
+              .from(membership)
+              .where(and(activeMember, eq(membership.id, changes.referrerId)));
+            if (!who || who.client) {
+              throw new ORPCError("BAD_REQUEST", {
+                message: "A referrer is a member of this workspace who is not a client.",
+              });
+            }
+          }
         }
         if (changes.ownerId !== undefined && changes.ownerId !== row.ownerId) {
           await checkOwner(tx, context, changes.ownerId);

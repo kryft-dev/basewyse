@@ -1,0 +1,247 @@
+// Commission from net receipts (docs/adr/0017-sales-and-outreach.md).
+import { afterAll, describe, expect, it } from "vite-plus/test";
+
+import { share, tierFor } from "../src/commission.ts";
+import { agency, closeAll, errorCode } from "./harness.ts";
+
+afterAll(closeAll);
+
+const day = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * A Pakistani agency (books in PKR) with a rep on a pay rule, a referrer, and a won $1,000 deal
+ * invoiced in USD, booked at 280.
+ */
+async function wonDeal() {
+  const team = await agency();
+  const { owner } = team;
+  await owner.finance.setup({ baseCurrency: "PKR", reportingCurrency: "USD" });
+  await owner.fx.set({ currency: "USD", on: day(-60), rate: "280" });
+  const rep = await team.join("rafi", ["sales_rep"]);
+  const other = await team.join("ola", ["sales_rep"]);
+  const salesLead = await team.join("lea", ["sales_lead"]);
+  const cfo = await team.join("cfo", ["cfo"]);
+  const referrer = await team.join("ref", ["developer"]);
+
+  // 5% on deals up to PKR 100,000, 10% above; touches must fall in the 90 days before the win.
+  await cfo.api.commission.setRule({
+    memberId: rep.id,
+    startsOn: day(-365),
+    tiers: [
+      { upToMinor: 10_000_000, basisPoints: 500 },
+      { upToMinor: null, basisPoints: 1000 },
+    ],
+    attributionDays: 90,
+  });
+  await cfo.api.commission.setRule({
+    memberId: referrer.id,
+    startsOn: day(-365),
+    tiers: [{ upToMinor: null, basisPoints: 0 }],
+    referrerBasisPoints: 200,
+  });
+
+  const found = await rep.api.lead.create({ name: "Oro Coffee" });
+  await rep.api.outreach.log({
+    leadId: found.id,
+    channel: "email",
+    direction: "out",
+    happenedAt: new Date(Date.now() - 10 * 86_400_000),
+  });
+  await rep.api.lead.check({
+    id: found.id,
+    checks: { reachable: true, need: true, fit: true, rules: true },
+  });
+  const { deal } = await rep.api.lead.convert({
+    id: found.id,
+    valueMinor: 100_000,
+    currency: "USD",
+  });
+  await owner.deal.update({ id: deal.id, referrerId: referrer.id });
+  await salesLead.api.deal.win({ id: deal.id, reason: "Fast reply" });
+
+  const draft = await owner.invoice.create({
+    companyId: deal.company.id,
+    dealId: deal.id,
+    currency: "USD",
+    lines: [{ description: "Shop", quantity: 1, unitPriceMinor: 100_000 }],
+  });
+  await owner.invoice.send({ id: draft.id, issuedOn: day(-5) });
+  return { ...team, rep, other, salesLead, cfo, referrer, deal, invoiceId: draft.id };
+}
+
+describe("the maths", () => {
+  it("picks the first tier a value fits, and rounds a share to the nearest unit", () => {
+    const tiers = [
+      { upToMinor: 100, basisPoints: 500 },
+      { upToMinor: null, basisPoints: 1000 },
+    ];
+    expect(tierFor(tiers, 100)?.basisPoints).toBe(500);
+    expect(tierFor(tiers, 101)?.basisPoints).toBe(1000);
+    expect(share(24_514_000, 1000)).toBe(2_451_400);
+    expect(share(15, 1000)).toBe(2);
+  });
+});
+
+describe("commission", () => {
+  it("accrues from the net of a multi-leg payment, by deal tier, with the referrer's share", async () => {
+    const { owner, rep, referrer, invoiceId } = await wonDeal();
+    // Withheld, the platform's cut, a withdrawal fee, converted at 282, a bank fee.
+    const page = await owner.payment.record({
+      invoiceId,
+      amountMinor: 100_000,
+      receivedOn: day(-1),
+      route: "Platform → Wallet → Bank",
+      legs: [
+        { kind: "withholding", currency: "USD", amountMinor: 3000 },
+        { kind: "platform_fee", currency: "USD", amountMinor: 9700 },
+        { kind: "withdrawal_fee", currency: "USD", amountMinor: 300 },
+        { kind: "conversion", toCurrency: "PKR", toMinor: 24_534_000 },
+        { kind: "transfer_fee", currency: "PKR", amountMinor: 20_000 },
+      ],
+      net: { currency: "PKR", amountMinor: 24_514_000 },
+    });
+    const paymentId = page.payments[0].id;
+
+    // The deal is worth PKR 280,000 at 280, so the 10% tier; 10% of the PKR 245,140 that landed.
+    const theirs = await rep.api.commission.statement({ paymentId });
+    expect(theirs.currency).toBe("PKR");
+    expect(theirs.lines).toEqual([
+      expect.objectContaining({
+        kind: "rep",
+        member: expect.objectContaining({ id: rep.id }),
+        netBaseMinor: 24_514_000,
+        basisPoints: 1000,
+        amountMinor: 2_451_400,
+        attributed: true,
+      }),
+    ]);
+    const referred = await referrer.api.commission.statement({ paymentId });
+    expect(referred.lines).toEqual([
+      expect.objectContaining({ kind: "referrer", basisPoints: 200, amountMinor: 490_280 }),
+    ]);
+
+    const overview = await rep.api.commission.overview();
+    expect(overview.members).toEqual([
+      expect.objectContaining({ earnedMinor: 2_451_400, expectedMinor: 0 }),
+    ]);
+  });
+
+  it("shows each rep only their own; the sales lead and the CFO see everyone's", async () => {
+    const { owner, rep, other, salesLead, cfo, invoiceId } = await wonDeal();
+    const page = await owner.payment.record({
+      invoiceId,
+      amountMinor: 50_000,
+      receivedOn: day(-1),
+    });
+    const paymentId = page.payments[0].id;
+    // A second deal of Ola's, still open, gives her expected commission once she has a rule.
+    await cfo.api.commission.setRule({
+      memberId: other.id,
+      startsOn: day(-30),
+      tiers: [{ upToMinor: null, basisPoints: 1000 }],
+    });
+    const acme = await owner.company.create({ name: "Acme" });
+    const hers = await other.api.deal.create({
+      title: "Acme app",
+      companyId: acme.id,
+      valueMinor: 1_000_000,
+      currency: "PKR",
+    });
+
+    expect(await errorCode(other.api.commission.statement({ paymentId }))).toBe("NOT_FOUND");
+    const olas = await other.api.commission.overview();
+    expect(olas.all).toBe(false);
+    expect(olas.lines).toEqual([]);
+    // Researched is 5% likely: PKR 10,000 weighted to 500, 10% of that.
+    expect(olas.expected).toEqual([
+      expect.objectContaining({
+        deal: expect.objectContaining({ id: hers.id }),
+        expectedMinor: 5000,
+      }),
+    ]);
+    expect((await other.api.commission.rules()).rules.map((one) => one.member.id)).toEqual([
+      other.id,
+    ]);
+
+    for (const who of [salesLead, cfo]) {
+      const everyone = await who.api.commission.overview();
+      expect(everyone.all).toBe(true);
+      expect(everyone.members.some((one) => one.member.id === rep.id)).toBe(true);
+      expect(everyone.members.some((one) => one.member.id === other.id)).toBe(true);
+    }
+    // Only payrule.manage sets rules.
+    expect(
+      await errorCode(
+        salesLead.api.commission.setRule({
+          memberId: rep.id,
+          startsOn: day(0),
+          tiers: [{ upToMinor: null, basisPoints: 5000 }],
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+    expect(
+      await errorCode(
+        rep.api.commission.setRule({
+          memberId: rep.id,
+          startsOn: day(0),
+          tiers: [{ upToMinor: null, basisPoints: 5000 }],
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+  });
+
+  it("earns nothing when the rep's own outreach is outside the attribution window", async () => {
+    const team = await agency();
+    const rep = await team.join("rafi", ["sales_rep"]);
+    await team.owner.commission.setRule({
+      memberId: rep.id,
+      startsOn: day(-365),
+      tiers: [{ upToMinor: null, basisPoints: 1000 }],
+      attributionDays: 30,
+    });
+    // A deal they own, but never touched.
+    const mine = await team.owner.deal.create({
+      title: "Shop",
+      companyName: "Oro",
+      ownerId: rep.id,
+      valueMinor: 100_000,
+    });
+    await team.owner.deal.win({ id: mine.id });
+    const draft = await team.owner.invoice.create({
+      companyId: mine.company.id,
+      dealId: mine.id,
+      lines: [{ description: "Shop", quantity: 1, unitPriceMinor: 100_000 }],
+    });
+    await team.owner.invoice.send({ id: draft.id, issuedOn: day(-2) });
+    const page = await team.owner.payment.record({
+      invoiceId: draft.id,
+      amountMinor: 100_000,
+      receivedOn: day(0),
+    });
+    const statement = await rep.api.commission.statement({ paymentId: page.payments[0].id });
+    expect(statement.lines[0]).toMatchObject({ attributed: false, amountMinor: 0 });
+    expect(statement.lines[0].note).toMatch(/30 days/);
+  });
+
+  it("starts a new rule the day after the old one ends, and never before it", async () => {
+    const team = await agency();
+    const rep = await team.join("rafi", ["sales_rep"]);
+    const first = { upToMinor: null, basisPoints: 500 };
+    await team.owner.commission.setRule({ memberId: rep.id, startsOn: day(-10), tiers: [first] });
+    expect(
+      await errorCode(
+        team.owner.commission.setRule({ memberId: rep.id, startsOn: day(-20), tiers: [first] }),
+      ),
+    ).toBe("CONFLICT");
+    await team.owner.commission.setRule({
+      memberId: rep.id,
+      startsOn: day(0),
+      tiers: [{ upToMinor: null, basisPoints: 800 }],
+    });
+    const { rules } = await rep.api.commission.rules();
+    expect(rules.map((one) => [one.startsOn, one.endsOn])).toEqual([
+      [day(-10), day(-1)],
+      [day(0), null],
+    ]);
+  });
+});

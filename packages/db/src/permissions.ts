@@ -26,7 +26,7 @@ export const AREAS = [
   { key: "money", label: "Invoices and payments" },
   { key: "ledger", label: "Ledger and reports" },
   { key: "expenses", label: "Expenses" },
-  { key: "earnings", label: "Pay and commission", soon: true },
+  { key: "earnings", label: "Pay and commission" },
   { key: "documents", label: "Contracts and records" },
   { key: "outreach", label: "Outreach" },
   { key: "production", label: "Production", soon: true },
@@ -193,13 +193,9 @@ const DEFINITIONS = {
   // Pay and commission
   "earnings.view.own": { area: "earnings", label: "See their own earnings", reserved: true },
   "earnings.view.all": { area: "earnings", label: "See everyone's earnings", reserved: true },
-  "payrule.manage": { area: "earnings", label: "Set pay rules", reserved: true },
-  "commission.view.own": { area: "earnings", label: "See their own commission", reserved: true },
-  "commission.view.all": {
-    area: "earnings",
-    label: "See everyone's commission",
-    reserved: true,
-  },
+  "payrule.manage": { area: "earnings", label: "Set pay rules" },
+  "commission.view.own": { area: "earnings", label: "See their own commission" },
+  "commission.view.all": { area: "earnings", label: "See everyone's commission" },
   "commission.approve": { area: "earnings", label: "Approve commission", reserved: true },
   "payout.record": { area: "earnings", label: "Record payouts", reserved: true },
 

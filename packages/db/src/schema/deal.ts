@@ -43,6 +43,8 @@ export const deal = pgTable(
     lostReasonId: uuid("lost_reason_id"),
     /** Where it came from (sales_source). */
     sourceId: uuid("source_id"),
+    /** The member who referred it, who earns their referrer share of its net receipts. */
+    referrerId: uuid("referrer_id"),
     expectedCloseOn: date("expected_close_on", { mode: "string" }),
     description: text("description").default("").notNull(),
     /** Why it was won or lost. A lost deal always has one. */
@@ -71,6 +73,11 @@ export const deal = pgTable(
       name: "deal_stage_fk",
       columns: [t.workspaceId, t.stageId, t.outcome],
       foreignColumns: [pipelineStage.workspaceId, pipelineStage.id, pipelineStage.kind],
+    }),
+    foreignKey({
+      name: "deal_referrer_fk",
+      columns: [t.workspaceId, t.referrerId],
+      foreignColumns: [membership.workspaceId, membership.id],
     }),
     foreignKey({
       name: "deal_source_fk",

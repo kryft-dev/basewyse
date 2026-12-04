@@ -20,6 +20,7 @@
 import type { Transaction } from "@basewyse/db";
 import {
   company,
+  deal,
   invoice,
   invoiceLine,
   invoiceSequence,
@@ -585,6 +586,24 @@ async function setLines(
  * The team members who hear about an invoice (docs/api.md): everyone with invoice.view.all, and the
  * members of its project with invoice.view.project.
  */
+/**
+ * Checks an invoice's deal is one of its company's. Read as the server: whoever invoices need not
+ * see the pipeline.
+ */
+async function checkDeal(context: ApiContext & Caller, companyId: string, dealId: string | null) {
+  if (!dealId) {
+    return;
+  }
+  const [found] = await context.database.withWorkspace(
+    context.workspaceId,
+    (tx) => tx.select({ companyId: deal.companyId }).from(deal).where(eq(deal.id, dealId)),
+    { membershipId: context.membership.id },
+  );
+  if (!found || found.companyId !== companyId) {
+    throw new ORPCError("BAD_REQUEST", { message: "An invoice's deal is one of its company's." });
+  }
+}
+
 async function moneyReaders(tx: Transaction, projectId: string | null) {
   const everyone = await membersHolding(tx, "invoice.view.all");
   const onProject = projectId
@@ -759,6 +778,8 @@ export const invoiceProcedures = {
       z.object({
         companyId: z.uuid(),
         projectId: z.uuid().nullable().optional(),
+        /** The deal it bills: its owner earns commission on what is paid against it. */
+        dealId: z.uuid().nullable().optional(),
         currency: Currency.default("USD"),
         issuedOn: Day.nullable().optional(),
         dueOn: Day.nullable().optional(),
@@ -773,12 +794,14 @@ export const invoiceProcedures = {
       changeInvoice(context, async (tx) => {
         checkDates(input.issuedOn ?? null, input.dueOn ?? null);
         await checkCompanyAndProject(tx, context, input.companyId, input.projectId ?? null);
+        await checkDeal(context, input.companyId, input.dealId ?? null);
         const [row] = await tx
           .insert(invoice)
           .values({
             workspaceId: context.workspaceId,
             companyId: input.companyId,
             projectId: input.projectId ?? null,
+            dealId: input.dealId ?? null,
             currency: input.currency,
             issuedOn: input.issuedOn ?? null,
             dueOn: input.dueOn ?? null,

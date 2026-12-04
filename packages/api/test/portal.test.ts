@@ -858,6 +858,20 @@ describe("the access matrix for client members", () => {
       ],
       ["brief.list", () => errorCode(api.brief.list())],
       ["brief.done", () => errorCode(api.brief.done({ id: deal }))],
+      ["commission.rules", () => errorCode(api.commission.rules())],
+      [
+        "commission.setRule",
+        () =>
+          errorCode(
+            api.commission.setRule({
+              memberId: a.id,
+              startsOn: "2026-01-01",
+              tiers: [{ upToMinor: null, basisPoints: 1 }],
+            }),
+          ),
+      ],
+      ["commission.overview", () => errorCode(api.commission.overview())],
+      ["commission.statement", () => errorCode(api.commission.statement({ paymentId: deal }))],
       // SALES-MATRIX-END
       // Last: signing up switches the active workspace to the new one.
       ["workspace.create", () => errorCode(api.workspace.create({ name: "Mia's own" }))],

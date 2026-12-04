@@ -10,6 +10,7 @@ import {
   message,
   messageMention,
 } from "./chat.ts";
+import { payRule } from "./commission.ts";
 import { deal } from "./deal.ts";
 import { expense, expenseLine, subscription, vendorBill } from "./expenses.ts";
 import {
@@ -77,6 +78,7 @@ import { template, templateFile, templateKind, templateVersion } from "./templat
 export * from "./access.ts";
 export * from "./auth.ts";
 export * from "./chat.ts";
+export * from "./commission.ts";
 export * from "./deal.ts";
 export * from "./documents.ts";
 export * from "./expenses.ts";
@@ -119,6 +121,7 @@ export const schema = {
   lead,
   outreachTouch,
   leadBrief,
+  payRule,
   channel,
   channelKind,
   channelMember,

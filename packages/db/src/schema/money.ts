@@ -27,6 +27,7 @@ import {
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 
 import { membership, workspace } from "./auth.ts";
+import { deal } from "./deal.ts";
 import { company, project } from "./project.ts";
 import {
   clientCompanyId,
@@ -333,6 +334,8 @@ export const invoice = pgTable(
     number: integer("number"),
     companyId: uuid("company_id").notNull(),
     projectId: uuid("project_id"),
+    /** The deal it bills, whose owner earns commission on what is paid against it. */
+    dealId: uuid("deal_id"),
     currency: currency(),
     status: invoiceStatus("status").default("draft").notNull(),
     issuedOn: date("issued_on", { mode: "string" }),
@@ -381,6 +384,11 @@ export const invoice = pgTable(
       name: "invoice_company_fk",
       columns: [t.workspaceId, t.companyId],
       foreignColumns: [company.workspaceId, company.id],
+    }),
+    foreignKey({
+      name: "invoice_deal_fk",
+      columns: [t.workspaceId, t.dealId],
+      foreignColumns: [deal.workspaceId, deal.id],
     }),
     foreignKey({
       name: "invoice_project_fk",
