@@ -16,6 +16,9 @@ export const stateWords = {
   void: "Void",
 } as const satisfies Record<InvoiceState, string>;
 
+/** The currencies the forms offer, as on the web. The API takes any three-letter code. */
+export const CURRENCIES = ["USD", "EUR", "GBP", "PKR", "AED", "CAD", "AUD", "INR"] as const;
+
 export const METHODS = ["bank_transfer", "stripe", "cash", "other"] as const;
 export type Method = (typeof METHODS)[number];
 export const methodWords = {

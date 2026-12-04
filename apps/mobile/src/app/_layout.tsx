@@ -69,6 +69,7 @@ function RootStack() {
             <Stack.Screen name="projects/[id]" />
             <Stack.Screen name="pipeline/index" />
             <Stack.Screen name="pipeline/[id]" options={overlay} />
+            <Stack.Screen name="money/new" />
             <Stack.Screen name="money/[id]" />
             <Stack.Screen name="money/pay" options={overlay} />
           </Stack.Protected>

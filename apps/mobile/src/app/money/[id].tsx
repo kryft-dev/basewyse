@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from "expo-router";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 
 import { Button } from "@/components/button";
@@ -9,6 +9,7 @@ import { InvoicePill } from "@/components/invoice-pill";
 import { PrintButton } from "@/components/print-button";
 import { Screen } from "@/components/screen";
 import { when } from "@/components/task-row";
+import { describeError } from "@/lib/api";
 import type { ApiClient } from "@/lib/api";
 import { formatDay } from "@/lib/deals";
 import { useLiveQuery } from "@/lib/live-query";
@@ -79,9 +80,7 @@ function Details({ invoice }: { invoice: InvoicePage }) {
           onPress={() => router.push({ pathname: "/money/pay", params: { id: invoice.id } })}
         />
       ) : null}
-      {invoice.state === "draft" ? (
-        <Text style={styles.meta}>A draft. Change and send it on the web.</Text>
-      ) : null}
+      {invoice.state === "draft" ? <SendDraft invoice={invoice} /> : null}
       {invoice.voidReason ? <Text style={styles.meta}>Voided: {invoice.voidReason}</Text> : null}
 
       <View style={styles.group}>
@@ -127,6 +126,41 @@ function Details({ invoice }: { invoice: InvoicePage }) {
       ) : null}
       {invoice.notes ? <Text style={styles.notes}>{invoice.notes}</Text> : null}
       {api ? <PrintButton ask={() => api.invoice.printLink({ id: invoice.id })} /> : null}
+    </>
+  );
+}
+
+/** Sends a draft as it is: it takes the next number and goes to the client's portal. */
+function SendDraft({ invoice }: { invoice: InvoicePage }) {
+  const { api } = useSession();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const send = async () => {
+    if (!api) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await api.invoice.send({ id: invoice.id });
+    } catch (error_) {
+      setError(describeError(error_));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <Button
+        label="Send invoice"
+        busy={busy}
+        disabled={invoice.totalMinor <= 0}
+        icon={<Icon name="arrow" size={20} />}
+        onPress={() => void send()}
+      />
+      <Text style={styles.meta}>
+        {error ?? "A draft. Send it as it is, or change it on the web first."}
+      </Text>
     </>
   );
 }

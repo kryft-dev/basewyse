@@ -2,6 +2,7 @@ import { router } from "expo-router";
 import { useCallback, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { Button } from "@/components/button";
 import { Glass } from "@/components/glass";
 import { Icon } from "@/components/icon";
 import { InvoicePill } from "@/components/invoice-pill";
@@ -115,6 +116,12 @@ function MoneyForLeads() {
             </Glass>
           </Pressable>
 
+          <Button
+            label="New invoice"
+            icon={<Icon name="plus" size={20} strokeWidth={2.2} />}
+            onPress={() => router.push("/money/new")}
+          />
+
           <Glass radius={22} style={styles.filters}>
             {FILTERS.map((one) => {
               const selected = filter === one.value;
@@ -141,7 +148,7 @@ function MoneyForLeads() {
               </Text>
               <Text style={styles.emptyText}>
                 {filter === "all"
-                  ? "Start invoices on the web. Record payments and follow them from here."
+                  ? "Start one with New invoice. Record payments and follow them from here."
                   : "Try another filter."}
               </Text>
             </Glass>
