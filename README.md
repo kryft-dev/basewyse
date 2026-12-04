@@ -75,6 +75,10 @@ docker compose exec -T postgres pg_restore -U basewyse -d basewyse --clean --if-
 docker compose restart app
 ```
 
+### Get the phone app
+
+There is no store build yet. On Android, make a development build from this repo, as [apps/mobile/README.md](apps/mobile/README.md) describes, and type your instance's address (your `BETTER_AUTH_URL`) on its sign-in screen. It will come to the Play Store as `com.basewyse.app`. iOS comes later.
+
 ## Develop
 
 Basewyse uses [Vite+](https://viteplus.dev). Install `vp`, then:
