@@ -11,10 +11,12 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useBrand } from "@/lib/brand";
 import { useSession } from "@/lib/session";
 import { colors } from "@/lib/theme";
 
 import { Background } from "./background";
+import { BrandMark } from "./brand-mark";
 import { Glass } from "./glass";
 import { Icon } from "./icon";
 import { LogoSymbol } from "./logo";
@@ -38,6 +40,8 @@ export function Screen({ title, overline, back, children, refreshing, onRefresh 
   const insets = useSafeAreaInsets();
   // Client members make no tasks.
   const { client } = useSession();
+  // A client member's portal wears the workspace's mark and accent (CONTEXT.md, Branding).
+  const { brand, accent } = useBrand();
   return (
     <Background>
       <ScrollView
@@ -51,8 +55,8 @@ export function Screen({ title, overline, back, children, refreshing, onRefresh 
             <RefreshControl
               refreshing={refreshing ?? false}
               onRefresh={onRefresh}
-              tintColor={colors.accent}
-              colors={[colors.accent]}
+              tintColor={accent}
+              colors={[accent]}
               progressViewOffset={insets.top}
             />
           ) : undefined
@@ -74,7 +78,7 @@ export function Screen({ title, overline, back, children, refreshing, onRefresh 
             </Pressable>
           ) : (
             <Glass radius={22} style={styles.round}>
-              <LogoSymbol size={20} />
+              {brand ? <BrandMark brand={brand} size={32} /> : <LogoSymbol size={20} />}
             </Glass>
           )}
           <Glass radius={22} style={styles.actions}>

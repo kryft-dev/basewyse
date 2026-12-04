@@ -9,6 +9,7 @@ import { useLiveQuery } from "@/lib/live-query";
 import { formatAmounts } from "@/lib/money";
 import { loadPortal } from "@/lib/portal";
 import type { PortalHome } from "@/lib/portal";
+import { useBrand } from "@/lib/brand";
 import { useSession } from "@/lib/session";
 import { colors } from "@/lib/theme";
 
@@ -17,6 +18,7 @@ export default function PortalProjects() {
   const { workspace } = useSession();
   const home = useLiveQuery(loadPortal);
   const data = home.data;
+  const { accent } = useBrand();
 
   return (
     <Screen
@@ -30,7 +32,7 @@ export default function PortalProjects() {
       {home.error ? <Text style={styles.error}>{home.error}</Text> : null}
       {!data ? (
         <Glass radius={28} style={styles.empty}>
-          <ActivityIndicator color={colors.accent} />
+          <ActivityIndicator color={accent} />
         </Glass>
       ) : !data.company ? (
         <Glass radius={28} style={styles.empty}>
@@ -67,6 +69,7 @@ export default function PortalProjects() {
 
 function ProjectCard({ project }: { project: PortalHome["projects"][number] }) {
   const unread = project.unreadCount > 0;
+  const { accent } = useBrand();
   return (
     <Pressable
       accessibilityRole="link"
@@ -97,7 +100,7 @@ function ProjectCard({ project }: { project: PortalHome["projects"][number] }) {
           <Icon name="chat" size={17} color={colors.muted} />
           <Text style={styles.talk}>Conversation with the team</Text>
           {unread ? (
-            <View style={styles.badge}>
+            <View style={[styles.badge, { backgroundColor: accent }]}>
               <Text style={styles.badgeText}>{project.unreadCount}</Text>
             </View>
           ) : (
@@ -147,7 +150,6 @@ const styles = StyleSheet.create({
     height: 26,
     borderRadius: 13,
     paddingHorizontal: 8,
-    backgroundColor: colors.accent,
     alignItems: "center",
     justifyContent: "center",
   },

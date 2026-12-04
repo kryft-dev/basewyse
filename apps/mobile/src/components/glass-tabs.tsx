@@ -8,6 +8,7 @@ import type { ComponentRef } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useBrand } from "@/lib/brand";
 import { colors, shadow } from "@/lib/theme";
 
 import { Glass } from "./glass";
@@ -85,7 +86,8 @@ function TabButton({
   ref: _ref,
   ...props
 }: TabTriggerSlotProps & { label: string; icon: IconName }) {
-  const color = isFocused ? colors.accentText : colors.ink;
+  const { accent, accentText } = useBrand();
+  const color = isFocused ? accentText : colors.ink;
   return (
     <Pressable
       {...props}
@@ -94,7 +96,7 @@ function TabButton({
       accessibilityLabel={label}
       style={[styles.tab, isFocused ? styles.tabSelected : null]}
     >
-      <Icon name={icon} size={24} color={isFocused ? colors.accent : colors.ink} />
+      <Icon name={icon} size={24} color={isFocused ? accent : colors.ink} />
       <Text style={[styles.tabLabel, { color }]}>{label}</Text>
     </Pressable>
   );

@@ -3,6 +3,7 @@ import { hideAsync, preventAutoHideAsync } from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 
+import { BrandProvider } from "@/lib/brand";
 import { InboxProvider } from "@/lib/inbox";
 import { SessionProvider, useSession } from "@/lib/session";
 import { colors } from "@/lib/theme";
@@ -39,38 +40,40 @@ function RootStack() {
 
   return (
     <InboxProvider key={workspace?.id ?? "none"}>
-      <Stack
-        screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.ground } }}
-      >
-        <Stack.Protected guard={status === "signed-out"}>
-          <Stack.Screen name="sign-in" />
-        </Stack.Protected>
-        <Stack.Protected guard={status === "unreachable"}>
-          <Stack.Screen name="unreachable" />
-        </Stack.Protected>
-        <Stack.Protected guard={status === "no-workspace"}>
-          <Stack.Screen name="workspace" />
-        </Stack.Protected>
-        {/* A client member gets the portal: their company's projects, invoices and client channels. */}
-        <Stack.Protected guard={status === "ready" && client}>
-          <Stack.Screen name="portal" />
-          <Stack.Screen name="invoices/[id]" />
-        </Stack.Protected>
-        <Stack.Protected guard={status === "ready"}>
-          <Stack.Screen name="profile" options={overlay} />
-          <Stack.Screen name="channels/[id]" />
-        </Stack.Protected>
-        <Stack.Protected guard={status === "ready" && !client}>
-          <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="new-task" options={overlay} />
-          <Stack.Screen name="projects/index" />
-          <Stack.Screen name="projects/[id]" />
-          <Stack.Screen name="pipeline/index" />
-          <Stack.Screen name="pipeline/[id]" options={overlay} />
-          <Stack.Screen name="money/[id]" />
-          <Stack.Screen name="money/pay" options={overlay} />
-        </Stack.Protected>
-      </Stack>
+      <BrandProvider>
+        <Stack
+          screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.ground } }}
+        >
+          <Stack.Protected guard={status === "signed-out"}>
+            <Stack.Screen name="sign-in" />
+          </Stack.Protected>
+          <Stack.Protected guard={status === "unreachable"}>
+            <Stack.Screen name="unreachable" />
+          </Stack.Protected>
+          <Stack.Protected guard={status === "no-workspace"}>
+            <Stack.Screen name="workspace" />
+          </Stack.Protected>
+          {/* A client member gets the portal: their company's projects, invoices and client channels. */}
+          <Stack.Protected guard={status === "ready" && client}>
+            <Stack.Screen name="portal" />
+            <Stack.Screen name="invoices/[id]" />
+          </Stack.Protected>
+          <Stack.Protected guard={status === "ready"}>
+            <Stack.Screen name="profile" options={overlay} />
+            <Stack.Screen name="channels/[id]" />
+          </Stack.Protected>
+          <Stack.Protected guard={status === "ready" && !client}>
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="new-task" options={overlay} />
+            <Stack.Screen name="projects/index" />
+            <Stack.Screen name="projects/[id]" />
+            <Stack.Screen name="pipeline/index" />
+            <Stack.Screen name="pipeline/[id]" options={overlay} />
+            <Stack.Screen name="money/[id]" />
+            <Stack.Screen name="money/pay" options={overlay} />
+          </Stack.Protected>
+        </Stack>
+      </BrandProvider>
     </InboxProvider>
   );
 }

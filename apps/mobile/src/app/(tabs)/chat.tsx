@@ -9,6 +9,7 @@ import { describeError } from "@/lib/api";
 import type { ApiClient, Channel } from "@/lib/api";
 import { channelTitle, kindWords } from "@/lib/chat";
 import { useLiveQuery } from "@/lib/live-query";
+import { useBrand } from "@/lib/brand";
 import { useSession } from "@/lib/session";
 import { colors } from "@/lib/theme";
 
@@ -96,6 +97,7 @@ function Section({ title, channels }: { title: string; channels: ReadonlyArray<C
 
 function ChannelRow({ channel, first }: { channel: Channel; first: boolean }) {
   const unread = channel.unreadCount > 0;
+  const { accent } = useBrand();
   const label = `${channelTitle(channel)}, ${kindWords(channel)}${unread ? `, ${channel.unreadCount} unread` : ""}${channel.mentionCount > 0 ? `, ${channel.mentionCount} mention you` : ""}`;
   return (
     <Pressable
@@ -131,7 +133,7 @@ function ChannelRow({ channel, first }: { channel: Channel; first: boolean }) {
         </Text>
       </View>
       {unread ? (
-        <View style={styles.badge}>
+        <View style={[styles.badge, { backgroundColor: accent }]}>
           <Text style={styles.badgeText}>
             {channel.mentionCount > 0 ? "@" : ""}
             {channel.unreadCount}
@@ -181,7 +183,6 @@ const styles = StyleSheet.create({
     height: 26,
     borderRadius: 13,
     paddingHorizontal: 8,
-    backgroundColor: colors.accent,
     alignItems: "center",
     justifyContent: "center",
   },

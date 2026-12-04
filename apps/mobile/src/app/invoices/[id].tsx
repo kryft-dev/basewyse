@@ -12,6 +12,7 @@ import { formatDay } from "@/lib/deals";
 import { useLiveQuery } from "@/lib/live-query";
 import { formatAmount, invoiceLabel, methodWords } from "@/lib/money";
 import { useSession } from "@/lib/session";
+import { useBrand } from "@/lib/brand";
 import { colors } from "@/lib/theme";
 
 const methodByName = new Map<string, string>(Object.entries(methodWords));
@@ -21,6 +22,7 @@ type PortalInvoicePage = Awaited<ReturnType<ApiClient["portal"]["invoice"]>>;
 
 /** One invoice in the portal: what it is for, what has been paid and what is still owed. */
 export default function PortalInvoiceScreen() {
+  const { accent } = useBrand();
   const { id } = useLocalSearchParams<{ id: string }>();
   const page = useLiveQuery(useCallback((api: ApiClient) => api.portal.invoice({ id }), [id]));
   const invoice = page.data;
@@ -38,7 +40,7 @@ export default function PortalInvoiceScreen() {
         <Details invoice={invoice} />
       ) : (
         <Glass radius={28} style={styles.loading}>
-          <ActivityIndicator color={colors.accent} />
+          <ActivityIndicator color={accent} />
         </Glass>
       )}
     </Screen>

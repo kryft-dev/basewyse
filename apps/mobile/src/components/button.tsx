@@ -2,7 +2,8 @@ import type { ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
 
-import { colors, shadow } from "@/lib/theme";
+import { useBrand } from "@/lib/brand";
+import { colors } from "@/lib/theme";
 
 import { Glass } from "./glass";
 
@@ -27,6 +28,7 @@ export function Button({
   icon,
   style,
 }: ButtonProps) {
+  const { accent, accentShadow } = useBrand();
   const content = (
     <View style={styles.content}>
       {busy ? <ActivityIndicator color={colors.ink} /> : icon}
@@ -45,7 +47,9 @@ export function Button({
       ]}
     >
       {variant === "accent" ? (
-        <View style={styles.accent}>{content}</View>
+        <View style={[styles.accent, { backgroundColor: accent, boxShadow: accentShadow }]}>
+          {content}
+        </View>
       ) : (
         <Glass radius={25} interactive style={styles.glass}>
           {content}
@@ -84,12 +88,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 22,
   },
   label: { fontSize: 16, fontWeight: "600", color: colors.ink },
-  accent: {
-    borderRadius: 25,
-    borderCurve: "continuous",
-    backgroundColor: colors.accent,
-    boxShadow: shadow.accent,
-  },
+  accent: { borderRadius: 25, borderCurve: "continuous" },
   glass: { overflow: "hidden" },
   iconButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
 });

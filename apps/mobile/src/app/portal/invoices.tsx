@@ -9,10 +9,12 @@ import { formatDay } from "@/lib/deals";
 import { useLiveQuery } from "@/lib/live-query";
 import { formatAmount, formatAmounts, invoiceLabel } from "@/lib/money";
 import { loadPortal } from "@/lib/portal";
+import { useBrand } from "@/lib/brand";
 import { colors } from "@/lib/theme";
 
 /** The portal's Invoices tab: what the team has sent the company, paid and still to pay. */
 export default function PortalInvoices() {
+  const { accent } = useBrand();
   const home = useLiveQuery(loadPortal);
   const data = home.data;
   const invoices = data?.invoices ?? [];
@@ -27,7 +29,7 @@ export default function PortalInvoices() {
       {home.error ? <Text style={styles.error}>{home.error}</Text> : null}
       {!data ? (
         <Glass radius={28} style={styles.empty}>
-          <ActivityIndicator color={colors.accent} />
+          <ActivityIndicator color={accent} />
         </Glass>
       ) : (
         <>

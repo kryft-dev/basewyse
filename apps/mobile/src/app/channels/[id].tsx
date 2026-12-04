@@ -25,8 +25,9 @@ import { channelTitle, initials, kindWords, mentionedIn, startsAWord } from "@/l
 import { useInbox } from "@/lib/inbox";
 import { useLiveQuery } from "@/lib/live-query";
 import { onLiveEvent, sendTyping } from "@/lib/realtime";
+import { useBrand } from "@/lib/brand";
 import { useSession } from "@/lib/session";
-import { colors, shadow } from "@/lib/theme";
+import { colors } from "@/lib/theme";
 
 const PAGE = 40;
 /** Messages from the same person within five minutes sit under one name. */
@@ -417,6 +418,7 @@ function Composer({
   onError: (message: string | null) => void;
 }) {
   const { api } = useSession();
+  const { accent, accentShadow } = useBrand();
   const [text, setText] = useState(editing?.body ?? "");
   const [caret, setCaret] = useState(text.length);
   const [busy, setBusy] = useState(false);
@@ -440,7 +442,7 @@ function Composer({
               onError(describeError(error_));
             });
           }}
-          style={styles.joinButton}
+          style={[styles.joinButton, { backgroundColor: accent }]}
         >
           <Text style={styles.joinButtonText}>Join</Text>
         </Pressable>
@@ -536,7 +538,11 @@ function Composer({
           accessibilityState={{ disabled: !trimmed || busy }}
           disabled={!trimmed || busy}
           onPress={() => void submit()}
-          style={[styles.send, !trimmed || busy ? styles.sendDisabled : null]}
+          style={[
+            styles.send,
+            { backgroundColor: accent, boxShadow: accentShadow },
+            !trimmed || busy ? styles.sendDisabled : null,
+          ]}
         >
           {busy ? (
             <ActivityIndicator color={colors.ink} />
@@ -644,10 +650,8 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: colors.accent,
     alignItems: "center",
     justifyContent: "center",
-    boxShadow: shadow.accent,
   },
   sendDisabled: { opacity: 0.45, boxShadow: "none" },
   joinBar: {
@@ -664,7 +668,6 @@ const styles = StyleSheet.create({
     height: 40,
     paddingHorizontal: 18,
     borderRadius: 20,
-    backgroundColor: colors.accent,
     justifyContent: "center",
   },
   joinButtonText: { fontSize: 15, fontWeight: "600", color: colors.ink },
