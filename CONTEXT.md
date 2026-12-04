@@ -45,7 +45,7 @@ Creating a new workspace and becoming its first owner. Anyone can do it.
 _Avoid_: register, onboarding, create account (an account is created on sign in too)
 
 **Invite**:
-A link an existing member sends that brings someone into their workspace with a role. Following it signs the person in, creating their user if needed.
+A link an existing member sends that brings someone into their workspace with a role. Following it signs the person in, creating their user if needed. Owners and admins send them: to teammates as admin or staff, and to clients as client members of one company. A link works once and for seven days; resending makes a new one. Inviting a removed member brings back their own membership.
 _Avoid_: invitation email, add user, seat
 
 **Sign in**:
@@ -92,6 +92,10 @@ _Avoid_: funnel, sales board
 **Portal**:
 The client-facing half of the app: their projects, milestones, the client channel, shared files, invoices, documents. Never tasks, internal chat, or the ledger.
 _Avoid_: client dashboard, client area
+
+**Branding**:
+The workspace's name, logo and accent colour, which the portal and invite pages wear instead of Basewyse's. The accent must keep dark text readable on it.
+_Avoid_: theme, skin, white-label (that is the paid edition's fuller version)
 
 ### Work
 

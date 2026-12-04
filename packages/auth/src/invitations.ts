@@ -11,6 +11,7 @@
 // another: the history they made keeps pointing at them (ADR 0002).
 import { createHash, randomBytes } from "node:crypto";
 
+import { withWorkspace } from "@basewyse/db";
 import type { Database } from "@basewyse/db";
 import { company, invitation, membership, user, workspace } from "@basewyse/db/schema";
 import type { BetterAuthPlugin } from "better-auth";
@@ -60,16 +61,27 @@ async function findByToken(db: Database, token: string) {
       status: invitation.status,
       expiresAt: invitation.expiresAt,
       companyId: invitation.companyId,
-      companyName: company.name,
       workspaceName: workspace.name,
       logo: workspace.logo,
       accentColor: workspace.accentColor,
     })
     .from(invitation)
     .innerJoin(workspace, eq(workspace.id, invitation.workspaceId))
-    .leftJoin(company, eq(company.id, invitation.companyId))
     .where(eq(invitation.tokenHash, hashInviteToken(token)));
-  return row;
+  if (!row) {
+    return undefined;
+  }
+  // Companies are workspace data: the server's role reads them only through the workspace's
+  // row-level security (docs/database-roles.md).
+  const { companyId } = row;
+  const companyName = companyId
+    ? ((
+        await withWorkspace(db, row.workspaceId, (tx) =>
+          tx.select({ name: company.name }).from(company).where(eq(company.id, companyId)),
+        )
+      ).at(0)?.name ?? null)
+    : null;
+  return { ...row, companyName };
 }
 
 const notValid = () =>

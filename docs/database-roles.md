@@ -23,8 +23,19 @@ So workspace data such as tasks, companies and projects is reachable only throug
 - **Your own Postgres (Neon and others):** set `MIGRATION_DATABASE_URL` to the owner's address, `APP_DATABASE_PASSWORD`, and `DATABASE_URL=postgres://basewyse_server:<that password>@<host>/<db>`. The owner must be allowed to create roles (`CREATEROLE`). Nothing needs `BYPASSRLS`.
 - **Development:** `apps/app/.env.local` may keep pointing `DATABASE_URL` at the owner, which is simpler. To run as production does, follow the commented lines in `apps/app/.env.example`.
 
+## Client members
+
+A client member's transaction also sets `app.client_company_id` to their company (`withWorkspace(db, workspaceId, fn, { client: true, clientCompanyId })`; a client with no company gets the nil UUID, which matches nothing). Every workspace table then has a RESTRICTIVE policy for `basewyse_app` on top of `inWorkspace`, so a row must pass both:
+
+- `forClients(name, visible)` in `packages/db/src/schema/rls.ts`: the row is visible when `app.client_company_id` is unset (anyone who does the work) or `visible` holds. `notForClients(name)` hides the whole table from clients.
+- Clients see their own company, its projects and their members, the client channels of those projects with their messages, reads and mentions, the company's sent invoices with their lines and payments, and the journal entries and lines behind those invoices (so paid and owed add up), and the ledger accounts that belong to their company or to none. Tasks, deals, invoice numbering, channel membership and invitations are hidden. `membership_client` shows them their own company's client members and everyone who is not a client, so names in a client channel resolve.
+
+`packages/api/test/portal.test.ts` checks these policies with raw queries as a client, apart from the API's own checks.
+
+`membership.company_id` and `invitation.company_id` reference `company`, but those foreign keys are written by hand at the end of `0010_portal.sql` rather than in the schema: declaring them would make `auth.ts` and `project.ts` import each other. Keep them when regenerating migrations.
+
 ## Adding a table
 
-- A workspace table: a row-level security policy for `basewyse_app` in its schema (`inWorkspace` in `packages/db/src/schema/rls.ts`) and a grant to `basewyse_app` in its migration. No grant to `basewyse_server`.
+- A workspace table: a row-level security policy for `basewyse_app` in its schema (`inWorkspace` in `packages/db/src/schema/rls.ts`), a `forClients` or `notForClients` policy saying what client members see of it, and a grant to `basewyse_app` in its migration. No grant to `basewyse_server`.
 - A table Better Auth manages: a grant to `basewyse_server` and, if row-level security is on, a `serverManages` policy.
 - An append-only table, such as the ledger's `journal_entry` and `journal_line` and `payment`: grant `basewyse_app` only `SELECT, INSERT`, and add a trigger that refuses updates and deletes to every role (see `0009_money.sql`).
