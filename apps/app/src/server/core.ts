@@ -7,7 +7,7 @@ import type { Auth, AuthDeps } from "@basewyse/auth";
 import { getDatabase } from "@basewyse/db";
 import { Redis } from "ioredis";
 
-import { sendMagicLinkEmail } from "./mail.ts";
+import { sendInvitationEmail, sendMagicLinkEmail } from "./mail.ts";
 
 function env(name: string, fallback?: string) {
   const value = process.env[name] ?? fallback;
@@ -47,6 +47,9 @@ export function makeAuth(plugins: AuthDeps["plugins"] = []): Auth {
     baseURL: baseURL(),
     secret: env("BETTER_AUTH_SECRET"),
     sendMagicLink: sendMagicLinkEmail,
+    // Owners' and admins' People screens hear about it at once.
+    onMemberJoined: ({ workspaceId, membershipId }) =>
+      valkeyPublisher(getRedis()).publish({ type: "member.joined", workspaceId, membershipId }),
     plugins,
   });
 }
@@ -60,5 +63,11 @@ export function getPlainAuth() {
 }
 
 export function apiContext(headers: Headers, auth: Auth): ApiContext {
-  return { headers, auth, database: getDatabase(), realtime: valkeyPublisher(getRedis()) };
+  return {
+    headers,
+    auth,
+    database: getDatabase(),
+    realtime: valkeyPublisher(getRedis()),
+    mail: { sendInvitation: (mail) => sendInvitationEmail(mail, baseURL()) },
+  };
 }

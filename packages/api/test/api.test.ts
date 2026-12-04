@@ -115,6 +115,7 @@ describe("inbox and tasks", () => {
         realtime: {
           publish: () => Promise.reject(new Error("Valkey is down")),
         },
+        mail: { sendInvitation: async () => {} },
       },
     });
     await api.workspace.create({ name: "Offline" });

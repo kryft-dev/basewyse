@@ -3,6 +3,18 @@ import type { createDatabase } from "@basewyse/db";
 
 import type { Publisher } from "./realtime.ts";
 
+/** An invite to send: its link is `<instance>/invite?token=<token>` (docs/api.md). */
+export interface InvitationMail {
+  email: string;
+  token: string;
+  workspaceName: string;
+  invitedByName: string;
+  role: "admin" | "staff" | "client";
+  /** For a client: the company they will see the portal for. */
+  companyName: string | null;
+  expiresAt: Date;
+}
+
 /** What every procedure gets. The web app, the phone app and the public API all build it the same way. */
 export interface ApiContext {
   /** The request's headers: Better Auth reads the session cookie or bearer token from them. */
@@ -10,4 +22,6 @@ export interface ApiContext {
   auth: Auth;
   database: ReturnType<typeof createDatabase>;
   realtime: Publisher;
+  /** Email the API sends itself. Sign-in links go through Better Auth instead. */
+  mail: { sendInvitation: (mail: InvitationMail) => Promise<void> };
 }

@@ -19,7 +19,12 @@ export async function findMembership(
   userId: string,
 ) {
   const [row] = await database.db
-    .select({ id: membership.id, role: membership.role, name: user.name })
+    .select({
+      id: membership.id,
+      role: membership.role,
+      name: user.name,
+      companyId: membership.companyId,
+    })
     .from(membership)
     .innerJoin(user, eq(user.id, membership.userId))
     .where(
@@ -50,12 +55,14 @@ export const workspaceProcedure = authed.use(async ({ context, next }) => {
   if (!row) {
     throw new ORPCError("FORBIDDEN", { message: "You are not a member of this workspace." });
   }
+  // A client member's queries run scoped to their company too (ADR 0003, docs/database-roles.md).
+  const scope = isClient(row.role) ? { client: true, clientCompanyId: row.companyId } : {};
   return next({
     context: {
       workspaceId,
       membership: row,
       inWorkspace: <T>(fn: Parameters<typeof context.database.withWorkspace<T>>[1]) =>
-        context.database.withWorkspace(workspaceId, fn),
+        context.database.withWorkspace(workspaceId, fn, scope),
     },
   });
 });
@@ -66,6 +73,20 @@ const WORK_ROLES = new Set(["owner", "admin", "staff"]);
 /** Better Auth keeps a membership's roles as one comma-separated string. */
 export const doesTheWork = (role: string) =>
   role.split(",").some((one) => WORK_ROLES.has(one.trim()));
+
+/**
+ * Whether a membership's role makes it a client member: one who sees the portal only. Anyone who
+ * also holds a role that does the work counts as doing the work.
+ */
+export const isClient = (role: string) => !doesTheWork(role);
+
+/** Procedures of the portal (CONTEXT.md, Portal): client members only. */
+export const portalProcedure = workspaceProcedure.use(({ context, next }) => {
+  if (!isClient(context.membership.role)) {
+    throw new ORPCError("FORBIDDEN", { message: "The portal is for client members." });
+  }
+  return next();
+});
 
 /** Procedures on the workspace's own work, such as tasks: owners, admins and staff, not clients. */
 export const staffProcedure = workspaceProcedure.use(({ context, next }) => {

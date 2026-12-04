@@ -15,7 +15,8 @@
     "better-auth": "catalog:",
     "drizzle-orm": "catalog:",
     "ioredis": "catalog:",
-    "nodemailer": "catalog:"
+    "nodemailer": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",

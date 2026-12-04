@@ -5,7 +5,8 @@
 // - Owners and admins handle money: every procedure here is a moneyProcedure.
 // - Staff see none of it. The glossary gives them the projects and tasks they are on and their own
 //   earnings, which come later with pay rules; invoices and what clients owe are not theirs.
-// - Client members see none of it yet. Their own invoices come with the portal (ADR 0003).
+// - Client members see none of it here. The portal shows them their own company's invoices once
+//   they are sent (portal.ts), and they hear `invoice.changed` for those.
 //
 // How it posts (every amount in the invoice's currency, nothing converted):
 // - Sending an invoice gives it the next number and posts: debit the company's receivable, credit
@@ -38,7 +39,7 @@ import type { ApiContext } from "./context.ts";
 import { Currency, Day, ValueMinor } from "./pipeline.ts";
 import { activeMember, workspaceProcedure } from "./procedures.ts";
 import type { Caller } from "./work.ts";
-import { announce, CompanyRef, displayName, leadsWorkspace, Person } from "./work.ts";
+import { announce, clientsOf, CompanyRef, displayName, leadsWorkspace, Person } from "./work.ts";
 
 /** Procedures on the workspace's money: owners and admins only. */
 export const moneyProcedure = workspaceProcedure.use(({ context, next }) => {
@@ -57,7 +58,7 @@ const InvoiceState = z.enum(INVOICE_STATES);
 const Method = z.enum(paymentMethod.enumValues);
 
 /** An amount in one currency. Totals across currencies are lists of these, never one sum. */
-const Amount = z.object({ currency: z.string(), minor: z.number().int() });
+export const Amount = z.object({ currency: z.string(), minor: z.number().int() });
 type Amount = z.infer<typeof Amount>;
 
 export const InvoiceSummary = z.object({
@@ -308,7 +309,7 @@ export async function overdueInvoices(tx: Transaction) {
     .sort((a, b) => (a.dueOn ?? "").localeCompare(b.dueOn ?? ""));
 }
 
-async function loadPage(tx: Transaction, invoiceId: string): Promise<InvoicePage> {
+export async function loadPage(tx: Transaction, invoiceId: string): Promise<InvoicePage> {
   const [summary] = await loadInvoices(tx, eq(invoice.id, invoiceId));
   if (!summary) {
     throw new ORPCError("NOT_FOUND", { message: "No such invoice in this workspace." });
@@ -505,7 +506,10 @@ async function changeInvoice(
 ) {
   const { page, to } = await context.inWorkspace(async (tx) => {
     const invoiceId = await change(tx);
-    return { page: await loadPage(tx, invoiceId), to: await moneyReaders(tx) };
+    const page = await loadPage(tx, invoiceId);
+    // Once sent, it is in its company's portal too, so their client members hear of it.
+    const clients = page.number === null ? [] : await clientsOf(tx, page.company.id);
+    return { page, to: [...(await moneyReaders(tx)), ...clients] };
   });
   await announceInvoice(context, page.id, to);
   return page;

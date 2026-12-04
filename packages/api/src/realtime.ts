@@ -10,7 +10,23 @@ export type WorkspaceEvent =
   | { type: "company.changed"; workspaceId: string; companyId: string }
   | { type: "deal.changed"; workspaceId: string; dealId: string }
   /** The hub also closes the removed member's own sockets when it delivers this. */
-  | { type: "member.removed"; workspaceId: string; membershipId: string };
+  | { type: "member.removed"; workspaceId: string; membershipId: string }
+  /** Someone accepted an invite: a new member, or a removed one back. */
+  | { type: "member.joined"; workspaceId: string; membershipId: string }
+  /** An invite was sent, sent again or cancelled. Owners and admins refetch `invitation.list`. */
+  | { type: "invitation.changed"; workspaceId: string };
+
+/**
+ * Events for client members (docs/api.md). The events above go to everyone who does the work and
+ * never to a client's socket; a client hears about their own company's projects through these,
+ * addressed by `to` like chat events.
+ */
+export type PortalEvent = {
+  type: "project.changed";
+  workspaceId: string;
+  projectId: string;
+  to: Array<string>;
+};
 
 /**
  * Chat events (docs/api.md). They name a channel, so they go only to the people who may read it:
@@ -25,8 +41,9 @@ export type ChannelEvent = { workspaceId: string; channelId: string; to: Array<s
 );
 
 /**
- * Money events (docs/api.md) go only to owners and admins, the people who handle money: `to`
- * lists their memberships, as with chat events.
+ * Money events (docs/api.md) go only to owners and admins, the people who handle money, and, once
+ * an invoice is sent, to the client members of its company: `to` lists their memberships, as with
+ * chat events.
  */
 export type MoneyEvent = {
   type: "invoice.changed";
@@ -35,7 +52,7 @@ export type MoneyEvent = {
   to: Array<string>;
 };
 
-export type RealtimeEvent = WorkspaceEvent | ChannelEvent | MoneyEvent;
+export type RealtimeEvent = WorkspaceEvent | ChannelEvent | MoneyEvent | PortalEvent;
 
 /** The Valkey channel for one workspace. App instances fan events out to their sockets from here (ADR 0008). */
 export const workspaceChannel = (workspaceId: string) => `basewyse:workspace:${workspaceId}`;

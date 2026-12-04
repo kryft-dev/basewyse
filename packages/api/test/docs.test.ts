@@ -13,6 +13,7 @@ const get = async (path: string) => {
       auth,
       database,
       realtime: { publish: async () => {} },
+      mail: { sendInvitation: async () => {} },
     },
   });
   return response;

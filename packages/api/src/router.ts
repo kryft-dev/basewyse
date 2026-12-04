@@ -5,7 +5,10 @@ import { z } from "zod";
 
 import { createGeneralChannel } from "./channels.ts";
 import { channelProcedures, MentionItem, mentionsFor, messageProcedures } from "./chat.ts";
+import { brandProcedures } from "./brand.ts";
+import { invitationProcedures, listPeople } from "./invitations.ts";
 import { removeMember } from "./members.ts";
+import { portalProcedures } from "./portal.ts";
 import {
   InvoiceSummary,
   invoiceProcedures,
@@ -115,6 +118,9 @@ export const router = {
           .orderBy(workspace.createdAt),
       ),
 
+    brand: brandProcedures.brand,
+    update: brandProcedures.update,
+
     /** Switches the caller's session to another workspace they are a member of. */
     setActive: authed
       .route({ method: "POST", path: "/workspaces/active", summary: "Switch workspace" })
@@ -165,7 +171,9 @@ export const router = {
   },
 
   myWork,
-  member: { ...member, remove: removeMember },
+  member: { ...member, remove: removeMember, people: listPeople },
+  invitation: invitationProcedures,
+  portal: portalProcedures,
   company: companyProcedures,
   project: projectProcedures,
   task: taskProcedures,

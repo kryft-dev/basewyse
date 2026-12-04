@@ -59,6 +59,37 @@ export async function announce(context: ApiContext, event: RealtimeEvent) {
   }
 }
 
+/**
+ * The client members of a company: the people who see its projects, client channels and sent
+ * invoices in the portal (ADR 0003). Events about those go to them too.
+ */
+export async function clientsOf(tx: Transaction, companyId: string | null) {
+  if (!companyId) {
+    return [];
+  }
+  const rows = await tx
+    .select({ id: membership.id, role: membership.role })
+    .from(membership)
+    .where(and(activeMember, eq(membership.companyId, companyId)));
+  return rows.filter((one) => !doesTheWork(one.role)).map((one) => one.id);
+}
+
+/**
+ * Tells sockets a project changed: everyone who does the work, and the client members of its
+ * company, who hear it addressed to them alone (docs/api.md).
+ */
+async function announceProject(
+  context: ApiContext,
+  workspaceId: string,
+  projectId: string,
+  clients: Array<string>,
+) {
+  await announce(context, { type: "project.changed", workspaceId, projectId });
+  if (clients.length > 0) {
+    await announce(context, { type: "project.changed", workspaceId, projectId, to: clients });
+  }
+}
+
 const LEAD_ROLES = new Set(["owner", "admin"]);
 
 /** Owners and admins run the whole workspace. Better Auth keeps roles as one comma-separated string. */
@@ -131,7 +162,8 @@ const ProjectPage = ProjectSummary.extend({
 /** The caller, as the procedures below need them. */
 export interface Caller {
   workspaceId: string;
-  membership: { id: string; role: string };
+  /** `companyId` is a client member's company (ADR 0003); null for everyone who does the work. */
+  membership: { id: string; role: string; companyId?: string | null };
 }
 
 /** Loads tasks matching `where`, with their creator, assignees and project. */
@@ -587,14 +619,10 @@ export const projectProcedures = {
           id: row.id,
           companyId: input.companyId ?? null,
         });
-        return row;
+        return { id: row.id, clients: await clientsOf(tx, input.companyId ?? null) };
       });
-      await announce(context, {
-        type: "project.changed",
-        workspaceId: context.workspaceId,
-        projectId: created.id,
-      });
-      return created;
+      await announceProject(context, context.workspaceId, created.id, created.clients);
+      return { id: created.id };
     }),
 
   /** Renames a project or changes its status. Its managers, owners and admins. */
@@ -603,7 +631,7 @@ export const projectProcedures = {
     .input(z.object({ id: z.uuid(), name: Name.optional(), status: ProjectStatus.optional() }))
     .output(z.object({ id: z.uuid() }))
     .handler(async ({ input, context }) => {
-      await context.inWorkspace(async (tx) => {
+      const clients = await context.inWorkspace(async (tx) => {
         const access = await projectAccess(tx, context, input.id);
         if (!access.canManage) {
           throw new ORPCError("FORBIDDEN", { message: "Only the project's managers can do that." });
@@ -614,12 +642,10 @@ export const projectProcedures = {
             .set({ name: input.name, status: input.status })
             .where(eq(project.id, input.id));
         }
+        // Its name and status show in the portal.
+        return clientsOf(tx, access.row.companyId);
       });
-      await announce(context, {
-        type: "project.changed",
-        workspaceId: context.workspaceId,
-        projectId: input.id,
-      });
+      await announceProject(context, context.workspaceId, input.id, clients);
       return { id: input.id };
     }),
 

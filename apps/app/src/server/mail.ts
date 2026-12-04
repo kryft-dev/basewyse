@@ -1,3 +1,4 @@
+import type { InvitationMail } from "@basewyse/api";
 import type { MagicLinkMail } from "@basewyse/auth";
 import nodemailer from "nodemailer";
 import type { Transporter } from "nodemailer";
@@ -49,6 +50,41 @@ export async function sendMagicLinkEmail({ email, url }: MagicLinkMail) {
 <p style="margin:0 0 24px;font-size:15px;line-height:1.5;color:rgba(20,20,22,.7)">The link works once, for 15 minutes.</p>
 <a href="${escapeHtml(link)}" style="display:inline-block;padding:12px 22px;border-radius:22px;background:#F2542D;color:#141416;font-weight:600;text-decoration:none">Sign in</a>
 <p style="margin:24px 0 0;font-size:13px;line-height:1.5;color:rgba(20,20,22,.58)">If you did not ask for this, ignore this email.</p>
+</div></body></html>`,
+  });
+}
+
+const ROLE_WORDS = {
+  admin: "an admin",
+  staff: "a member of staff",
+  client: "a client",
+} as const;
+
+/**
+ * The invite email (CONTEXT.md, Invite). Its link opens the invite page, which shows what the
+ * invite is for and accepts it only when the person says so, so a mail scanner that follows
+ * links cannot spend it.
+ */
+export async function sendInvitationEmail(mail: InvitationMail, instance: string) {
+  const link = `${instance}/invite?token=${encodeURIComponent(mail.token)}`;
+  const as =
+    mail.role === "client" && mail.companyName
+      ? `to see ${mail.companyName}'s projects, invoices and conversations`
+      : `as ${ROLE_WORDS[mail.role]}`;
+  const days = Math.max(1, Math.round((mail.expiresAt.getTime() - Date.now()) / 86_400_000));
+  const heading = `Join ${mail.workspaceName}`;
+  const line = `${mail.invitedByName} invited you to ${mail.workspaceName} ${as}.`;
+  await getTransport().sendMail({
+    from: process.env.SMTP_FROM ?? "Basewyse <basewyse@localhost>",
+    to: mail.email,
+    subject: `${mail.invitedByName} invited you to ${mail.workspaceName}`,
+    text: `${line}\n\nAccept the invite:\n\n${link}\n\nThe link works once, for ${days} days. If you did not expect it, ignore this email.`,
+    html: `<!doctype html><html><body style="margin:0;padding:32px;background:#F6F5F1;font-family:Geist,Helvetica,Arial,sans-serif;color:#141416">
+<div style="max-width:440px;margin:0 auto;padding:32px;border-radius:28px;background:#FFFFFF">
+<p style="margin:0 0 8px;font-size:22px;font-weight:700;letter-spacing:-0.02em">${escapeHtml(heading)}</p>
+<p style="margin:0 0 24px;font-size:15px;line-height:1.5;color:rgba(20,20,22,.7)">${escapeHtml(line)}</p>
+<a href="${escapeHtml(link)}" style="display:inline-block;padding:12px 22px;border-radius:22px;background:#F2542D;color:#141416;font-weight:600;text-decoration:none">Accept the invite</a>
+<p style="margin:24px 0 0;font-size:13px;line-height:1.5;color:rgba(20,20,22,.58)">The link works once, for ${days} days. If you did not expect it, ignore this email.</p>
 </div></body></html>`,
   });
 }

@@ -22,7 +22,7 @@ import { getPlainAuth, getRedis, newRedisConnection, trustedOrigins } from "./co
 interface Peer {
   id: string;
   request: Request;
-  context: { workspaceId?: unknown; membershipId?: unknown };
+  context: { workspaceId?: unknown; membershipId?: unknown; client?: unknown };
   send: (data: string) => void;
   close: (code?: number, reason?: string) => void;
 }
@@ -74,6 +74,8 @@ function hubPeer(peer: Peer) {
     id: peer.id,
     workspaceId,
     membershipId,
+    // A client member's socket hears only what is addressed to them (docs/api.md).
+    client: peer.context.client === true,
     send: (data: string) => peer.send(data),
     close: () => peer.close(POLICY_VIOLATION, "You were removed from this workspace."),
   };
@@ -114,7 +116,13 @@ export default defineWebSocketHandler({
     if (!access.ok) {
       throw new Response(access.message, { status: access.status });
     }
-    return { context: { workspaceId: access.workspaceId, membershipId: access.membershipId } };
+    return {
+      context: {
+        workspaceId: access.workspaceId,
+        membershipId: access.membershipId,
+        client: access.client,
+      },
+    };
   },
 
   open(peer) {

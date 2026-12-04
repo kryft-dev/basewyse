@@ -4,7 +4,7 @@ import { membership } from "@basewyse/db/schema";
 import { createRouterClient, ORPCError } from "@orpc/server";
 import { Redis } from "ioredis";
 
-import type { RealtimeEvent } from "../src/index.ts";
+import type { InvitationMail, RealtimeEvent } from "../src/index.ts";
 import { router } from "../src/index.ts";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -20,6 +20,8 @@ if (!databaseUrl || !redisUrl) {
 export const database = createDatabase(databaseUrl);
 export const redis = new Redis(redisUrl);
 export const events: Array<RealtimeEvent> = [];
+/** Every invite the API emailed, newest last. */
+export const invites: Array<InvitationMail> = [];
 
 export const auth = createAuth({
   db: database.db,
@@ -59,6 +61,11 @@ export function clientFor(headers: Headers) {
       realtime: {
         publish: async (event) => {
           events.push(event);
+        },
+      },
+      mail: {
+        sendInvitation: async (mail) => {
+          invites.push(mail);
         },
       },
     },

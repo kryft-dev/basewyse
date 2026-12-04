@@ -6,9 +6,9 @@
 // - A private general channel: its members only. Owners and admins too only once they are put in.
 // - A project's internal and client channels: the people on the project, and owners and admins,
 //   who see every project.
-// - Client members: nothing yet. The client channel is the one they will read, through the
-//   portal, for their own company's projects (ADR 0003). Until the portal exists `clientReaches`
-//   keeps them out; the client channel is still marked on screen so nobody forgets who will read it.
+// - Client members: the client channels of their own company's projects, through the portal
+//   (ADR 0003, `clientReaches`), and nothing else. They post there, and are among its readers, so
+//   the agency hears them live. The client channel is marked on screen so nobody forgets they read it.
 //
 // Realtime events about a channel go only to its readers (`channelReaders`), never workspace-wide.
 import type { Transaction } from "@basewyse/db";
@@ -30,7 +30,13 @@ import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 
 import type { ApiContext } from "./context.ts";
-import { activeMember, doesTheWork, staffProcedure, workspaceProcedure } from "./procedures.ts";
+import {
+  activeMember,
+  doesTheWork,
+  isClient,
+  staffProcedure,
+  workspaceProcedure,
+} from "./procedures.ts";
 import type { ChannelEvent } from "./realtime.ts";
 import type { Caller } from "./work.ts";
 import { announce, CompanyRef, displayName, leadsWorkspace, Person } from "./work.ts";
@@ -102,16 +108,22 @@ const MentionIds = z.array(z.uuid()).max(50);
 // Access
 
 /**
- * Whether a client member reaches a channel. The client channel of their company's projects will
- * open to them with the portal (CONTEXT.md, Portal; ADR 0003). Until then, none.
+ * The channels a client member reaches, as a condition on `channel`: the client channel of each of
+ * their own company's projects (CONTEXT.md, Client channel and Portal; ADR 0003). Nothing else,
+ * and nothing at all for a client with no company. Row-level security says the same underneath.
  */
-export const clientReaches = (_caller: Caller, _row: typeof channel.$inferSelect) => false;
+export function clientReaches(caller: Caller): SQL {
+  const companyId = caller.membership.companyId;
+  if (!companyId) {
+    return sql`false`;
+  }
+  return sql`(${channel.kind} = 'client' and exists (select 1 from ${project} where ${project.id} = ${channel.projectId} and ${project.companyId} = ${companyId}))`;
+}
 
 /** The channels the caller may read, as a condition on `channel`. */
 export function readableBy(caller: Caller): SQL {
-  if (!doesTheWork(caller.membership.role)) {
-    // Clients: see clientReaches. The portal will widen this to their company's client channels.
-    return sql`false`;
+  if (isClient(caller.membership.role)) {
+    return clientReaches(caller);
   }
   const me = caller.membership.id;
   const general = sql`(${channel.kind} = 'general' and (not ${channel.isPrivate} or exists (select 1 from ${channelMember} where ${channelMember.channelId} = ${channel.id} and ${channelMember.membershipId} = ${me})))`;
@@ -145,7 +157,11 @@ export async function channelAccess(
   if (!found) {
     throw new ORPCError("NOT_FOUND", { message: "No such channel in this workspace." });
   }
-  const joined = found.row.kind === "general" ? found.member : found.onProject;
+  // A client is in their company's client channels by being the client (ADR 0003).
+  const joined =
+    found.row.kind === "general"
+      ? found.member
+      : found.onProject || isClient(caller.membership.role);
   // A general channel takes posts from its members; a project's channels from everyone who reads them.
   const canPost = found.row.kind === "general" ? found.member : true;
   return { row: found.row, joined, canPost };
@@ -159,6 +175,15 @@ export async function channelReaders(
   tx: Transaction,
   row: Pick<typeof channel.$inferSelect, "id" | "kind" | "isPrivate" | "projectId">,
 ): Promise<Array<{ id: string; name: string }>> {
+  // A client channel is also read by the client members of the project's company.
+  const [ofProject] =
+    row.kind === "client" && row.projectId
+      ? await tx
+          .select({ companyId: project.companyId })
+          .from(project)
+          .where(eq(project.id, row.projectId))
+      : [];
+  const clientCompany = ofProject?.companyId ?? null;
   const inChannel = sql<boolean>`exists (select 1 from ${channelMember} where ${channelMember.channelId} = ${row.id} and ${channelMember.membershipId} = ${membership.id})`;
   const onProject = row.projectId
     ? sql<boolean>`exists (select 1 from ${projectMember} where ${projectMember.projectId} = ${row.projectId} and ${projectMember.membershipId} = ${membership.id})`
@@ -167,6 +192,7 @@ export async function channelReaders(
     .select({
       id: membership.id,
       role: membership.role,
+      companyId: membership.companyId,
       name: user.name,
       email: user.email,
       inChannel,
@@ -178,9 +204,9 @@ export async function channelReaders(
     .orderBy(asc(membership.createdAt));
   return rows
     .filter((one) => {
-      // Clients read no channel until the portal opens (clientReaches).
-      if (!doesTheWork(one.role)) {
-        return false;
+      // Clients read their own company's client channels and nothing else (clientReaches).
+      if (isClient(one.role)) {
+        return clientCompany !== null && one.companyId === clientCompany;
       }
       if (row.kind === "general") {
         return !row.isPrivate || one.inChannel;
@@ -215,7 +241,11 @@ async function announceToReaders(
 const shownName = sql<string>`case when ${channel.kind} = 'general' then ${channel.name} else ${project.name} end`;
 
 /** Channels matching `where`, with the caller's unread and mention counts. */
-async function loadChannels(tx: Transaction, caller: Caller, where: SQL): Promise<Array<Channel>> {
+export async function loadChannels(
+  tx: Transaction,
+  caller: Caller,
+  where: SQL,
+): Promise<Array<Channel>> {
   const me = caller.membership.id;
   const mine = and(eq(channelMember.channelId, channel.id), eq(channelMember.membershipId, me));
   const onProject = and(
@@ -257,9 +287,14 @@ async function loadChannels(tx: Transaction, caller: Caller, where: SQL): Promis
   }));
 }
 
-/** The channels the caller is in: general channels they joined or were put in, and their projects'. */
+/**
+ * The channels the caller is in: general channels they joined or were put in, and their projects'.
+ * A client is in every channel they reach.
+ */
 const inChannel = (caller: Caller) =>
-  sql`((${channel.kind} = 'general' and exists (select 1 from ${channelMember} where ${channelMember.channelId} = ${channel.id} and ${channelMember.membershipId} = ${caller.membership.id})) or (${channel.kind} <> 'general' and exists (select 1 from ${projectMember} where ${projectMember.projectId} = ${channel.projectId} and ${projectMember.membershipId} = ${caller.membership.id})))`;
+  isClient(caller.membership.role)
+    ? clientReaches(caller)
+    : sql`((${channel.kind} = 'general' and exists (select 1 from ${channelMember} where ${channelMember.channelId} = ${channel.id} and ${channelMember.membershipId} = ${caller.membership.id})) or (${channel.kind} <> 'general' and exists (select 1 from ${projectMember} where ${projectMember.projectId} = ${channel.projectId} and ${projectMember.membershipId} = ${caller.membership.id})))`;
 
 /** Messages matching `where`, with their authors and mentions, oldest first. */
 async function loadMessages(
@@ -793,7 +828,7 @@ export async function typingEvent(
 ): Promise<ChannelEvent | null> {
   return database.withWorkspace(workspaceId, async (tx) => {
     const [me] = await tx
-      .select({ id: membership.id, role: membership.role })
+      .select({ id: membership.id, role: membership.role, companyId: membership.companyId })
       .from(membership)
       .where(and(activeMember, eq(membership.id, membershipId)));
     if (!me) {

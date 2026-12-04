@@ -11,6 +11,8 @@ export interface HubPeer {
   id: string;
   workspaceId: string;
   membershipId: string;
+  /** A client member's socket: it gets only the events addressed to it (docs/api.md). */
+  client?: boolean;
   send: (data: string) => void;
   /** Ends the socket, for a member who was removed from the workspace. */
   close?: () => void;
@@ -73,8 +75,9 @@ export function createHub(options: {
 
     /**
      * Delivers one published event to this instance's sockets. Workspace events go to every
-     * socket in the workspace. Channel events carry `to`, the channel's readers, and go to their
-     * sockets only, without the list; a typing event skips the typist's own sockets.
+     * socket in the workspace but clients'. Channel, money and portal events carry `to`, the
+     * people who may see what they name, and go to their sockets only, without the list; a
+     * typing event skips the typist's own sockets.
      */
     deliver(raw: string) {
       let parsed: unknown;
@@ -98,8 +101,11 @@ export function createHub(options: {
         if (ADDRESSED_EVENT.test(event.type)) {
           return;
         }
+        // Workspace events name tasks, deals and projects of every company, so never to clients.
         for (const peer of peers.values()) {
-          sendTo(peer, raw);
+          if (!peer.client) {
+            sendTo(peer, raw);
+          }
         }
         // A removed member loses the socket at once, not at its next recheck (ADR 0002).
         if (event.type === "member.removed" && event.membershipId) {
