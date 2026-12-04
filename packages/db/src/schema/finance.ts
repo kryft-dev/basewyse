@@ -227,3 +227,33 @@ export const entryReceipt = pgTable(
     ),
   ],
 );
+
+/**
+ * A yearly revenue target (CONTEXT.md, Target), in the workspace's reporting currency: what the
+ * finance dashboard measures gross revenue against.
+ */
+export const revenueTarget = pgTable(
+  "revenue_target",
+  {
+    workspaceId: workspaceId(),
+    year: integer("year").notNull(),
+    currency: text("currency").notNull(),
+    amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
+    note: text("note").default("").notNull(),
+    setById: uuid("set_by_id").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    primaryKey({ name: "revenue_target_pkey", columns: [t.workspaceId, t.year] }),
+    check("revenue_target_amount_check", sql`${t.amountMinor} > 0`),
+    check("revenue_target_year_check", sql`${t.year} between 2000 and 2200`),
+    foreignKey({
+      name: "revenue_target_set_by_fk",
+      columns: [t.workspaceId, t.setById],
+      foreignColumns: [membership.workspaceId, membership.id],
+    }),
+    inWorkspace("revenue_target_in_workspace", t.workspaceId),
+    notForClients("revenue_target_client"),
+    forStaff("revenue_target_staff", seesBooks),
+  ],
+);

@@ -10,6 +10,7 @@ import { brandProcedures } from "./brand.ts";
 import { financeProcedures, fxProcedures } from "./finance.ts";
 import { ledgerProcedures, periodProcedures } from "./books.ts";
 import { taxProcedures } from "./tax.ts";
+import { reportProcedures, targetProcedures } from "./reports.ts";
 import { billProcedures, expenseProcedures, subscriptionProcedures } from "./expenses.ts";
 import { invitationProcedures, listPeople } from "./invitations.ts";
 import { removeMember } from "./members.ts";
@@ -277,6 +278,8 @@ export const router = {
   bill: billProcedures,
   subscription: subscriptionProcedures,
   tax: taxProcedures,
+  report: reportProcedures,
+  target: targetProcedures,
   template: templateProcedures,
   party: partyProcedures,
   audit: auditProcedures,

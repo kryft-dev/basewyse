@@ -47,6 +47,7 @@ import {
   fxRate,
   periodEvent,
   periodLock,
+  revenueTarget,
 } from "./finance.ts";
 import { auditEvent, partyRestricted, restrictedKind } from "./parties.ts";
 import {
@@ -133,6 +134,7 @@ export const schema = {
   periodLock,
   periodEvent,
   entryReceipt,
+  revenueTarget,
   expense,
   expenseLine,
   vendorBill,

@@ -106,7 +106,7 @@ const DEFINITIONS = {
     label: "See everyone's sales figures",
     reserved: true,
   },
-  "targets.manage": { area: "sales", label: "Set targets", reserved: true },
+  "targets.manage": { area: "sales", label: "Set revenue targets" },
 
   // Projects and tasks
   "project.view.project": { area: "work", label: "See the projects they are on" },
@@ -149,7 +149,7 @@ const DEFINITIONS = {
     area: "money",
     label: "Record fees, conversions and withholding",
   },
-  "receivable.writeoff": { area: "money", label: "Write off what is owed", reserved: true },
+  "receivable.writeoff": { area: "money", label: "Write off what is owed" },
 
   // Ledger and reports
   "ledger.view": { area: "ledger", label: "Read the ledger" },
@@ -170,8 +170,8 @@ const DEFINITIONS = {
     label: "Reopen a closed month",
     ownerOnly: true,
   },
-  "reports.financial.view": { area: "ledger", label: "Read financial reports", reserved: true },
-  "reports.export": { area: "ledger", label: "Export reports", reserved: true },
+  "reports.financial.view": { area: "ledger", label: "Read financial reports" },
+  "reports.export": { area: "ledger", label: "Export reports" },
   "budget.manage": { area: "ledger", label: "Set budgets", reserved: true },
   "funds.manage": { area: "ledger", label: "Manage funds and reserves", reserved: true },
 

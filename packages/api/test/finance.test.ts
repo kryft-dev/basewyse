@@ -587,3 +587,115 @@ describe("tax as data", () => {
     expect((await owner.tax.createTasks({ months: 2 })).added).toEqual([]);
   });
 });
+
+describe("statements and the dashboard", () => {
+  it("reads correct statements from a small fixture", async () => {
+    const { owner, oro, join } = await pakistaniAgency();
+    await owner.ledger.accounts.seed({ template: "agency_pk" });
+    const accounts = await owner.ledger.accounts.list();
+    const id = (code: string) => accounts.find((one) => one.code === code)!.id;
+    const year = day(0).slice(0, 4);
+    const on = (month: string, dayOf: string) => {
+      const date = `${year}-${month}-${dayOf}`;
+      return date > day(0) ? day(0) : date;
+    };
+    await owner.fx.set({ currency: "USD", on: `${year}-01-01`, rate: "280" });
+    // Partners put in 1,000,000 PKR.
+    await owner.ledger.post({
+      postedOn: on("01", "05"),
+      memo: "Capital",
+      lines: [
+        { accountId: id("bank"), currency: "PKR", amountMinor: 100_000_000 },
+        { accountId: id("capital"), currency: "PKR", amountMinor: -100_000_000 },
+      ],
+    });
+    // An invoice of 1,000 USD (280,000 PKR), paid through a platform, converted at 282.
+    const draft = await owner.invoice.create({
+      companyId: oro.id,
+      currency: "USD",
+      lines: [{ description: "Build", quantity: 1, unitPriceMinor: 100_000 }],
+    });
+    await owner.invoice.send({ id: draft.id, issuedOn: on("01", "10") });
+    await owner.payment.record({
+      invoiceId: draft.id,
+      amountMinor: 100_000,
+      receivedOn: on("01", "20"),
+      route: "Platform",
+      legs: [
+        { kind: "platform_fee", currency: "USD", amountMinor: 10_000 },
+        { kind: "conversion", toCurrency: "PKR", toMinor: 25_380_000 },
+      ],
+    });
+    // Hosting paid from the bank: 50,000 PKR.
+    await owner.ledger.post({
+      postedOn: on("01", "25"),
+      memo: "Hosting",
+      lines: [
+        { accountId: id("exp:legal"), currency: "PKR", amountMinor: 5_000_000 },
+        { accountId: id("bank"), currency: "PKR", amountMinor: -5_000_000 },
+      ],
+      receipts: [receipt()],
+    });
+    // A second invoice, unpaid and late.
+    const late = await owner.invoice.create({
+      companyId: oro.id,
+      currency: "PKR",
+      lines: [{ description: "Support", quantity: 1, unitPriceMinor: 10_000_000 }],
+    });
+    await owner.invoice.send({ id: late.id, issuedOn: day(-50), dueOn: day(-40) });
+
+    const from = `${year}-01-01`;
+    const pl = await owner.report.statement({ kind: "pl", from, to: day(0) });
+    // Income: 280,000 invoiced + 100,000 late invoice + 2,000 FX gain (282,000 − 280,000).
+    expect(pl.sections[0].totalMinor).toBe(28_000_000 + 10_000_000 + 200_000);
+    // Expenses: the platform fee (100 USD at 282 = 28,200) and 50,000 legal.
+    expect(pl.sections[1].totalMinor).toBe(2_820_000 + 5_000_000);
+    expect(pl.totals[0]).toEqual({ label: "Profit", minor: 38_200_000 - 7_820_000 });
+
+    const balance = await owner.report.statement({ kind: "balance", to: day(0) });
+    expect(balance.totals.find((one) => one.label === "Difference")?.minor).toBe(0);
+    expect(balance.sections[0].totalMinor).toBe(100_000_000 + 25_380_000 - 5_000_000 + 10_000_000);
+    expect(balance.hidden).toBe(false);
+
+    const trial = await owner.report.statement({ kind: "trial", to: day(0) });
+    expect(trial.totals[0].minor).toBe(0);
+    expect(trial.sections[0].totalMinor).toBe(trial.sections[1].totalMinor);
+
+    const cash = await owner.report.statement({ kind: "cashflow", from, to: day(0) });
+    const total = (label: string) => cash.totals.find((one) => one.label === label)!.minor;
+    expect(total("Closing cash")).toBe(total("Opening cash") + total("Net cash flow"));
+    expect(cash.sections[0].rows.find((one) => one.path === "From clients")?.minor).toBe(
+      25_380_000,
+    );
+
+    const aging = await owner.report.aging();
+    expect(aging.buckets.find((one) => one.bucket === "31-60")?.minor).toBe(10_000_000);
+    expect(aging.invoices).toHaveLength(1);
+
+    const routes = await owner.report.routes({ from, to: day(0) });
+    expect(routes.routes[0]).toMatchObject({
+      route: "Platform",
+      feesMinor: 2_820_000,
+      fxMinor: 200_000,
+      netMinor: 25_380_000,
+      feeBasisPoints: 1000,
+    });
+
+    // Revenue against a target in USD, the reporting currency.
+    const target = await owner.target.set({ year: Number(year), amountMinor: 1_200_000 });
+    expect(target).toMatchObject({ currency: "USD", targetMinor: 1_200_000, actualMinor: 100_000 });
+    const overview = await owner.report.overview();
+    expect(overview.cashTotalMinor).toBe(100_000_000 + 25_380_000 - 5_000_000);
+    expect(overview.owedToUsMinor).toBe(10_000_000);
+    expect(overview.overdueMinor).toBe(10_000_000);
+
+    // A bookkeeper reads the figures without partner capital, and is told so.
+    const bookkeeper = await join("keeper", ["bookkeeper"]);
+    const theirs = await bookkeeper.api.report.statement({ kind: "balance", to: day(0) });
+    expect(theirs.hidden).toBe(true);
+    expect(theirs.sections[2].rows.some((one) => one.path === "Equity:Capital")).toBe(false);
+    // A developer reads none of it.
+    const developer = await join("dev", ["developer"]);
+    expect(await errorCode(developer.api.report.overview())).toBe("FORBIDDEN");
+  });
+});

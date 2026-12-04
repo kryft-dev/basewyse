@@ -809,6 +809,17 @@ describe("the access matrix for client members", () => {
       ["tax.setStatus", () => errorCode(api.tax.setStatus({ companyId: f.x.id, status: "filer" }))],
       ["tax.deposit", () => errorCode(api.tax.deposit({ amountMinor: 1, reference: "Mine" }))],
       ["tax.createTasks", () => errorCode(api.tax.createTasks({}))],
+      ["report.overview", () => errorCode(api.report.overview())],
+      ["report.statement", () => errorCode(api.report.statement({ kind: "pl" }))],
+      ["report.aging", () => errorCode(api.report.aging())],
+      ["report.routes", () => errorCode(api.report.routes())],
+      ["report.people", () => errorCode(api.report.people())],
+      ["report.target", () => errorCode(api.report.target())],
+      ["target.set", () => errorCode(api.target.set({ year: 2026, amountMinor: 1 }))],
+      [
+        "invoice.writeOff",
+        () => errorCode(api.invoice.writeOff({ id: f.xInvoice.id, reason: "Mine" })),
+      ],
       // FINANCE-MATRIX-END
       // Last: signing up switches the active workspace to the new one.
       ["workspace.create", () => errorCode(api.workspace.create({ name: "Mia's own" }))],

@@ -980,6 +980,52 @@ export const invoiceProcedures = {
     ),
 
   /**
+   * Writes off what is still owed on a sent invoice, with a reason: a short payment the agency
+   * will not chase. Debits bad debts at the value it is carried at; the invoice then reads paid.
+   */
+  writeOff: moneyStep("receivable.writeoff")
+    .route({ method: "POST", path: "/invoices/{id}/write-off", summary: "Write off what is owed" })
+    .input(
+      z.object({ id: z.uuid(), reason: z.string().trim().min(1).max(500), on: Day.optional() }),
+    )
+    .output(InvoicePage)
+    .handler(({ input, context }) =>
+      changeInvoice(context, async (tx) => {
+        const row = await lockInvoice(tx, input.id);
+        const owed = await owedOn(tx, row.id);
+        if (row.status !== "sent" || owed.due <= 0) {
+          throw new ORPCError("CONFLICT", { message: "Nothing is owed on this invoice." });
+        }
+        const [who] = await tx
+          .select({ id: company.id, name: company.name })
+          .from(company)
+          .where(eq(company.id, row.companyId));
+        await post(tx, context, {
+          postedOn: input.on ?? (await today(tx)),
+          memo: `${invoiceLabel(row.number ?? 0)} written off: ${input.reason}`,
+          payee: who.name,
+          source: "invoice",
+          invoiceId: row.id,
+          lines: [
+            {
+              accountId: await accountFor(tx, context, "bad_debts"),
+              currency: row.currency,
+              amountMinor: owed.due,
+              baseMinor: owed.base,
+            },
+            {
+              accountId: await accountFor(tx, context, "receivable", { company: who }),
+              currency: row.currency,
+              amountMinor: -owed.due,
+              baseMinor: -owed.base,
+            },
+          ],
+        });
+        return row.id;
+      }),
+    ),
+
+  /**
    * Voids a draft or a sent invoice that has no payments, with a reason. A sent one's entry is
    * reversed by a new entry; its number stays used, so the numbers keep no gaps.
    */

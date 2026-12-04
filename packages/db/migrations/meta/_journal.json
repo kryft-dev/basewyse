@@ -169,6 +169,13 @@
       "when": 1796393667758,
       "tag": "0023_tax",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796393949334,
+      "tag": "0024_targets",
+      "breakpoints": true
     }
   ]
 }
