@@ -446,6 +446,8 @@ const CLIENT_MAY = new Set([
   "portal.documents.get",
   "portal.documents.pdf",
   "portal.documents.link",
+  "message.sendFile",
+  "message.attachment",
   "portal.approvals.list",
   "portal.approvals.get",
   "portal.approvals.file",
@@ -896,6 +898,28 @@ describe("the access matrix for client members", () => {
       ["commission.statement", () => errorCode(api.commission.statement({ paymentId: deal }))],
       ["sales.overview", () => errorCode(api.sales.overview())],
       // SALES-MATRIX-END
+      [
+        "message.sendFile",
+        () =>
+          errorCode(
+            api.message.sendFile({
+              channelId: f.xClient,
+              file: new File([new Uint8Array([1, 2])], "brief.pdf", { type: "application/pdf" }),
+            }),
+          ),
+      ],
+      [
+        "message.attachment",
+        () =>
+          errorCode(
+            f.owner.message
+              .sendFile({
+                channelId: f.xClient,
+                file: new File([new Uint8Array([3])], "note.txt", { type: "text/plain" }),
+              })
+              .then((sent) => api.message.attachment({ id: sent.attachments[0].id })),
+          ),
+      ],
       ["production.list", () => errorCode(api.production.list())],
       ["production.get", () => errorCode(api.production.get({ projectId: production }))],
       ["production.create", () => errorCode(api.production.create({ name: "Mine" }))],

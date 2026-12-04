@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
   check,
   foreignKey,
@@ -224,6 +225,44 @@ export const messageMention = pgTable(
     ),
     forStaff(
       "message_mention_staff",
+      sql`exists (select 1 from "message" m where m."id" = ${t.messageId})`,
+    ),
+  ],
+);
+
+/**
+ * A file dropped into a message (CONTEXT.md, Attachment). Its bytes are in the file store; it is
+ * seen by whoever sees its message. An NDA project's channels take none.
+ */
+export const messageAttachment = pgTable(
+  "message_attachment",
+  {
+    id: uuid("id")
+      .default(sql`pg_catalog.gen_random_uuid()`)
+      .primaryKey(),
+    workspaceId: workspaceId(),
+    messageId: uuid("message_id").notNull(),
+    fileKey: text("file_key").notNull(),
+    fileName: text("file_name").notNull(),
+    contentType: text("content_type").notNull(),
+    sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
+    sha256: text("sha256").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("message_attachment_message_idx").on(t.messageId),
+    foreignKey({
+      name: "message_attachment_message_fk",
+      columns: [t.workspaceId, t.messageId],
+      foreignColumns: [message.workspaceId, message.id],
+    }).onDelete("cascade"),
+    inWorkspace("message_attachment_in_workspace", t.workspaceId),
+    forClients(
+      "message_attachment_client",
+      sql`exists (select 1 from "message" m where m."id" = ${t.messageId})`,
+    ),
+    forStaff(
+      "message_attachment_staff",
       sql`exists (select 1 from "message" m where m."id" = ${t.messageId})`,
     ),
   ],

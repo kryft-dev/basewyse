@@ -37,6 +37,10 @@ An approval is a record: who asked, the one member who decides, what for (an ass
 
 A task on a client's project can be marked `client_visible` (`task.client_visible`). Clients holding `portal.tasks` see those tasks of their company's projects in the portal: number, title, status and due day, never who is on them. This narrows [ADR 0003](0003-clients-reach-projects-through-their-company.md)'s "never tasks" to "only the tasks shown to them": `task_client` is now a policy allowing exactly those rows, and assignees stay hidden.
 
+## Chat attachments
+
+A message can carry a file (`message.sendFile`, up to 25 MB; `file.upload` for the team, `portal.files.upload` for clients), kept in the file store and listed on the message. `message_attachment` follows its message, so whoever reads the channel may fetch it, and `message.attachment` checks that again. An NDA project's channels take no files: its files stay in its assets, where only its people see them.
+
 ## Permissions
 
 `production.view.project` and `.all`, `production.manage` (format, deliverables, stages, NDA; a project's managers may too), `brandkit.manage`, `asset.upload`, `asset.library.manage`, `render.run`, `approval.request`, `approval.decide`, `task.client_visible`, and for clients `portal.tasks` and `portal.approvals`. Migration 0037 adds them to the presets in existing workspaces: the Project manager runs productions and asks for and gives approvals; the Editor uploads and reports renders; the Designer keeps brand kits and the library; the COO and CEO hold them all; the CTO reports renders and approves; every client preset sees shown tasks, and those that may talk approve.
@@ -50,4 +54,4 @@ A task on a client's project can be marked `client_visible` (`task.client_visibl
 
 ## Not yet
 
-Chat file attachments, versions of a delivered file, captions and share copy stored with deliverables, matching render costs to the provider's invoice, importing a studio repository's job specs, and per-project buckets.
+Versions of a delivered file, captions and share copy stored with deliverables, matching render costs to the provider's invoice, importing a studio repository's job specs, and per-project buckets.

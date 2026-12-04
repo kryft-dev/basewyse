@@ -470,3 +470,46 @@ describe("tasks shown to clients", () => {
     );
   });
 });
+
+describe("chat attachments", () => {
+  it("keep files with messages for whoever reads the channel, and none in an NDA project", async () => {
+    const { pm, developer, acme, client } = await studio();
+    const { projectId } = await pm.api.production.create({ name: "Launch", companyId: acme.id });
+    const page = await pm.api.project.get({ id: projectId });
+    const clientChannel = page.channels.find((one) => one.kind === "client")!;
+    const internal = page.channels.find((one) => one.kind === "project")!;
+    const sent = await pm.api.message.sendFile({
+      channelId: clientChannel.id,
+      file: new File([new TextEncoder().encode("storyboard")], "storyboard.pdf", {
+        type: "application/pdf",
+      }),
+      body: "The storyboard",
+    });
+    expect(sent.attachments).toMatchObject([{ name: "storyboard.pdf", sizeBytes: 10 }]);
+    // The client reads the client channel, so gets the file.
+    expect(await (await client.api.message.attachment({ id: sent.attachments[0].id })).text()).toBe(
+      "storyboard",
+    );
+    // A file in the internal channel is not theirs to fetch.
+    const inside = await pm.api.message.sendFile({
+      channelId: internal.id,
+      file: new File([new Uint8Array([1])], "notes.txt", { type: "text/plain" }),
+    });
+    expect(await errorCode(client.api.message.attachment({ id: inside.attachments[0].id }))).toBe(
+      "NOT_FOUND",
+    );
+    expect(
+      await errorCode(developer.api.message.attachment({ id: inside.attachments[0].id })),
+    ).toBe("NOT_FOUND");
+    // Under an NDA, chat takes no files.
+    await pm.api.production.update({ projectId, nda: true });
+    expect(
+      await errorCode(
+        pm.api.message.sendFile({
+          channelId: internal.id,
+          file: new File([new Uint8Array([1])], "secret.mov", { type: "video/quicktime" }),
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+  });
+});

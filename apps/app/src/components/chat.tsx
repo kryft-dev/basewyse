@@ -594,6 +594,30 @@ function MessageRow({
             {message.editedAt && <span className="ml-1.5 text-xs text-muted">(edited)</span>}
           </p>
         )}
+        {!deleted && message.attachments.length > 0 && (
+          <span className="mt-1.5 flex flex-wrap gap-1.5">
+            {message.attachments.map((file) => (
+              <button
+                key={file.id}
+                type="button"
+                className="btn btn-glass btn-small !h-9 gap-1.5"
+                onClick={() =>
+                  void client.message.attachment({ id: file.id }).then((bytes) => {
+                    const url = URL.createObjectURL(bytes);
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = file.name;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  })
+                }
+              >
+                <Icon name="download" size={14} />
+                {file.name}
+              </button>
+            ))}
+          </span>
+        )}
       </div>
       {mine && !deleted && !editing && (
         <div className="absolute top-1 right-2 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
@@ -726,6 +750,20 @@ function Composer({ channel, me }: { channel: ChannelPage; me: string | undefine
       send.mutate(body);
     }
   };
+  const picked = useRef<HTMLInputElement>(null);
+  const attach = useMutation({
+    mutationFn: (file: File) =>
+      client.message.sendFile({ channelId: channel.id, file, body: text.trim() || undefined }),
+    onSuccess: () => {
+      setText("");
+      setError(false);
+    },
+    onError: () => setError(true),
+    onSettled: () =>
+      queryClient.invalidateQueries({
+        queryKey: orpc.message.list.key({ input: { channelId: channel.id } }),
+      }),
+  });
 
   return (
     <form
@@ -735,6 +773,29 @@ function Composer({ channel, me }: { channel: ChannelPage; me: string | undefine
         submit();
       }}
     >
+      <input
+        ref={picked}
+        type="file"
+        className="hidden"
+        aria-hidden="true"
+        tabIndex={-1}
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file) {
+            attach.mutate(file);
+          }
+          event.target.value = "";
+        }}
+      />
+      <Button
+        type="button"
+        className="btn btn-glass btn-round flex-none"
+        aria-label="Attach a file"
+        disabled={attach.isPending}
+        onClick={() => picked.current?.click()}
+      >
+        <Icon name="plus" size={18} />
+      </Button>
       <div className="min-w-0 flex-1">
         <MessageInput
           value={text}

@@ -274,6 +274,13 @@
       "when": 1796401442837,
       "tag": "0038_client_visible_tasks",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796402447516,
+      "tag": "0039_message_attachments",
+      "breakpoints": true
     }
   ]
 }

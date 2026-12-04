@@ -8,6 +8,7 @@ import {
   channelMember,
   channelRead,
   message,
+  messageAttachment,
   messageMention,
 } from "./chat.ts";
 import { payRule } from "./commission.ts";
@@ -161,6 +162,7 @@ export const schema = {
   channelRead,
   message,
   messageMention,
+  messageAttachment,
   ledgerAccount,
   accountKind,
   journalEntry,

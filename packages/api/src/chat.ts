@@ -19,6 +19,7 @@ import {
   company,
   membership,
   message,
+  messageAttachment,
   messageMention,
   project,
   projectMember,
@@ -29,8 +30,11 @@ import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 
+import { createHash } from "node:crypto";
+
 import type { ApiContext } from "./context.ts";
 import { holds } from "./access.ts";
+import { defaultFileStore, newKey } from "./storage.ts";
 import {
   accessFor,
   activeMember,
@@ -79,11 +83,20 @@ export const Message = z.object({
   /** Empty once deleted. */
   body: z.string(),
   mentions: z.array(Person),
+  /** Files dropped into it, fetched with `message.attachment`. None once deleted. */
+  attachments: z.array(
+    z.object({ id: z.uuid(), name: z.string(), type: z.string(), sizeBytes: z.number().int() }),
+  ),
   createdAt: z.date(),
   editedAt: z.date().nullable(),
   deletedAt: z.date().nullable(),
 });
 export type Message = z.infer<typeof Message>;
+
+/** The largest file one message takes. */
+export const MAX_ATTACHMENT_BYTES = 25_000_000;
+
+const fileStore = (context: Pick<ApiContext, "files">) => context.files ?? defaultFileStore();
 
 /** A message that mentions the caller and that they have not read: an item in Needs you. */
 export const MentionItem = z.object({
@@ -348,10 +361,29 @@ async function loadMessages(
     list.push({ id: one.id, name: displayName(one.name, one.email) });
     byMessage.set(one.messageId, list);
   }
+  const files = await tx
+    .select({
+      id: messageAttachment.id,
+      messageId: messageAttachment.messageId,
+      name: messageAttachment.fileName,
+      type: messageAttachment.contentType,
+      sizeBytes: messageAttachment.sizeBytes,
+    })
+    .from(messageAttachment)
+    .where(
+      inArray(
+        messageAttachment.messageId,
+        rows.map((row) => row.id),
+      ),
+    )
+    .orderBy(asc(messageAttachment.createdAt));
   return rows.map(({ authorId, authorName, authorEmail, ...row }) => ({
     ...row,
     author: { id: authorId, name: displayName(authorName, authorEmail) },
     mentions: byMessage.get(row.id) ?? [],
+    attachments: row.deletedAt
+      ? []
+      : files.flatMap(({ messageId, ...file }) => (messageId === row.id ? [file] : [])),
   }));
 }
 
@@ -760,6 +792,106 @@ export const messageProcedures = {
       });
       await send(context, event);
       return sent;
+    }),
+
+  /**
+   * Sends a message with a file (up to 25 MB): team members with file.upload, clients with
+   * portal.files.upload. An NDA project's channels take no files: its files stay in its assets.
+   */
+  sendFile: workspaceProcedure
+    .route({
+      method: "POST",
+      path: "/channels/{channelId}/files",
+      summary: "Send a file in a message",
+    })
+    .input(
+      z.object({
+        channelId: z.uuid(),
+        file: z.file().max(MAX_ATTACHMENT_BYTES, "Files in chat are up to 25 MB."),
+        body: z.string().trim().max(10_000).optional(),
+      }),
+    )
+    .output(Message)
+    .handler(async ({ input, context }) => {
+      requirePermission(context, context.membership.client ? "portal.files.upload" : "file.upload");
+      const bytes = new Uint8Array(await input.file.arrayBuffer());
+      const { sent, event } = await context.inWorkspace(async (tx) => {
+        const access = await channelAccess(tx, context, input.channelId);
+        if (!access.canPost) {
+          throw new ORPCError("FORBIDDEN", { message: "Join the channel to post in it." });
+        }
+        if (access.row.projectId) {
+          const [found] = await tx
+            .select({ nda: project.nda })
+            .from(project)
+            .where(eq(project.id, access.row.projectId));
+          if (found?.nda) {
+            throw new ORPCError("FORBIDDEN", {
+              message: "This project is under an NDA: add files to its assets, not to chat.",
+            });
+          }
+        }
+        const key = newKey(context.workspaceId, "chat");
+        await fileStore(context).put(key, bytes, input.file.type || "application/octet-stream");
+        const [row] = await tx
+          .insert(message)
+          .values({
+            workspaceId: context.workspaceId,
+            channelId: input.channelId,
+            authorId: context.membership.id,
+            body: input.body ?? "",
+          })
+          .returning({ id: message.id });
+        await tx.insert(messageAttachment).values({
+          workspaceId: context.workspaceId,
+          messageId: row.id,
+          fileKey: key,
+          fileName: input.file.name || "file",
+          contentType: input.file.type || "application/octet-stream",
+          sizeBytes: bytes.length,
+          sha256: createHash("sha256").update(bytes).digest("hex"),
+        });
+        await markRead(tx, context, input.channelId);
+        return {
+          sent: await oneMessage(tx, row.id),
+          event: await announceToReaders(context, tx, access.row, {
+            type: "message.created",
+            messageId: row.id,
+          }),
+        };
+      });
+      await send(context, event);
+      return sent;
+    }),
+
+  /** A file in a message the caller can read. */
+  attachment: workspaceProcedure
+    .route({ method: "GET", path: "/attachments/{id}", summary: "A file from a message" })
+    .input(z.object({ id: z.uuid() }))
+    .output(z.file())
+    .handler(async ({ input, context }) => {
+      const row = await context.inWorkspace(async (tx) => {
+        const [found] = await tx
+          .select({
+            file: messageAttachment,
+            channelId: message.channelId,
+            deletedAt: message.deletedAt,
+          })
+          .from(messageAttachment)
+          .innerJoin(message, eq(message.id, messageAttachment.messageId))
+          .where(eq(messageAttachment.id, input.id));
+        if (!found || found.deletedAt) {
+          return null;
+        }
+        // Row-level security shows it to whoever sees the channel; reading needs more.
+        const access = await channelAccess(tx, context, found.channelId).catch(() => null);
+        return access ? found.file : null;
+      });
+      const bytes = row ? await fileStore(context).get(row.fileKey) : null;
+      if (!row || !bytes) {
+        throw new ORPCError("NOT_FOUND", { message: "No such file." });
+      }
+      return new File([new Uint8Array(bytes)], row.fileName, { type: row.contentType });
     }),
 
   /** Changes the text of one of the caller's own messages, and who it mentions. */
