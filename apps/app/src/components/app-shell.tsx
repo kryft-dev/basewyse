@@ -84,7 +84,9 @@ export function AppShell({
     ? inbox.data.items.length +
       inbox.data.deals.length +
       inbox.data.mentions.length +
-      inbox.data.invoices.length
+      inbox.data.invoices.length +
+      inbox.data.reviews.length +
+      inbox.data.briefs.length
     : undefined;
   const channels = useQuery(orpc.channel.list.queryOptions());
   const unread = (channels.data?.channels ?? []).reduce((sum, one) => sum + one.unreadCount, 0);
