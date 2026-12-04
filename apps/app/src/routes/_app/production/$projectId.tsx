@@ -247,7 +247,7 @@ function Deliverables({
       {deliverables.length === 0 ? (
         <p className="m-0 text-[15px] text-muted">No deliverables yet.</p>
       ) : (
-        <ul className="m-0 grid list-none gap-2 p-0 sm:grid-cols-2">
+        <ul className="m-0 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2">
           {deliverables.map((one) => (
             <li
               key={one.id}
@@ -557,13 +557,13 @@ function Runs({ projectId, seesBudget }: { projectId: string; seesBudget: boolea
         </p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left text-[14px]">
+          <table className="w-full min-w-[560px] border-collapse text-left text-[14px]">
             <thead>
               <tr className="text-[12px] text-muted">
                 <th className="pb-2 font-semibold">Run</th>
                 <th className="pb-2 font-semibold">Machine</th>
-                <th className="pb-2 text-right font-semibold">Minutes</th>
-                <th className="pb-2 text-right font-semibold">Cost</th>
+                <th className="pb-2 pr-3 text-right font-semibold">Minutes</th>
+                <th className="pb-2 pr-3 text-right font-semibold">Cost</th>
                 <th className="pb-2 font-semibold">Outputs</th>
               </tr>
             </thead>
@@ -661,9 +661,9 @@ function Runs({ projectId, seesBudget }: { projectId: string; seesBudget: boolea
           {(
             [
               ["Revenue", margin.data.revenueMinor],
-              ["Rendering", -margin.data.renderMinor],
-              ["Billed on", -margin.data.passThroughMinor],
-              ["Expenses", -margin.data.expensesMinor],
+              ["Rendering", 0 - margin.data.renderMinor || 0],
+              ["Billed on", 0 - margin.data.passThroughMinor || 0],
+              ["Expenses", 0 - margin.data.expensesMinor || 0],
             ] as const
           ).map(([label, minor]) => (
             <span key={label} className="flex flex-col">
@@ -706,8 +706,13 @@ function Approvals({
   });
   const [error, setError] = useState<string | null>(null);
   const list = approvals.data ?? [];
+  const { me } = Route.useRouteContext();
+  // Anyone but the caller: nobody approves their own request.
   const choices = (people.data ?? []).filter(
-    (one) => !one.removedAt && (!one.client || one.company?.id === companyId),
+    (one) =>
+      !one.removedAt &&
+      one.id !== me.membership?.id &&
+      (!one.client || one.company?.id === companyId),
   );
   return (
     <Card
