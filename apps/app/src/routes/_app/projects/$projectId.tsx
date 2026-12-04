@@ -12,6 +12,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 
 import { LiveBadge } from "#/components/app-shell.tsx";
+import { ChannelView, ClientMark } from "#/components/chat.tsx";
 import { Icon } from "#/components/icons.tsx";
 import { StatusPill, statusWords } from "#/components/project-status.tsx";
 import { AddTask, TaskList } from "#/components/tasks.tsx";
@@ -113,6 +114,12 @@ function ProjectPage() {
         members={project.members}
         canManage={project.canManage}
         myRole={project.myRole}
+      />
+
+      <ProjectChannels
+        projectName={project.name}
+        company={project.company}
+        channels={project.channels}
       />
 
       {project.canWork && (
@@ -225,6 +232,50 @@ function People({
         <span className="text-[13px] text-muted">You can look, but not change tasks here.</span>
       )}
     </section>
+  );
+}
+
+/**
+ * The project's conversation: its client channel right on the page, marked so nobody forgets who
+ * will read it, and a way into the internal channel. An internal project has only the internal one.
+ */
+function ProjectChannels({
+  projectName,
+  company,
+  channels,
+}: {
+  projectName: string;
+  company: { id: string; name: string } | null;
+  channels: ReadonlyArray<{ id: string; kind: "project" | "client" }>;
+}) {
+  const internal = channels.find((one) => one.kind === "project");
+  const withClient = channels.find((one) => one.kind === "client");
+  const internalLink = internal && (
+    <Link
+      to="/channels/$channelId"
+      params={{ channelId: internal.id }}
+      className="btn btn-glass btn-small ml-auto text-ink no-underline"
+    >
+      <Icon name="channels" size={15} />
+      Internal channel
+    </Link>
+  );
+  if (!withClient) {
+    return internal ? <div className="flex">{internalLink}</div> : null;
+  }
+  return (
+    <ChannelView
+      channelId={withClient.id}
+      className="h-[460px]"
+      header={
+        <>
+          <h2 className="m-0 truncate text-[17px] font-semibold">Client channel</h2>
+          <ClientMark company={company} />
+          <span className="sr-only">for {projectName}</span>
+          {internalLink}
+        </>
+      }
+    />
   );
 }
 

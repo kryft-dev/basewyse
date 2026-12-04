@@ -12,11 +12,14 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as WelcomeRouteImport } from './routes/welcome'
+import { Route as AppChannelsRouteImport } from './routes/_app/channels'
 import { Route as AppInboxRouteImport } from './routes/_app/inbox'
 import { Route as AppMyWorkRouteImport } from './routes/_app/my-work'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as SignInIndexRouteImport } from './routes/sign-in/index'
 import { Route as SignInLinkRouteImport } from './routes/sign-in/link'
+import { Route as AppChannelsIndexRouteImport } from './routes/_app/channels/index'
+import { Route as AppChannelsChannelIdRouteImport } from './routes/_app/channels/$channelId'
 import { Route as AppPipelineIndexRouteImport } from './routes/_app/pipeline/index'
 import { Route as AppPipelineDealIdRouteImport } from './routes/_app/pipeline/$dealId'
 import { Route as AppProjectsIndexRouteImport } from './routes/_app/projects/index'
@@ -38,6 +41,11 @@ const WelcomeRoute = WelcomeRouteImport.update({
   id: '/welcome',
   path: '/welcome',
   getParentRoute: () => rootRouteImport,
+} as any)
+const AppChannelsRoute = AppChannelsRouteImport.update({
+  id: '/channels',
+  path: '/channels',
+  getParentRoute: () => AppRoute,
 } as any)
 const AppInboxRoute = AppInboxRouteImport.update({
   id: '/inbox',
@@ -63,6 +71,16 @@ const SignInLinkRoute = SignInLinkRouteImport.update({
   id: '/sign-in/link',
   path: '/sign-in/link',
   getParentRoute: () => rootRouteImport,
+} as any)
+const AppChannelsIndexRoute = AppChannelsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AppChannelsRoute,
+} as any)
+const AppChannelsChannelIdRoute = AppChannelsChannelIdRouteImport.update({
+  id: '/$channelId',
+  path: '/$channelId',
+  getParentRoute: () => AppChannelsRoute,
 } as any)
 const AppPipelineIndexRoute = AppPipelineIndexRouteImport.update({
   id: '/pipeline/',
@@ -103,16 +121,19 @@ const ApiV1SplatRoute = ApiV1SplatRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/welcome': typeof WelcomeRoute
+  '/channels': typeof AppChannelsRouteWithChildren
   '/inbox': typeof AppInboxRoute
   '/my-work': typeof AppMyWorkRoute
   '/api/health': typeof ApiHealthRoute
   '/sign-in/link': typeof SignInLinkRoute
   '/sign-in/': typeof SignInIndexRoute
+  '/channels/$channelId': typeof AppChannelsChannelIdRoute
   '/pipeline/$dealId': typeof AppPipelineDealIdRoute
   '/projects/$projectId': typeof AppProjectsProjectIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
+  '/channels/': typeof AppChannelsIndexRoute
   '/pipeline/': typeof AppPipelineIndexRoute
   '/projects/': typeof AppProjectsIndexRoute
 }
@@ -124,11 +145,13 @@ export interface FileRoutesByTo {
   '/api/health': typeof ApiHealthRoute
   '/sign-in/link': typeof SignInLinkRoute
   '/sign-in': typeof SignInIndexRoute
+  '/channels/$channelId': typeof AppChannelsChannelIdRoute
   '/pipeline/$dealId': typeof AppPipelineDealIdRoute
   '/projects/$projectId': typeof AppProjectsProjectIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
+  '/channels': typeof AppChannelsIndexRoute
   '/pipeline': typeof AppPipelineIndexRoute
   '/projects': typeof AppProjectsIndexRoute
 }
@@ -137,16 +160,19 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_app': typeof AppRouteWithChildren
   '/welcome': typeof WelcomeRoute
+  '/_app/channels': typeof AppChannelsRouteWithChildren
   '/_app/inbox': typeof AppInboxRoute
   '/_app/my-work': typeof AppMyWorkRoute
   '/api/health': typeof ApiHealthRoute
   '/sign-in/link': typeof SignInLinkRoute
   '/sign-in/': typeof SignInIndexRoute
+  '/_app/channels/$channelId': typeof AppChannelsChannelIdRoute
   '/_app/pipeline/$dealId': typeof AppPipelineDealIdRoute
   '/_app/projects/$projectId': typeof AppProjectsProjectIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
+  '/_app/channels/': typeof AppChannelsIndexRoute
   '/_app/pipeline/': typeof AppPipelineIndexRoute
   '/_app/projects/': typeof AppProjectsIndexRoute
 }
@@ -155,16 +181,19 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/welcome'
+    | '/channels'
     | '/inbox'
     | '/my-work'
     | '/api/health'
     | '/sign-in/link'
     | '/sign-in/'
+    | '/channels/$channelId'
     | '/pipeline/$dealId'
     | '/projects/$projectId'
     | '/api/auth/$'
     | '/api/rpc/$'
     | '/api/v1/$'
+    | '/channels/'
     | '/pipeline/'
     | '/projects/'
   fileRoutesByTo: FileRoutesByTo
@@ -176,11 +205,13 @@ export interface FileRouteTypes {
     | '/api/health'
     | '/sign-in/link'
     | '/sign-in'
+    | '/channels/$channelId'
     | '/pipeline/$dealId'
     | '/projects/$projectId'
     | '/api/auth/$'
     | '/api/rpc/$'
     | '/api/v1/$'
+    | '/channels'
     | '/pipeline'
     | '/projects'
   id:
@@ -188,16 +219,19 @@ export interface FileRouteTypes {
     | '/'
     | '/_app'
     | '/welcome'
+    | '/_app/channels'
     | '/_app/inbox'
     | '/_app/my-work'
     | '/api/health'
     | '/sign-in/link'
     | '/sign-in/'
+    | '/_app/channels/$channelId'
     | '/_app/pipeline/$dealId'
     | '/_app/projects/$projectId'
     | '/api/auth/$'
     | '/api/rpc/$'
     | '/api/v1/$'
+    | '/_app/channels/'
     | '/_app/pipeline/'
     | '/_app/projects/'
   fileRoutesById: FileRoutesById
@@ -237,6 +271,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WelcomeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_app/channels': {
+      id: '/_app/channels'
+      path: '/channels'
+      fullPath: '/channels'
+      preLoaderRoute: typeof AppChannelsRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/inbox': {
       id: '/_app/inbox'
       path: '/inbox'
@@ -271,6 +312,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/sign-in/link'
       preLoaderRoute: typeof SignInLinkRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_app/channels/': {
+      id: '/_app/channels/'
+      path: '/'
+      fullPath: '/channels/'
+      preLoaderRoute: typeof AppChannelsIndexRouteImport
+      parentRoute: typeof AppChannelsRoute
+    }
+    '/_app/channels/$channelId': {
+      id: '/_app/channels/$channelId'
+      path: '/$channelId'
+      fullPath: '/channels/$channelId'
+      preLoaderRoute: typeof AppChannelsChannelIdRouteImport
+      parentRoute: typeof AppChannelsRoute
     }
     '/_app/pipeline/': {
       id: '/_app/pipeline/'
@@ -324,7 +379,22 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface AppChannelsRouteChildren {
+  AppChannelsChannelIdRoute: typeof AppChannelsChannelIdRoute
+  AppChannelsIndexRoute: typeof AppChannelsIndexRoute
+}
+
+const AppChannelsRouteChildren: AppChannelsRouteChildren = {
+  AppChannelsChannelIdRoute: AppChannelsChannelIdRoute,
+  AppChannelsIndexRoute: AppChannelsIndexRoute,
+}
+
+const AppChannelsRouteWithChildren = AppChannelsRoute._addFileChildren(
+  AppChannelsRouteChildren,
+)
+
 interface AppRouteChildren {
+  AppChannelsRoute: typeof AppChannelsRouteWithChildren
   AppInboxRoute: typeof AppInboxRoute
   AppMyWorkRoute: typeof AppMyWorkRoute
   AppPipelineDealIdRoute: typeof AppPipelineDealIdRoute
@@ -334,6 +404,7 @@ interface AppRouteChildren {
 }
 
 const AppRouteChildren: AppRouteChildren = {
+  AppChannelsRoute: AppChannelsRouteWithChildren,
   AppInboxRoute: AppInboxRoute,
   AppMyWorkRoute: AppMyWorkRoute,
   AppPipelineDealIdRoute: AppPipelineDealIdRoute,

@@ -8,8 +8,8 @@ import {
   MenuTrigger,
 } from "@ui-sdk/react/menu";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
-import { createContext, use } from "react";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { createContext, use, useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 
 import { authClient } from "#/lib/auth-client.ts";
@@ -29,10 +29,7 @@ function initials(name: string) {
 }
 
 // Parts of the app that are not built yet. Shown so the shape of the app is clear, but inert.
-const comingSoon: Array<{ label: string; icon: IconName }> = [
-  { label: "Channels", icon: "channels" },
-  { label: "Money", icon: "money" },
-];
+const comingSoon: Array<{ label: string; icon: IconName }> = [{ label: "Money", icon: "money" }];
 
 const LiveContext = createContext<LiveState>("connecting");
 
@@ -66,7 +63,19 @@ export function AppShell({
   const navigate = useNavigate();
   const live = useLive();
   const inbox = useQuery(orpc.inbox.list.queryOptions());
-  const inboxCount = inbox.data ? inbox.data.items.length + inbox.data.deals.length : undefined;
+  const inboxCount = inbox.data
+    ? inbox.data.items.length + inbox.data.deals.length + inbox.data.mentions.length
+    : undefined;
+  const channels = useQuery(orpc.channel.list.queryOptions());
+  const unread = (channels.data?.channels ?? []).reduce((sum, one) => sum + one.unreadCount, 0);
+  // The compact nav scrolls sideways: keep the page it is on in view.
+  const compactNav = useRef<HTMLElement>(null);
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  useEffect(() => {
+    compactNav.current
+      ?.querySelector('[aria-current="page"]')
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [pathname]);
   const signOut = async () => {
     await authClient.signOut();
     await navigate({ to: "/sign-in" });
@@ -75,19 +84,24 @@ export function AppShell({
   return (
     <div className="flex min-h-dvh flex-col gap-4 p-4 md:flex-row">
       <CompactBar workspaceName={workspaceName} userName={userName} onSignOut={signOut} />
-      <nav aria-label="Main" className="glass flex gap-1 self-start rounded-[22px] p-1 md:hidden">
+      <nav
+        ref={compactNav}
+        aria-label="Main"
+        className="glass flex max-w-full gap-1 self-start overflow-x-auto rounded-[22px] p-1 [scrollbar-width:none] md:hidden"
+      >
         {(
           [
             { to: "/inbox", label: "Inbox" },
             { to: "/my-work", label: "My work" },
             { to: "/projects", label: "Projects" },
             { to: "/pipeline", label: "Pipeline" },
+            { to: "/channels", label: "Channels" },
           ] as const
         ).map((item) => (
           <Link
             key={item.to}
             to={item.to}
-            className="nav-link !h-9 !px-3.5"
+            className="nav-link !h-9 flex-none !px-3.5 whitespace-nowrap"
             activeProps={{ "aria-current": "page" }}
           >
             {item.label}
@@ -123,6 +137,18 @@ export function AppShell({
         <Link to="/pipeline" className="nav-link" activeProps={{ "aria-current": "page" }}>
           <Icon name="pipeline" />
           <span className="flex-1">Pipeline</span>
+        </Link>
+        <Link to="/channels" className="nav-link" activeProps={{ "aria-current": "page" }}>
+          <Icon name="channels" />
+          <span className="flex-1">Channels</span>
+          {unread > 0 && (
+            <span
+              className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1.5 text-[11px] font-bold text-[var(--bw-on-accent)] tabular-nums"
+              aria-label={`${unread} unread`}
+            >
+              {unread}
+            </span>
+          )}
         </Link>
         {comingSoon.map((item) => (
           <span key={item.label} className="nav-link" aria-disabled="true" title="Coming soon">

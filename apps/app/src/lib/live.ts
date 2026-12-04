@@ -1,12 +1,61 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
+import { orpc } from "./orpc.ts";
+
 export type LiveState = "connecting" | "live" | "offline";
+
+/** A realtime event as the socket sends it (docs/api.md). Only the fields the web app reads. */
+export interface LiveEvent {
+  type: string;
+  channelId?: string;
+  messageId?: string;
+  membershipId?: string;
+}
+
+const listeners = new Set<(event: LiveEvent) => void>();
+let current: WebSocket | undefined;
+
+/** Hears every event on the socket, for things that are not a refetch, such as typing. */
+export function onLiveEvent(listener: (event: LiveEvent) => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/** Tells the channel's readers the caller is typing. The server passes it on only if they may post. */
+export function sendTyping(channelId: string) {
+  if (current?.readyState === WebSocket.OPEN) {
+    current.send(JSON.stringify({ type: "typing", channelId }));
+  }
+}
+
+const text = (value: unknown) => (typeof value === "string" ? value : undefined);
+
+function parse(data: string): LiveEvent | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(data);
+  } catch {
+    // Not JSON, such as "pong".
+    return undefined;
+  }
+  if (typeof value !== "object" || value === null || !("type" in value)) {
+    return undefined;
+  }
+  return {
+    type: String(value.type),
+    channelId: "channelId" in value ? text(value.channelId) : undefined,
+    messageId: "messageId" in value ? text(value.messageId) : undefined,
+    membershipId: "membershipId" in value ? text(value.membershipId) : undefined,
+  };
+}
 
 /**
  * Keeps every list on screen current: listens on the realtime socket and refetches when a task,
- * project, company or deal in the active workspace changes, here or in any other tab, device or app
- * instance. Events carry ids only (docs/api.md), so the refetch goes through the API.
+ * project, company, deal or message the caller may see changes, here or in any other tab, device or
+ * app instance. Events carry ids only (docs/api.md), so the refetch goes through the API.
  */
 export function useLive(): LiveState {
   const queryClient = useQueryClient();
@@ -22,15 +71,32 @@ export function useLive(): LiveState {
       const url = new URL("/api/socket", window.location.href);
       url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
       socket = new WebSocket(url);
+      current = socket;
       socket.addEventListener("open", () => {
         attempts = 0;
         setState("live");
         // Catch up on anything missed while the socket was down.
         void queryClient.invalidateQueries();
       });
-      socket.addEventListener("message", (event: MessageEvent<string>) => {
-        if (/"(task|project|company|deal)\.changed"/.test(event.data)) {
+      socket.addEventListener("message", (message: MessageEvent<string>) => {
+        const event = parse(message.data);
+        if (!event) {
+          return;
+        }
+        for (const listener of listeners) {
+          listener(event);
+        }
+        if (/^(task|project|company|deal)\.changed$/.test(event.type)) {
           void queryClient.invalidateQueries();
+        } else if (event.type.startsWith("message.") || event.type.startsWith("channel.")) {
+          // Chat moves fast: refetch only what it touches.
+          void queryClient.invalidateQueries({ queryKey: orpc.channel.key() });
+          void queryClient.invalidateQueries({ queryKey: orpc.inbox.key() });
+          if (event.type.startsWith("message.") && event.channelId) {
+            void queryClient.invalidateQueries({
+              queryKey: orpc.message.list.key({ input: { channelId: event.channelId } }),
+            });
+          }
         }
       });
       socket.addEventListener("close", () => {
@@ -48,6 +114,7 @@ export function useLive(): LiveState {
       stopped = true;
       clearTimeout(retry);
       socket?.close();
+      current = undefined;
     };
   }, [queryClient]);
 

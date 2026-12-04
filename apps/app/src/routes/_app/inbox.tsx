@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { LiveBadge } from "#/components/app-shell.tsx";
+import { Mentions } from "#/components/chat.tsx";
 import { OverdueDeals } from "#/components/deals.tsx";
 import { AddTask, TaskList } from "#/components/tasks.tsx";
 import { orpc } from "#/lib/orpc.ts";
@@ -20,6 +21,7 @@ function InboxPage() {
   const [view, setView] = useState<View>("needs-you");
   const needsYou = inbox.data?.items ?? [];
   const deals = inbox.data?.deals ?? [];
+  const mentions = inbox.data?.mentions ?? [];
   const waiting = inbox.data?.waitingOnOthers ?? [];
 
   return (
@@ -30,7 +32,7 @@ function InboxPage() {
           <Segment
             selected={view === "needs-you"}
             onSelect={() => setView("needs-you")}
-            label={`Needs you · ${needsYou.length + deals.length}`}
+            label={`Needs you · ${needsYou.length + deals.length + mentions.length}`}
           />
           <Segment
             selected={view === "waiting"}
@@ -43,6 +45,8 @@ function InboxPage() {
 
       <AddTask placeholder="Add a task for yourself" />
 
+      {view === "needs-you" && <Mentions mentions={mentions} />}
+
       {view === "needs-you" && <OverdueDeals deals={deals} />}
 
       {view === "needs-you" ? (
@@ -51,7 +55,7 @@ function InboxPage() {
           tasks={needsYou}
           error={inbox.isError}
           empty={{
-            title: deals.length > 0 ? "No tasks need you" : "Nothing needs you",
+            title: deals.length + mentions.length > 0 ? "No tasks need you" : "Nothing needs you",
             text: "Add a task above, and it will show up here.",
           }}
         />
