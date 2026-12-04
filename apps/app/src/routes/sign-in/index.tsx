@@ -36,7 +36,10 @@ function SignIn() {
       setError(
         result.error.status === 429
           ? "Too many tries. Wait a minute, then try again."
-          : "We could not send the email. Try again.",
+          : result.error.code === "INVALID_ORIGIN"
+            ? // Opened at an address other than BETTER_AUTH_URL, such as 127.0.0.1 or an IP.
+              `Basewyse is set up for another address. Open it there, or set BETTER_AUTH_URL to ${window.location.origin}.`
+            : "We could not send the email. Try again.",
       );
       return;
     }
