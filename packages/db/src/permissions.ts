@@ -98,8 +98,8 @@ const DEFINITIONS = {
     label: "Change stages, sources and reasons",
     reserved: true,
   },
-  "proposal.create": { area: "sales", label: "Write proposals", reserved: true },
-  "proposal.send": { area: "sales", label: "Send proposals", reserved: true },
+  "proposal.create": { area: "sales", label: "Write proposals" },
+  "proposal.send": { area: "sales", label: "Send proposals" },
   "sales.reports.view.own": { area: "sales", label: "See their own sales figures", reserved: true },
   "sales.reports.view.all": {
     area: "sales",

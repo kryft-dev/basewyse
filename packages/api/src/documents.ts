@@ -1154,6 +1154,18 @@ export async function createDocument(
   return id;
 }
 
+/** The template version proposals are written from by default: a proposal template, else a SOW. */
+async function proposalTemplate(tx: Transaction) {
+  const [found] = await tx
+    .select({ id: templateVersion.id })
+    .from(templateVersion)
+    .innerJoin(template, eq(template.id, templateVersion.templateId))
+    .where(inArray(template.kind, ["proposal", "sow"]))
+    .orderBy(sql`${template.kind} = 'proposal' desc`, desc(templateVersion.version))
+    .limit(1);
+  return found?.id;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Procedures
 
@@ -1469,10 +1481,13 @@ export const documentProcedures = {
     .input(IdInput)
     .output(DocumentPage)
     .handler(async ({ input, context }) => {
-      requirePermission(context, "document.send");
+      requireAny(context, ["document.send", "proposal.send"]);
       await refuseAgent(context, "send documents");
       const prepared = await context.inWorkspace(async (tx) => {
         const row = await documentRow(tx, input.id);
+        if (row.kind !== "proposal") {
+          requirePermission(context, "document.send");
+        }
         refuseMove(row.status, "sent");
         if (row.review === "red") {
           throw new ORPCError("CONFLICT", {
@@ -1704,6 +1719,116 @@ export const documentProcedures = {
       });
       await announceDocument(context, context.workspaceId, input.id);
       return { id: input.id };
+    }),
+
+  /**
+   * Writes a proposal for a deal (CONTEXT.md, Proposal): a document of kind proposal for the
+   * deal's company, from a template (by default the newest version of the starter SOW, or of any
+   * template of kind proposal or sow), with the deal's title and value filled in where the
+   * template has fields for them. Needs proposal.create or document.create, and the deal in reach.
+   */
+  fromDeal: teamProcedure
+    .route({ method: "POST", path: "/deals/{dealId}/proposal", summary: "Write a proposal" })
+    .input(z.object({ dealId: z.uuid(), templateVersionId: z.uuid().optional() }))
+    .output(DocumentPage)
+    .handler(async ({ input, context }) => {
+      requireAny(context, ["proposal.create", "document.create"]);
+      const page = await context.inWorkspace(async (tx) => {
+        const [found] = await tx
+          .select({
+            id: deal.id,
+            title: deal.title,
+            companyId: deal.companyId,
+            valueMinor: deal.valueMinor,
+            currency: deal.currency,
+          })
+          .from(deal)
+          .where(eq(deal.id, input.dealId));
+        if (!found) {
+          throw new ORPCError("NOT_FOUND", { message: "No such deal." });
+        }
+        const versionId = input.templateVersionId ?? (await proposalTemplate(tx));
+        if (!versionId) {
+          throw new ORPCError("PRECONDITION_FAILED", {
+            message: "Add a template of kind proposal or SOW first, such as the starter SOW.",
+          });
+        }
+        const version = await versionForRender(tx, versionId);
+        const fields: Record<string, FieldValue> = {};
+        for (const field of version.fields) {
+          if (field.kind === "money" && found.valueMinor > 0 && !fields[field.key]) {
+            fields[field.key] = { amountMinor: found.valueMinor, currency: found.currency };
+          } else if (field.kind === "text" && /project|title|name/.test(field.key)) {
+            fields[field.key] = found.title;
+          }
+        }
+        const id = await createDocument(tx, context, {
+          templateVersionId: versionId,
+          title: `Proposal: ${found.title}`,
+          companyId: found.companyId,
+          dealId: found.id,
+          kind: "proposal",
+          winsDeal: false,
+          fields,
+        });
+        return loadPage(tx, context, id);
+      });
+      await announceDocument(context, context.workspaceId, page.id);
+      return page;
+    }),
+
+  /**
+   * Makes a proposal the statement of work, once the deal is won or about to be: a draft or one
+   * in review simply becomes the SOW; a proposal already sent or accepted stays as it was, and a
+   * new SOW draft is made from it with the same fields. Signing the SOW wins the deal if it is
+   * still open.
+   */
+  toSow: teamProcedure
+    .route({ method: "POST", path: "/documents/{id}/sow", summary: "Make a proposal the SOW" })
+    .input(IdInput)
+    .output(DocumentPage)
+    .handler(async ({ input, context }) => {
+      requirePermission(context, "document.create");
+      const page = await context.inWorkspace(async (tx) => {
+        const row = await documentRow(tx, input.id);
+        if (row.kind !== "proposal") {
+          throw new ORPCError("CONFLICT", { message: "Only a proposal becomes a SOW." });
+        }
+        const title = row.title.replace(/^Proposal: /, "Statement of work: ");
+        if (EDITABLE_STATUSES.includes(row.status)) {
+          await tx
+            .update(document)
+            .set({ kind: "sow", title, winsDeal: Boolean(row.dealId) })
+            .where(eq(document.id, row.id));
+          await documentEventLine(tx, context, row.id, "changed", { what: ["became the SOW"] });
+          return loadPage(tx, context, row.id);
+        }
+        if (!row.templateVersionId) {
+          throw new ORPCError("CONFLICT", {
+            message: "An uploaded proposal has no fields to copy.",
+          });
+        }
+        const id = await createDocument(tx, context, {
+          templateVersionId: row.templateVersionId,
+          title,
+          companyId: row.companyId,
+          dealId: row.dealId,
+          projectId: row.projectId,
+          kind: "sow",
+          fields: row.fields,
+        });
+        await documentEventLine(tx, context, row.id, "changed", {
+          what: ["became a SOW"],
+          sow: id,
+        });
+        await documentEventLine(tx, context, id, "changed", {
+          what: ["made from a proposal"],
+          proposal: row.id,
+        });
+        return loadPage(tx, context, id);
+      });
+      await announceDocument(context, context.workspaceId, page.id);
+      return page;
     }),
 
   /**
