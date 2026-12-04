@@ -100,6 +100,12 @@ function InvoicePage() {
             Void
           </button>
         )}
+        {invoice.state === "draft" && (
+          <p className="m-0 basis-full text-sm text-muted">
+            Sending gives it the next number and shows it in the client&rsquo;s portal. No email is
+            sent yet.
+          </p>
+        )}
       </section>
 
       <Totals invoice={invoice} />

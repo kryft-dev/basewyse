@@ -261,8 +261,8 @@ export default function NewInvoice() {
             onPress={() => void save(false)}
           />
           <Text style={styles.hint}>
-            Sending gives it the next number and puts it in the client&rsquo;s portal. A sent
-            invoice is never edited, only voided.
+            Sending gives it the next number and shows it in the client&rsquo;s portal. No email is
+            sent yet. A sent invoice is never edited, only voided.
           </Text>
         </>
       )}

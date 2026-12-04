@@ -130,7 +130,7 @@ function Details({ invoice }: { invoice: InvoicePage }) {
   );
 }
 
-/** Sends a draft as it is: it takes the next number and goes to the client's portal. */
+/** Sends a draft as it is: it takes the next number and goes to the client's portal. No email yet. */
 function SendDraft({ invoice }: { invoice: InvoicePage }) {
   const { api } = useSession();
   const [busy, setBusy] = useState(false);
@@ -159,7 +159,8 @@ function SendDraft({ invoice }: { invoice: InvoicePage }) {
         onPress={() => void send()}
       />
       <Text style={styles.meta}>
-        {error ?? "A draft. Send it as it is, or change it on the web first."}
+        {error ??
+          "A draft. Send it as it is, or change it on the web first. Sending gives it the next number and shows it in the client\u2019s portal. No email is sent yet."}
       </Text>
     </>
   );
