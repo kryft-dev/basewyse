@@ -12,6 +12,7 @@ import {
   journalEntry,
   journalLine,
   ledgerAccount,
+  ledgerBalance,
   message,
   payment,
   project,
@@ -103,6 +104,7 @@ describe("row-level security for staff", () => {
       entries: await tx.select({ id: journalEntry.id }).from(journalEntry),
       ledgerLines: await tx.select({ id: journalLine.id }).from(journalLine),
       accounts: await tx.select({ id: ledgerAccount.id }).from(ledgerAccount),
+      balances: await tx.select({ id: ledgerBalance.accountId }).from(ledgerBalance),
       payments: await tx.select({ id: payment.id }).from(payment),
     }));
     expect(seen).toEqual({
@@ -112,6 +114,7 @@ describe("row-level security for staff", () => {
       entries: [],
       ledgerLines: [],
       accounts: [],
+      balances: [],
       payments: [],
     });
     // Nor can they write any.

@@ -16,6 +16,7 @@ import {
   numeric,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -184,6 +185,38 @@ export const journalLine = pgTable(
     ),
     // Only owners and admins handle money (CONTEXT.md, Money).
     notForStaff("journal_line_staff"),
+  ],
+);
+
+/**
+ * Each account's balance per currency per month, kept by the database as lines are posted
+ * (migration 0013's trigger on `journal_line`), so the Money figures read a few rows instead of
+ * adding up the whole ledger on every call. The ledger stays the source of truth: these rows are
+ * only ever its sums, and the app may read them but never write them.
+ */
+export const ledgerBalance = pgTable(
+  "ledger_balance",
+  {
+    workspaceId: workspaceId(),
+    accountId: uuid("account_id").notNull(),
+    currency: currency(),
+    /** The first day of the month the lines were posted in (`journal_entry.posted_on`). */
+    month: date("month", { mode: "string" }).notNull(),
+    /** The sum of the account's lines in that currency and month: debits positive. */
+    amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
+  },
+  (t) => [
+    primaryKey({ name: "ledger_balance_pkey", columns: [t.accountId, t.currency, t.month] }),
+    index("ledger_balance_month_idx").on(t.workspaceId, t.month),
+    foreignKey({
+      name: "ledger_balance_account_fk",
+      columns: [t.workspaceId, t.accountId],
+      foreignColumns: [ledgerAccount.workspaceId, ledgerAccount.id],
+    }).onDelete("cascade"),
+    inWorkspace("ledger_balance_in_workspace", t.workspaceId),
+    notForClients("ledger_balance_client"),
+    // Only owners and admins handle money (CONTEXT.md, Money).
+    notForStaff("ledger_balance_staff"),
   ],
 );
 

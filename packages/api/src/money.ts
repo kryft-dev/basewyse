@@ -23,6 +23,7 @@ import {
   journalEntry,
   journalLine,
   ledgerAccount,
+  ledgerBalance,
   membership,
   payment,
   paymentMethod,
@@ -595,29 +596,23 @@ async function changeInvoice(
 const amounts = (rows: Array<{ currency: string; minor: number }>): Array<Amount> =>
   rows.filter((row) => row.minor !== 0).sort((a, b) => a.currency.localeCompare(b.currency));
 
-/** The Money screen's figures, every one read from the ledger, one amount per currency. */
+/**
+ * The Money screen's figures, one amount per currency, read from the ledger's monthly balances
+ * (`ledger_balance`, which the database keeps as lines are posted): a few rows per account, not
+ * every line the workspace ever posted.
+ */
 async function figures(tx: Transaction) {
-  const byCurrency = (
-    code: AccountCode | Array<AccountCode>,
-    where: SQL | undefined,
-    sign: 1 | -1,
-  ) =>
+  const byCurrency = (code: Array<AccountCode>, where: SQL | undefined, sign: 1 | -1) =>
     tx
       .select({
-        currency: journalLine.currency,
-        minor: bigintSum(sql`${sign} * sum(${journalLine.amountMinor})`),
+        currency: ledgerBalance.currency,
+        minor: bigintSum(sql`${sign} * sum(${ledgerBalance.amountMinor})`),
       })
-      .from(journalLine)
-      .innerJoin(journalEntry, eq(journalEntry.id, journalLine.entryId))
-      .innerJoin(ledgerAccount, eq(ledgerAccount.id, journalLine.accountId))
-      .where(
-        and(
-          Array.isArray(code) ? inArray(ledgerAccount.code, code) : eq(ledgerAccount.code, code),
-          where,
-        ),
-      )
-      .groupBy(journalLine.currency);
-  const thisMonth = sql`${journalEntry.postedOn} >= date_trunc('month', current_date)::date and ${journalEntry.postedOn} < (date_trunc('month', current_date) + interval '1 month')::date`;
+      .from(ledgerBalance)
+      .innerJoin(ledgerAccount, eq(ledgerAccount.id, ledgerBalance.accountId))
+      .where(and(inArray(ledgerAccount.code, code), where))
+      .groupBy(ledgerBalance.currency);
+  const thisMonth = sql`${ledgerBalance.month} = date_trunc('month', current_date)::date`;
   const overdue = await overdueInvoices(tx);
   const overdueSums = new Map<string, number>();
   for (const one of overdue) {
@@ -625,11 +620,11 @@ async function figures(tx: Transaction) {
   }
   return {
     /** Income credited this month: invoices sent, less those voided, this month. */
-    invoicedThisMonth: amounts(await byCurrency("income", thisMonth, -1)),
+    invoicedThisMonth: amounts(await byCurrency(["income"], thisMonth, -1)),
     /** Money that came in this month. */
     paidThisMonth: amounts(await byCurrency(["bank", "cash"], thisMonth, 1)),
     /** Every receivable's balance: what clients owe, overdue or not. */
-    owed: amounts(await byCurrency("receivable", undefined, 1)),
+    owed: amounts(await byCurrency(["receivable"], undefined, 1)),
     /** The part of what is owed that is past due. */
     overdue: amounts([...overdueSums].map(([currency, minor]) => ({ currency, minor }))),
     overdueCount: overdue.length,

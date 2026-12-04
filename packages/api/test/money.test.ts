@@ -316,6 +316,59 @@ describe("invoices", () => {
     expect((await owner.invoice.list({ state: "open" })).invoices.length).toBe(2);
   });
 
+  it("reads the figures from monthly balances that always equal the ledger's sums", async () => {
+    const { owner, oro, ws } = await books();
+    const lastMonth = new Date();
+    lastMonth.setUTCDate(1);
+    lastMonth.setUTCMonth(lastMonth.getUTCMonth() - 1);
+    const early = lastMonth.toISOString().slice(0, 10);
+    const old = await owner.invoice.create({ companyId: oro.id, lines });
+    await owner.invoice.send({ id: old.id, issuedOn: early, dueOn: early });
+    await owner.payment.record({ invoiceId: old.id, amountMinor: 1000, receivedOn: early });
+    const now = await owner.invoice.create({ companyId: oro.id, currency: "EUR", lines });
+    await owner.invoice.send({ id: now.id });
+    await owner.payment.record({ invoiceId: now.id, amountMinor: 2500, method: "cash" });
+
+    const summary = await owner.money.summary();
+    // Last month's invoice and payment count towards what is owed, not this month's figures.
+    expect(summary.invoicedThisMonth).toEqual([{ currency: "EUR", minor: 20_000 }]);
+    expect(summary.paidThisMonth).toEqual([{ currency: "EUR", minor: 2500 }]);
+    expect(summary.owed).toEqual([
+      { currency: "EUR", minor: 17_500 },
+      { currency: "USD", minor: 19_000 },
+    ]);
+
+    // The balances are the ledger's own sums, account by account and month by month.
+    type Sum = {
+      account_id: string;
+      currency: string;
+      month: string;
+      amount: string;
+    };
+    const sums = (rows: Array<Sum>) =>
+      rows.map((row) => `${row.account_id} ${row.currency} ${row.month} ${row.amount}`).sort();
+    const fromLedger = await database.db.execute<Sum>(
+      sql`select l.account_id, l.currency, date_trunc('month', e.posted_on)::date::text as month, sum(l.amount_minor)::text as amount
+          from journal_line l join journal_entry e on e.id = l.entry_id
+          where l.workspace_id = ${ws.id} group by 1, 2, 3`,
+    );
+    const kept = await database.db.execute<Sum>(
+      sql`select account_id, currency, month::text as month, amount_minor::text as amount
+          from ledger_balance where workspace_id = ${ws.id}`,
+    );
+    expect(sums(kept)).toEqual(sums(fromLedger));
+    expect(kept.length).toBeGreaterThan(0);
+
+    // The app reads them but cannot write them.
+    expect(
+      await refusal(
+        database.withWorkspace(ws.id, (tx) =>
+          tx.execute(sql`update ledger_balance set amount_minor = 0`),
+        ),
+      ),
+    ).toMatch(/permission denied/);
+  });
+
   it("lists invoices a page at a time, drafts first then newest number first", async () => {
     const { owner, oro } = await books();
     const made: Array<string> = [];

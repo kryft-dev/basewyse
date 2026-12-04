@@ -19,6 +19,7 @@ import {
   journalEntry,
   journalLine,
   ledgerAccount,
+  ledgerBalance,
   payment,
   paymentMethod,
 } from "./money.ts";
@@ -59,6 +60,7 @@ export const schema = {
   accountKind,
   journalEntry,
   journalLine,
+  ledgerBalance,
   invoice,
   invoiceLine,
   invoiceSequence,

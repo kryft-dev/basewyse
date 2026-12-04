@@ -38,7 +38,7 @@ A client member's transaction also sets `app.client_company_id` to their company
 
 A staff member's transaction (someone who does the work but is neither an owner nor an admin) sets `app.staff_membership_id` to their membership (`withWorkspace(db, workspaceId, fn, { staffMembershipId })`, which `workspaceProcedure` passes for staff). Owners, admins and clients leave it empty. Every table the API narrows for staff has a second RESTRICTIVE policy, `forStaff(name, visible)` in `packages/db/src/schema/rls.ts`, so a forgetful query still gets only what the API would show them (docs/api.md, "Who sees what"):
 
-- Money: `ledger_account`, `journal_entry`, `journal_line`, `invoice`, `invoice_line`, `invoice_sequence` and `payment` are hidden entirely (`notForStaff`). Only owners and admins handle money.
+- Money: `ledger_account`, `journal_entry`, `journal_line`, `invoice`, `invoice_line`, `invoice_sequence`, `payment` and `ledger_balance` are hidden entirely (`notForStaff`). Only owners and admins handle money.
 - Projects: the ones they are on, plus the name of a project a task of theirs or a deal they own is on (the API shows it beside those). `project_member`: the members of the projects they are on.
 - Tasks: those on the projects they are on, and any task they made or that is on them. `task_assignee` follows the task.
 - Deals: the ones they own.
@@ -54,4 +54,5 @@ Companies and memberships are not narrowed: staff see every company and every me
 
 - A workspace table: a row-level security policy for `basewyse_app` in its schema (`inWorkspace` in `packages/db/src/schema/rls.ts`), a `forClients` or `notForClients` policy saying what client members see of it, a `forStaff` or `notForStaff` policy if staff see less than everything, and a grant to `basewyse_app` in its migration. No grant to `basewyse_server`.
 - A table Better Auth manages: a grant to `basewyse_server` and, if row-level security is on, a `serverManages` policy.
+- A table the database keeps for the app, such as `ledger_balance` (each account's balance per currency and month, kept by a trigger on `journal_line` as the tables' owner, migration `0013_ledger_balance.sql`): grant `basewyse_app` only `SELECT`.
 - An append-only table, such as the ledger's `journal_entry` and `journal_line` and `payment`: grant `basewyse_app` only `SELECT, INSERT`, and add a trigger that refuses updates and deletes to every role (see `0009_money.sql`).
