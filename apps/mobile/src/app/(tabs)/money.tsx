@@ -189,7 +189,9 @@ function InvoiceRow({ invoice, first }: { invoice: Invoice; first: boolean }) {
       ]}
     >
       <View style={styles.rowText}>
-        <Text style={styles.number}>{invoiceLabel(invoice)}</Text>
+        <Text style={styles.number}>
+          {invoice.number === null ? "Not numbered until sent" : invoiceLabel(invoice)}
+        </Text>
         <Text style={styles.company} numberOfLines={1}>
           {invoice.company.name}
         </Text>
