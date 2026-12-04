@@ -486,11 +486,30 @@ export const payment = pgTable(
     method: paymentMethod("method").notNull(),
     /** The bank's or Stripe's reference, or a note. */
     reference: text("reference").default("").notNull(),
+    /**
+     * The way the money came, such as `Upwork → Payoneer → Bank`: what fees and FX are added up
+     * by. Empty on payments recorded before routes.
+     */
+    route: text("route").default("").notNull(),
+    /** The bank, cash or wallet account the net landed in. */
+    accountId: uuid("account_id"),
+    /** What arrived after every leg, in the currency it arrived in. */
+    netCurrency: text("net_currency"),
+    netMinor: bigint("net_minor", { mode: "number" }),
+    /** The gross, the net and the realised exchange gain (positive) or loss, in base. */
+    grossBaseMinor: bigint("gross_base_minor", { mode: "number" }),
+    netBaseMinor: bigint("net_base_minor", { mode: "number" }),
+    fxBaseMinor: bigint("fx_base_minor", { mode: "number" }),
     createdById: uuid("created_by_id").notNull(),
     createdAt: createdAt(),
   },
   (t) => [
     unique("payment_workspace_id_key").on(t.workspaceId, t.id),
+    foreignKey({
+      name: "payment_account_fk",
+      columns: [t.workspaceId, t.accountId],
+      foreignColumns: [ledgerAccount.workspaceId, ledgerAccount.id],
+    }),
     index("payment_invoice_idx").on(t.workspaceId, t.invoiceId),
     check("payment_amount_check", sql`${t.amountMinor} > 0`),
     foreignKey({
@@ -511,6 +530,71 @@ export const payment = pgTable(
     forStaff(
       "payment_staff",
       sql`exists (select 1 from "invoice" i where i."id" = ${t.invoiceId})`,
+    ),
+  ],
+);
+
+/** What happened to a payment on its way in (CONTEXT.md, Payment route). */
+export const legKind = pgEnum("payment_leg_kind", [
+  "platform_fee",
+  "withdrawal_fee",
+  "conversion",
+  "transfer_fee",
+  "withholding",
+  "other_fee",
+]);
+export type LegKind = (typeof legKind.enumValues)[number];
+
+/**
+ * One leg of a payment's route, in order: a fee taken, tax withheld, or a conversion into another
+ * currency. Each fee or withholding posts to its own account in the payment's entry; a conversion
+ * posts nothing itself but sets what everything before it is worth in base. Never changed.
+ */
+export const paymentLeg = pgTable(
+  "payment_leg",
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    paymentId: uuid("payment_id").notNull(),
+    position: integer("position").notNull(),
+    kind: legKind("kind").notNull(),
+    /** What the leg took, or for a conversion what went in. */
+    currency: currency(),
+    amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
+    /** A conversion: what came out, and the rate the two amounts imply (to per one from). */
+    toCurrency: text("to_currency"),
+    toMinor: bigint("to_minor", { mode: "number" }),
+    rate: text("rate"),
+    /** The account a fee or withholding posted to. */
+    accountId: uuid("account_id"),
+    /** What the leg was worth in base. */
+    baseMinor: bigint("base_minor", { mode: "number" }).notNull(),
+    note: text("note").default("").notNull(),
+  },
+  (t) => [
+    unique("payment_leg_position_key").on(t.paymentId, t.position),
+    currencyCheck("payment_leg_currency_check", t.currency),
+    check("payment_leg_amount_check", sql`${t.amountMinor} > 0`),
+    check(
+      "payment_leg_conversion_check",
+      sql`(${t.kind} = 'conversion') = (${t.toCurrency} is not null and ${t.toMinor} is not null and ${t.toMinor} > 0)`,
+    ),
+    check("payment_leg_account_check", sql`(${t.kind} = 'conversion') = (${t.accountId} is null)`),
+    foreignKey({
+      name: "payment_leg_payment_fk",
+      columns: [t.workspaceId, t.paymentId],
+      foreignColumns: [payment.workspaceId, payment.id],
+    }),
+    foreignKey({
+      name: "payment_leg_account_fk",
+      columns: [t.workspaceId, t.accountId],
+      foreignColumns: [ledgerAccount.workspaceId, ledgerAccount.id],
+    }),
+    inWorkspace("payment_leg_in_workspace", t.workspaceId),
+    notForClients("payment_leg_client"),
+    forStaff(
+      "payment_leg_staff",
+      sql`exists (select 1 from "payment" p where p."id" = ${t.paymentId})`,
     ),
   ],
 );

@@ -228,8 +228,24 @@ Cancelling a draft or sent invoice. A sent invoice is never edited; it is voided
 _Avoid_: delete, cancel
 
 **Payment**:
-Money in against an invoice, by Stripe or bank transfer. Partial payments are fine.
+Money in against an invoice, by Stripe or bank transfer. Partial payments are fine. Its amount is the gross the client paid; its route says what happened on the way.
 _Avoid_: transaction, receipt
+
+**Payment route**:
+The way a payment's money took from the client to a bank, cash or wallet account: the gross, then each leg in order, then the net that landed. Fees and FX are added up by route, to see which way of getting paid costs least.
+_Avoid_: channel, rail
+
+**Leg** (of a payment route):
+One step on the way: a platform fee, a withdrawal fee, a conversion into another currency at its rate, a transfer fee, or tax the client withheld. Each fee or withholding posts to its own account.
+_Avoid_: deduction, charge
+
+**Gross revenue**:
+What clients paid, before any fee or tax withheld: what revenue targets count.
+_Avoid_: turnover, sales
+
+**Net receipts**:
+What actually landed in the agency's accounts from a payment, in base: what commission is worked out on.
+_Avoid_: take-home, net revenue
 
 **Expense**:
 Money out to a vendor, optionally on a project.

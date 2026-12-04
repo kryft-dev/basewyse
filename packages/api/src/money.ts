@@ -29,6 +29,7 @@ import {
   ledgerBalance,
   membership,
   payment,
+  paymentLeg,
   paymentMethod,
   project,
   projectMember,
@@ -45,7 +46,9 @@ import type { ApiContext } from "./context.ts";
 import { Currency, Day, ValueMinor } from "./pipeline.ts";
 import { holds, membersHolding } from "./access.ts";
 import { proportion } from "@basewyse/db/currencies";
-import { accountFor, post, today } from "./ledger.ts";
+import { accountFor, post, rateOn, settingsOf, today } from "./ledger.ts";
+import type { RoleCode } from "./ledger.ts";
+import { LEG_KINDS, LegInput, planRoute, valueRoute } from "./routes.ts";
 import { can, requirePermission, teamProcedure } from "./procedures.ts";
 import type { Caller } from "./work.ts";
 import { announce, clientsOf, CompanyRef, displayName, Person } from "./work.ts";
@@ -107,12 +110,35 @@ const LineInput = z.object({
 
 const Line = LineInput.extend({ id: z.uuid(), amountMinor: z.number().int() });
 
+export const Leg = z.object({
+  kind: z.enum(LEG_KINDS),
+  currency: z.string(),
+  amountMinor: z.number().int(),
+  toCurrency: z.string().nullable(),
+  toMinor: z.number().int().nullable(),
+  /** A conversion's rate: what came out per one unit of what went in. */
+  rate: z.string().nullable(),
+  account: z.string().nullable(),
+  baseMinor: z.number().int(),
+  note: z.string(),
+});
+
 const Payment = z.object({
   id: z.uuid(),
+  /** The gross the client paid against the invoice, in its currency. */
   amountMinor: z.number().int(),
   receivedOn: z.string(),
   method: Method,
   reference: z.string(),
+  /** The way the money came, such as `Upwork → Payoneer → Bank`. */
+  route: z.string(),
+  /** Fees, withholding and conversions on the way, in order. */
+  legs: z.array(Leg),
+  /** What landed, and where. Null on payments recorded before routes. */
+  net: z.object({ currency: z.string(), amountMinor: z.number().int() }).nullable(),
+  account: z.string().nullable(),
+  /** The realised exchange gain (positive) or loss, in base. */
+  fxBaseMinor: z.number().int().nullable(),
   recordedBy: Person,
   createdAt: z.date(),
 });
@@ -328,6 +354,11 @@ export async function loadPage(tx: Transaction, invoiceId: string): Promise<Invo
       receivedOn: payment.receivedOn,
       method: payment.method,
       reference: payment.reference,
+      route: payment.route,
+      netCurrency: payment.netCurrency,
+      netMinor: payment.netMinor,
+      fxBaseMinor: payment.fxBaseMinor,
+      account: ledgerAccount.name,
       createdAt: payment.createdAt,
       byId: payment.createdById,
       byName: user.name,
@@ -336,8 +367,34 @@ export async function loadPage(tx: Transaction, invoiceId: string): Promise<Invo
     .from(payment)
     .innerJoin(membership, eq(membership.id, payment.createdById))
     .innerJoin(user, eq(user.id, membership.userId))
+    .leftJoin(ledgerAccount, eq(ledgerAccount.id, payment.accountId))
     .where(eq(payment.invoiceId, invoiceId))
     .orderBy(asc(payment.receivedOn), asc(payment.createdAt));
+  const legs =
+    payments.length === 0
+      ? []
+      : await tx
+          .select({
+            paymentId: paymentLeg.paymentId,
+            kind: paymentLeg.kind,
+            currency: paymentLeg.currency,
+            amountMinor: paymentLeg.amountMinor,
+            toCurrency: paymentLeg.toCurrency,
+            toMinor: paymentLeg.toMinor,
+            rate: paymentLeg.rate,
+            account: ledgerAccount.name,
+            baseMinor: paymentLeg.baseMinor,
+            note: paymentLeg.note,
+          })
+          .from(paymentLeg)
+          .leftJoin(ledgerAccount, eq(ledgerAccount.id, paymentLeg.accountId))
+          .where(
+            inArray(
+              paymentLeg.paymentId,
+              payments.map((one) => one.id),
+            ),
+          )
+          .orderBy(asc(paymentLeg.position));
   const entries = await tx
     .select({
       id: journalEntry.id,
@@ -376,8 +433,13 @@ export async function loadPage(tx: Transaction, invoiceId: string): Promise<Invo
     from: row.from,
     createdBy: { id: row.createdById, name: displayName(row.creatorName, row.creatorEmail) },
     lines,
-    payments: payments.map(({ byId, byName, byEmail, ...one }) => ({
+    payments: payments.map(({ byId, byName, byEmail, netCurrency, netMinor, ...one }) => ({
       ...one,
+      net:
+        netCurrency && netMinor !== null ? { currency: netCurrency, amountMinor: netMinor } : null,
+      legs: legs
+        .filter((leg) => leg.paymentId === one.id)
+        .map(({ paymentId: _payment, ...leg }) => leg),
       recordedBy: { id: byId, name: displayName(byName, byEmail) },
     })),
     entries: entries.map((entry) => ({
@@ -903,10 +965,41 @@ export const invoiceProcedures = {
     ),
 };
 
+/** The account each kind of leg posts to unless the payment names another. */
+const LEG_ACCOUNTS = {
+  platform_fee: "fees_platform",
+  withdrawal_fee: "fees_transaction",
+  transfer_fee: "fees_transaction",
+  other_fee: "fees_transaction",
+  withholding: "withholding_receivable",
+} as const satisfies Record<Exclude<LegInput["kind"], "conversion">, RoleCode>;
+
+/** An account the caller named for a payment: one of the workspace's, open, and of the right kind. */
+async function namedAccount(tx: Transaction, accountId: string, kinds: Array<string>) {
+  const [found] = await tx
+    .select({
+      id: ledgerAccount.id,
+      kind: ledgerAccount.kind,
+      archivedAt: ledgerAccount.archivedAt,
+    })
+    .from(ledgerAccount)
+    .where(eq(ledgerAccount.id, accountId));
+  if (!found || found.archivedAt || !kinds.includes(found.kind)) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: `That account cannot take this: use an open ${kinds.join(" or ")} account.`,
+    });
+  }
+  return found.id;
+}
+
 export const paymentProcedures = {
   /**
    * Records money in against a sent invoice: all of what is owed, or part of it, never more.
-   * `receivedOn` defaults to today. Cash goes to the cash account, everything else to the bank.
+   * `amountMinor` is the gross the client paid. `legs` are what happened on the way in order
+   * (fees, withholding, conversions; payment.fees.record), and the net lands in `accountId` (a
+   * bank, cash or wallet account; by default bank, or cash for cash). `receivedOn` defaults to
+   * today. The receivable is settled at what the invoice was booked at; the difference to what
+   * the money was worth is the realised exchange gain or loss.
    */
   record: moneyStep("payment.record")
     .route({
@@ -921,11 +1014,19 @@ export const paymentProcedures = {
         receivedOn: Day.optional(),
         method: Method.default("bank_transfer"),
         reference: z.string().trim().max(200).optional(),
+        route: z.string().trim().max(120).optional(),
+        accountId: z.uuid().optional(),
+        legs: z.array(LegInput).max(20).default([]),
+        /** What the caller expects landed: refused if the legs say otherwise. */
+        net: z.object({ currency: Currency, amountMinor: ValueMinor }).optional(),
       }),
     )
     .output(InvoicePage)
     .handler(({ input, context }) =>
       changeInvoice(context, async (tx) => {
+        if (input.legs.length > 0) {
+          requirePermission(context, "payment.fees.record");
+        }
         const row = await lockInvoice(tx, input.invoiceId);
         if (row.status !== "sent") {
           throw new ORPCError("CONFLICT", {
@@ -942,7 +1043,58 @@ export const paymentProcedures = {
               owed.due <= 0 ? "This invoice is already paid." : "That is more than is owed on it.",
           });
         }
+        const plan = planRoute(
+          { currency: row.currency, amountMinor: input.amountMinor },
+          input.legs,
+        );
+        if (
+          input.net &&
+          (input.net.currency !== plan.net.currency ||
+            input.net.amountMinor !== plan.net.amountMinor)
+        ) {
+          throw new ORPCError("BAD_REQUEST", {
+            message: `The legs leave ${plan.net.amountMinor} ${plan.net.currency} in minor units, not what you said landed.`,
+          });
+        }
         const receivedOn = input.receivedOn ?? (await today(tx));
+        const settings = await settingsOf(tx, context, row.currency);
+        const netRate =
+          plan.net.currency === settings.baseCurrency
+            ? null
+            : ((await rateOn(tx, plan.net.currency, receivedOn))?.rate ?? null);
+        if (plan.net.currency !== settings.baseCurrency && netRate === null) {
+          throw new ORPCError("BAD_REQUEST", {
+            message: `Set an exchange rate for ${plan.net.currency} in ${settings.baseCurrency} on or before ${receivedOn} first.`,
+            data: { currency: plan.net.currency, base: settings.baseCurrency, on: receivedOn },
+          });
+        }
+        const valued = valueRoute(plan, settings.baseCurrency, netRate);
+        const [who] = await tx
+          .select({ id: company.id, name: company.name })
+          .from(company)
+          .where(eq(company.id, row.companyId));
+        const landing = input.accountId
+          ? await namedAccount(tx, input.accountId, ["asset"])
+          : await accountFor(tx, context, input.method === "cash" ? "cash" : "bank");
+        const legAccounts: Array<string | null> = [];
+        for (const leg of plan.legs) {
+          legAccounts.push(
+            leg.kind === "conversion"
+              ? null
+              : leg.accountId
+                ? await namedAccount(tx, leg.accountId, ["expense", "asset", "liability"])
+                : await accountFor(tx, context, LEG_ACCOUNTS[leg.kind]),
+          );
+        }
+        const settled = settledBase(owed, input.amountMinor);
+        const debits =
+          valued.netBase +
+          valued.legBases.reduce(
+            (sum, base, index) => (plan.legs[index].kind === "conversion" ? sum : sum + base),
+            0,
+          );
+        // Positive: the money was worth more than the invoice was booked at, a gain.
+        const fx = debits - settled;
         const [made] = await tx
           .insert(payment)
           .values({
@@ -953,35 +1105,68 @@ export const paymentProcedures = {
             receivedOn,
             method: input.method,
             reference: input.reference ?? "",
+            route: input.route ?? "",
+            accountId: landing,
+            netCurrency: plan.net.currency,
+            netMinor: plan.net.amountMinor,
+            grossBaseMinor: valued.grossBase,
+            netBaseMinor: valued.netBase,
+            fxBaseMinor: fx,
             createdById: context.membership.id,
           })
           .returning({ id: payment.id });
-        const [who] = await tx
-          .select({ id: company.id, name: company.name })
-          .from(company)
-          .where(eq(company.id, row.companyId));
+        if (plan.legs.length > 0) {
+          await tx.insert(paymentLeg).values(
+            plan.legs.map((leg, position) => ({
+              workspaceId: context.workspaceId,
+              paymentId: made.id,
+              position,
+              kind: leg.kind,
+              currency: leg.currency,
+              amountMinor: leg.amountMinor,
+              toCurrency: leg.toCurrency,
+              toMinor: leg.toMinor,
+              rate: valued.rates[position],
+              accountId: legAccounts[position],
+              baseMinor: valued.legBases[position],
+              note: leg.note,
+            })),
+          );
+        }
         await post(tx, context, {
           postedOn: receivedOn,
           memo: `Payment for ${invoiceLabel(row.number ?? 0)} from ${who.name}`,
           payee: who.name,
           reference: input.reference ?? "",
+          notes: input.route ?? "",
           source: "payment",
           invoiceId: row.id,
           paymentId: made.id,
-          // The money is worth what it is on the day; the invoice is settled at what it was
-          // booked at. The difference is the realised exchange gain or loss.
           settle: true,
           lines: [
             {
-              accountId: await accountFor(tx, context, input.method === "cash" ? "cash" : "bank"),
-              currency: row.currency,
-              amountMinor: input.amountMinor,
+              accountId: landing,
+              currency: plan.net.currency,
+              amountMinor: plan.net.amountMinor,
+              baseMinor: valued.netBase,
             },
+            ...plan.legs.flatMap((leg, index) =>
+              leg.kind === "conversion"
+                ? []
+                : [
+                    {
+                      accountId: legAccounts[index] ?? landing,
+                      currency: leg.currency,
+                      amountMinor: leg.amountMinor,
+                      baseMinor: valued.legBases[index],
+                    },
+                  ],
+            ),
             {
               accountId: await accountFor(tx, context, "receivable", { company: who }),
               currency: row.currency,
               amountMinor: -input.amountMinor,
-              baseMinor: -settledBase(owed, input.amountMinor),
+              baseMinor: -settled,
             },
           ],
         });

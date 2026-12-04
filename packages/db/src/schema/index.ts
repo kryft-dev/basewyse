@@ -34,7 +34,9 @@ import {
   journalLine,
   ledgerAccount,
   ledgerBalance,
+  legKind,
   payment,
+  paymentLeg,
   paymentMethod,
 } from "./money.ts";
 import { financeSettings, fxRate } from "./finance.ts";
@@ -114,6 +116,8 @@ export const schema = {
   invoiceStatus,
   payment,
   paymentMethod,
+  paymentLeg,
+  legKind,
   financeSettings,
   fxRate,
   template,

@@ -141,6 +141,13 @@
       "when": 1796392135030,
       "tag": "0019_currencies",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796392793496,
+      "tag": "0020_payment_routes",
+      "breakpoints": true
     }
   ]
 }

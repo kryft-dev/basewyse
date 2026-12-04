@@ -135,3 +135,120 @@ describe("base and reporting currencies", () => {
     ]);
   });
 });
+
+/** A 1,000 USD invoice booked at 280 PKR. */
+async function booked() {
+  const team = await pakistaniAgency();
+  await team.owner.fx.set({ currency: "USD", on: day(-30), rate: "280" });
+  const draft = await team.owner.invoice.create({
+    companyId: team.oro.id,
+    currency: "USD",
+    lines: [{ description: "App", quantity: 1, unitPriceMinor: 100_000 }],
+  });
+  await team.owner.invoice.send({ id: draft.id, issuedOn: day(-20) });
+  return { ...team, invoiceId: draft.id };
+}
+
+describe("payment routes", () => {
+  /** Withheld by the client, the platform's cut, a withdrawal, converted at 282, a bank fee. */
+  const legs = [
+    { kind: "withholding", currency: "USD", amountMinor: 3000 },
+    { kind: "platform_fee", currency: "USD", amountMinor: 9700 },
+    { kind: "withdrawal_fee", currency: "USD", amountMinor: 300 },
+    { kind: "conversion", toCurrency: "PKR", toMinor: 24_534_000 },
+    { kind: "transfer_fee", currency: "PKR", amountMinor: 20_000 },
+  ] as const;
+
+  it("posts each leg to its own account, the net to the bank and the rest to FX", async () => {
+    const { owner, invoiceId, ws } = await booked();
+    const page = await owner.payment.record({
+      invoiceId,
+      amountMinor: 100_000,
+      receivedOn: day(-1),
+      route: "Platform → Wallet → Bank",
+      legs: [...legs],
+      net: { currency: "PKR", amountMinor: 24_514_000 },
+    });
+    const [paid] = page.payments;
+    expect(paid.net).toEqual({ currency: "PKR", amountMinor: 24_514_000 });
+    expect(paid.legs.map((one) => [one.kind, one.baseMinor])).toEqual([
+      ["withholding", 846_000],
+      ["platform_fee", 2_735_400],
+      ["withdrawal_fee", 84_600],
+      ["conversion", 24_534_000],
+      ["transfer_fee", 20_000],
+    ]);
+    expect(paid.legs[3].rate).toBe("282");
+    // Worth 282,000 PKR on the way in, booked at 280,000: a gain of 2,000 PKR.
+    expect(paid.fxBaseMinor).toBe(200_000);
+    expect(page.state).toBe("paid");
+
+    const lines = (await linesOf(ws.id)).filter((one) => one.source === "payment");
+    const byCode = (code: string) => lines.filter((one) => one.code === code);
+    expect(byCode("withholding_receivable")[0]).toMatchObject({
+      currency: "USD",
+      amountMinor: 3000,
+    });
+    expect(byCode("fees_platform")[0]).toMatchObject({ currency: "USD", amountMinor: 9700 });
+    expect(
+      byCode("fees_transaction")
+        .map((one) => one.currency)
+        .toSorted(),
+    ).toEqual(["PKR", "USD"]);
+    expect(byCode("bank")[0]).toMatchObject({ currency: "PKR", amountMinor: 24_514_000 });
+    expect(byCode("fx")[0]).toMatchObject({ currency: "PKR", baseMinor: -200_000 });
+    // The legs add up to the gross: what left the client equals what the route accounts for.
+    expect(lines.reduce((sum, one) => sum + one.baseMinor, 0)).toBe(0);
+  });
+
+  it("refuses legs that do not add up, or a net that is not what they leave", async () => {
+    const { owner, invoiceId } = await booked();
+    const record = (body: Partial<Parameters<typeof owner.payment.record>[0]>) =>
+      errorCode(owner.payment.record({ invoiceId, amountMinor: 100_000, ...body }));
+    // A fee in PKR before the money is PKR.
+    expect(
+      await record({ legs: [{ kind: "platform_fee", currency: "PKR", amountMinor: 1 }] }),
+    ).toBe("BAD_REQUEST");
+    // A fee taking everything.
+    expect(
+      await record({ legs: [{ kind: "platform_fee", currency: "USD", amountMinor: 100_000 }] }),
+    ).toBe("BAD_REQUEST");
+    // Converting only part of it.
+    expect(
+      await record({
+        legs: [
+          {
+            kind: "conversion",
+            currency: "USD",
+            amountMinor: 50_000,
+            toCurrency: "PKR",
+            toMinor: 1,
+          },
+        ],
+      }),
+    ).toBe("BAD_REQUEST");
+    expect(
+      await record({ legs: [...legs], net: { currency: "PKR", amountMinor: 24_514_001 } }),
+    ).toBe("BAD_REQUEST");
+  });
+
+  it("needs payment.fees.record for legs", async () => {
+    const { invoiceId, join } = await booked();
+    const team = await join("bookkeeper", ["bookkeeper"]);
+    expect(
+      await errorCode(
+        team.api.payment.record({ invoiceId, amountMinor: 10_000, legs: [...legs].slice(0, 1) }),
+      ),
+    ).toBe("no error");
+    const recorder = await join("recorder", ["sales_lead"]);
+    expect(
+      await errorCode(
+        recorder.api.payment.record({
+          invoiceId,
+          amountMinor: 10_000,
+          legs: [...legs].slice(0, 1),
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+  });
+});

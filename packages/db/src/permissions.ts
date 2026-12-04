@@ -148,7 +148,6 @@ const DEFINITIONS = {
   "payment.fees.record": {
     area: "money",
     label: "Record fees, conversions and withholding",
-    reserved: true,
   },
   "receivable.writeoff": { area: "money", label: "Write off what is owed", reserved: true },
 
