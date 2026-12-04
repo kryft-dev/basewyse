@@ -107,7 +107,7 @@ The board of deals by stage.
 _Avoid_: funnel, sales board
 
 **Portal**:
-The client-facing half of the app: their projects, milestones, the client channel, shared files, invoices, documents. Never tasks, internal chat, or the ledger.
+The client-facing half of the app: their projects, milestones, the client channel, shared files, invoices, documents to see and sign. Never tasks, internal chat, or the ledger.
 _Avoid_: client dashboard, client area
 
 **Branding**:
@@ -265,23 +265,83 @@ The one currency the ledger will report in. Not built yet: until it is, nothing 
 ### Documents and files
 
 **Document**:
-A contract or proposal a client signs in the portal. Frozen as versions; what was signed is a hash of one version.
-_Avoid_: file (a file is bytes), agreement, PDF
+A contract, SOW, proposal or other paper a party signs: a template version bound to its parties with filled fields, or an uploaded PDF. Linked to a company, deal, project or invoice; may amend or supersede an executed one.
+_Avoid_: file (a file is bytes), agreement, PDF, contract (as the general word)
+
+**Document status**:
+Where a document is: draft, in review, sent, partly signed, executed, superseded, void, or expired. Executed means signed by everyone and locked.
+_Avoid_: stage (stages belong to deals), state
+
+**Template**:
+A named kind of document the agency makes, such as its MSA, written in Typst. Its terms are in its versions.
+_Avoid_: form, boilerplate
+
+**Template version**:
+One frozen text of a template and the fields it asks for. Never changed: new terms are a new version.
+
+**Field**:
+One fill-in of a template version: text, rich text, date, money, party, or company fact.
+_Avoid_: variable, placeholder, merge field
 
 **Version**:
-One frozen upload of a document. Sending a new one resets the signers.
+One frozen PDF of a document with its SHA-256: rendered when sent, uploaded, a signed scan, or the executed copy. Signatures are made against one version; sending a new one needs them again.
 _Avoid_: revision, draft
 
 **Signer**:
-A contact asked to sign a document. Signing needs a portal account, so the audit trail names a real user.
+A line on a document for someone to sign, for the agency or for one party, optionally naming the member who signs. Signing needs a portal account, so the trail names a real user.
+
+**Signature**:
+A signer's typed name and consent, with the time, address and the hash of the version they signed. Never an AI agent's.
+_Avoid_: e-signature, approval
+
+**Review**:
+The green, yellow or red flag a person puts on a document before it goes out, with comments. Red stops it being sent. An AI agent may write comments, never set the flag.
+_Avoid_: approval, check
+
+**Proposal**:
+A document made from a deal, offering the work. It becomes the SOW when the deal is won, and the deal is won when its SOW or contract is signed.
+_Avoid_: quote, estimate
+
+**Party**:
+A company in its role on documents: client, agency partner, vendor, contractor, advisor, or authority, with its country. A person working alone is a company marked individual. Only details it could share publicly; identity and tax numbers go in its restricted field.
+_Avoid_: counterparty (in code), entity, vendor (as the general word)
+
+**Restricted field**:
+A party's identity or tax numbers, each behind its own permission, never in the portal, recorded with a reason, and audited.
+_Avoid_: PII field, secret
+
+**Country rule**:
+What a party's country asks of documents with it: add-ons such as a DPA or the UK IDTA, and which personal details are fine to keep. A starter pack, not legal advice.
 
 **Document event**:
-One line of a document's legal audit trail: created, sent, viewed, signed, declined, voided, version added.
+One line of a document's legal audit trail: created, changed, reviewed, sent, withdrawn, viewed, signed, executed, superseded, voided, expired.
 _Avoid_: activity (the app-wide log is a different thing)
+
+**Audit log**:
+Who looked at or changed something sensitive, such as a restricted field, when and from where. Never changed.
 
 **File**:
 Uploaded bytes and their metadata. Marked internal or client; only client files reach the portal.
 _Avoid_: asset, upload, media
+
+**Legal profile**:
+The agency's own company facts with their history: name, addresses, partners, registrations, tax IDs, bank accounts. Templates read it as it stood on a document's date.
+_Avoid_: company settings, about
+
+**Company fact**:
+One dated value of the legal profile, such as `registered_office`. A change is a new value from a date; the old one stays.
+
+**Statutory record**:
+A file issued to the agency by an authority, kept under its original name with its hash. Archived, never deleted.
+_Avoid_: certificate (as the general word), upload
+
+**Resolution**:
+A numbered decision of the partners, linked to what it authorises.
+_Avoid_: minute, decision (in code)
+
+**Policy**:
+A versioned rule of the agency that members acknowledge.
+_Avoid_: handbook, guideline
 
 **Attachment**:
 A file dropped onto a task, comment, message, deal, expense, or document.

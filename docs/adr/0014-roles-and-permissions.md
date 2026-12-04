@@ -27,3 +27,7 @@ In the AGPL core: the presets, several roles per member, client roles, and chang
 - A new procedure decides its permission and calls `requirePermission` before it acts; a new workspace table says which `app.scope.*` setting it follows (docs/database-roles.md).
 - Changing a preset in `PRESET_ROLES` changes only new workspaces. Existing ones keep theirs until someone changes them, or a migration does.
 - A Sales rep no longer wins deals, as staff could: winning needs `deal.win`, which the Sales lead holds.
+
+## Amended when documents were built (December 2026)
+
+Contracts and records turned their reserved names into working permissions ([ADR 0015](0015-documents-and-signing.md)): `document.*`, `template.manage`, `records.*`, `party.tax.*`, `proposal.*`, `audit.view` and `portal.documents.sign`, and added `document.view.own`, `document.review`, `party.identity.view`, `party.identity.manage` and `portal.documents.view`. Visibility gained `documents`, `records`, `partyTax`, `partyIdentity` and `audit`. Migrations 0016 to 0018 added the new permissions to the presets in existing workspaces. `document.sign_on_behalf` stays out of every preset: signing for the agency is given on purpose, and owners have it.

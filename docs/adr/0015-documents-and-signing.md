@@ -1,0 +1,45 @@
+# Documents and signing
+
+Basewyse runs an agency's contracts and records, so that an agency keeping them in a Typst repository (Kryft's own `internal` repo was the model) can import its templates unchanged and retire the repository. This records how documents are made, signed and locked.
+
+## Rendering
+
+- **Typst on the server.** The Docker image carries one pinned Typst release (0.15.1, checked against GitHub's published SHA-256 for each architecture). `packages/api/src/typst.ts` writes a project to a fresh temporary folder, runs `typst compile --root <folder> --ignore-system-fonts`, and removes the folder. At most `TYPST_CONCURRENCY` (2) compiles run at once, each for at most `TYPST_TIMEOUT_MS` (30 s). The creation date is fixed per document, so rendering the same thing twice gives the same bytes. Without Docker, install the same Typst or set `TYPST_BIN` (README, "Documents").
+- **The project layout of a contracts repository.** `templates/<key>/v<N>.typ` is a template version and defines `render(...)`, one named parameter per field; `lib/`, `assets/` and `fonts/` are the workspace's template files; `data/company.yaml` is the legal profile as it stood on the document's date; `data/parties/<slug>.yaml` each party's public details; `main.typ` imports the version and calls `render`. YAML is written as JSON, which YAML reads.
+- **Fields are data, never source.** A version declares typed fields: text, rich text, date, money, party, and company fact. Values go to Typst in `data/basewyse.json` and are read with `json(...)`. Dates and money arrive written out ("4 December 2026", "USD 1,200.00"), a party as its data file, a company fact from Records. Rich text is evaluated as Typst markup with `#`, `$`, `<`, `>` and `@` escaped, so a field can never run code. Anything not yet executed gets DRAFT across every page.
+- **Versions are frozen.** The database refuses to change or delete a template version (migration 0015). New terms are a new version; a draft may move to a newer version of its own template, never a sent one.
+- **Starters.** Four generic templates written for Basewyse (an MSA, a SOW, a mutual NDA, a contractor agreement) and their library `lib/basewyse.typ` can be added to any workspace. They are a starting point, not legal advice.
+
+## Parties
+
+A party is a company in its role on documents: client, agency partner, vendor, contractor, advisor or authority, with its country, and `individual` for a person working alone. The company row holds only what the party could share publicly. Identity numbers (a passport, a national ID) and tax numbers live in `party_restricted`, each kind behind its own permission (`party.identity.*`, `party.tax.*`), never in the portal, each entry with the reason it was recorded, never changed (a correction is a new entry). Every read and entry goes in the audit log (`audit_event`). A template sees a party's identity number only if its source uses `id_number` and whoever sends it may see identity numbers; otherwise it reads `[restricted]`.
+
+We considered a separate contact table for signers. Signing needs a portal account anyway, so a signer is a line on the document naming a person, optionally pinned to a client member (or, for the agency, a team member); contacts can come later without changing this.
+
+## Documents
+
+A document is a template version bound to parties, with filled fields, links to a company, deal, project or invoice, and `amends`/`supersedes` links to executed documents; or an uploaded PDF. Statuses: draft, in review, sent, partly signed, executed, superseded, void, expired. `DOCUMENT_MOVES` in `packages/db/src/documents.ts` lists every move, and the database function `document_status_moves` (migration 0017) refuses any other; a test checks the two agree. A document out for signing keeps its terms: the database refuses changes to its fields, template, party or version until it is withdrawn to draft.
+
+Each document gets a green, yellow or red review flag before it goes out (`document.review`); red stops sending. Comments may be written by an AI agent and are marked as such; only a person sets the flag.
+
+Country rules are data (`packages/db/src/countries.ts`): a starter pack for the UK, the EEA, the US and Pakistan, each saying which add-ons a document with a party there needs (a DPA when processing personal data, the UK IDTA or EU SCCs when personal data leaves for a country without adequacy) and which personal details belong only in the restricted field. A document shows each party's add-ons as a checklist, ticked when the party has a document from a template with the add-on's key. It is marked everywhere as not legal advice.
+
+## Signing and the lock
+
+- **Sending freezes a version.** The PDF rendered without DRAFT is stored in `document_version` with its SHA-256. A check constraint makes the stored hash the hash of the stored bytes, and a trigger never lets a version change. PDFs live in Postgres, not the file store, so the database itself can lock them.
+- **Signatures** (`document_signature`) are made against the version out for signing and carry its hash, the typed name, consent, the time, the caller's address and user agent. A trigger refuses a signature for any other version. A new version sent needs new signatures.
+- **Who signs.** A client member with `portal.documents.sign` signs for their own company, on a line naming them or nobody. A team member with `document.sign_on_behalf` signs for the agency. No preset role but the owner flag carries it: signing for the agency is granted on purpose. Requests from an AI agent are refused in code (`refuseAgent`): a request carrying the `Basewyse-Agent` header, or one ee/'s per-agent tokens identify through `extendAccess({ identifyAgent })`. Agents never sign or send.
+- **Executing.** When the last signer signs, the server, as its own work and holding the document's row, makes the executed PDF: the signed version's pages, untouched, followed by a signing record (who, for whom, how, when, from where, and the hash signed). It stores that as a version, sets `executed_sha256`, and the document is locked: the trigger lets it change only to superseded or expired. A signed scan of a paper signature (`document.uploadSigned`, also `document.sign_on_behalf`) is executed as it is. Executing supersedes the document it replaces and, if it says so (SOWs and contracts on a deal do by default), wins its deal. The manual win stays for `deal.win`.
+- **Opening a PDF** checks it against its hash first; a mismatch is never handed out.
+
+## Records
+
+The legal profile is dated facts (`record_fact`): a change is a new row from a date, so documents read the facts as of their own date. Templates read them through `record_facts_on`, a `SECURITY DEFINER` function, whatever the renderer's own permissions; browsing them needs `records.view`. Statutory records keep their original file names and SHA-256 in the file store (`FILES_DIR`, a Docker volume; an S3 store is another implementation of `FileStore`) and are archived, never deleted. Resolutions are numbered per workspace with no gaps and link to what they authorise. Policies are versioned and each member acknowledges a version.
+
+## Proposals
+
+A proposal is a document made from a deal, prefilled from it. It becomes the SOW: in place while it is a draft, or as a new SOW draft once sent.
+
+## Not yet
+
+Distribution packs and playbooks, an in-app template editor that writes Typst, S3 storage, contacts, automatic expiry, and per-workspace country rules.
