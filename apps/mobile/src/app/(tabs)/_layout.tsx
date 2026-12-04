@@ -11,9 +11,11 @@ import { colors } from "@/lib/theme";
  * because Android's native tabs are Material and ADR 0013 rejects Material.
  */
 export default function TabsLayout() {
-  // Tabs follow the member's permissions: Money only for those who see every invoice.
+  // Tabs follow the member's permissions: Finance for those who see every invoice, read the
+  // reports, or claim expenses.
   const { can } = useSession();
-  const money = can("invoice.view.all");
+  const money =
+    can("invoice.view.all") || can("reports.financial.view") || can("expense.submit.own");
   if (Platform.OS !== "ios") {
     return <GlassTabs tabs={staffTabs.filter((tab) => tab.name !== "money" || money)} />;
   }
@@ -34,7 +36,7 @@ export default function TabsLayout() {
         <NativeTabs.Trigger.Icon sf={{ default: "bubble.left", selected: "bubble.left.fill" }} />
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="money" hidden={!money}>
-        <NativeTabs.Trigger.Label>Money</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Label>Finance</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf={{ default: "banknote", selected: "banknote.fill" }} />
       </NativeTabs.Trigger>
     </NativeTabs>

@@ -22,12 +22,12 @@ export interface GlassTab {
   icon: IconName;
 }
 
-/** The team's tabs. Money shows only to members whose roles see every invoice. */
+/** The team's tabs. Finance shows only to members whose roles reach money, reports or expenses. */
 export const staffTabs = [
   { name: "index", href: "/", label: "Inbox", icon: "inbox" },
   { name: "my-work", href: "/my-work", label: "My work", icon: "check" },
   { name: "chat", href: "/chat", label: "Chat", icon: "chat" },
-  { name: "money", href: "/money", label: "Money", icon: "money" },
+  { name: "money", href: "/money", label: "Finance", icon: "money" },
 ] as const satisfies ReadonlyArray<GlassTab>;
 
 /**
