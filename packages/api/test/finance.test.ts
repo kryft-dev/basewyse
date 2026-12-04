@@ -699,3 +699,143 @@ describe("statements and the dashboard", () => {
     expect(await errorCode(developer.api.report.overview())).toBe("FORBIDDEN");
   });
 });
+
+describe("exports and the ledger-cli journal", () => {
+  /** A made-up journal in the style of a plain-text ledger kept in Git. */
+  const SAMPLE = `; A sample ledger
+commodity PKR
+    format 1,000.00 PKR
+D 1,000.00 PKR
+
+include 2026/01-january.journal
+`;
+  const JANUARY = `2026-01-05 (TXN-2026-01-001) Registrar | Name registration
+    ; invoice: 2026/records/2026-01-05-registrar.pdf
+    ; ref: TID 4471
+    Expenses:Fees:Regulatory        1,525.00 PKR
+    Liabilities:Due to:Partner A       -1,525.00 PKR
+
+2026-01-09 (TXN-2026-01-002) A domain shop | Domain renewal
+    Expenses:Domains                10.81 USD @@ 3,015.87 PKR
+    Liabilities:Due to:Partner B
+
+~ Monthly
+    Expenses:Hosting   100.00 PKR
+    Assets:Bank       -100.00 PKR
+
+2026-01-20 * (TXN-2026-01-003) Partner A | Capital paid in
+    Assets:Bank:Main         50,000.00 PKR
+    Equity:Capital:Partner A
+`;
+  const files = [
+    { name: "main.journal", text: SAMPLE },
+    { name: "2026/01-january.journal", text: JANUARY },
+  ];
+
+  it("imports a journal once, keeps codes, receipts named and prices exact, and skips forecasts", async () => {
+    const { owner, ws } = await pakistaniAgency();
+    const dry = await owner.ledger.import.journal({ files, dryRun: true });
+    expect(dry).toMatchObject({ posted: 3, skipped: 1 });
+    expect((await linesOf(ws.id)).length).toBe(0);
+    const done = await owner.ledger.import.journal({ files });
+    expect(done).toMatchObject({ posted: 3, alreadyThere: 0, skipped: 1 });
+    const again = await owner.ledger.import.journal({ files });
+    expect(again).toMatchObject({ posted: 0, alreadyThere: 3 });
+    const entries = await owner.ledger.entries.list();
+    const domain = entries.find((one) => one.code === "TXN-2026-01-002")!;
+    expect(domain.lines.find((one) => one.currency === "USD")).toMatchObject({
+      amountMinor: 1081,
+      baseMinor: 301_587,
+    });
+    const first = entries.find((one) => one.code === "TXN-2026-01-001")!;
+    expect(first).toMatchObject({
+      payee: "Registrar",
+      memo: "Name registration",
+      reference: "TID 4471",
+    });
+    expect(first.receipts).toEqual([
+      expect.objectContaining({ fileName: "2026/records/2026-01-05-registrar.pdf", stored: false }),
+    ]);
+    const accounts = await owner.ledger.accounts.list();
+    expect(accounts.find((one) => one.path === "Equity:Capital:Partner A")?.sensitive).toBe(true);
+  });
+
+  it("exports a journal that imports into a new workspace and exports to the same text", async () => {
+    const { owner, oro } = await pakistaniAgency();
+    await owner.ledger.accounts.seed({ template: "agency_pk" });
+    await owner.ledger.import.journal({ files });
+    // Something the app itself posted, with a conversion on the way in.
+    await owner.fx.set({ currency: "USD", on: "2026-01-01", rate: "280" });
+    const draft = await owner.invoice.create({
+      companyId: oro.id,
+      currency: "USD",
+      lines: [{ description: "Build", quantity: 1, unitPriceMinor: 100_000 }],
+    });
+    await owner.invoice.send({ id: draft.id, issuedOn: "2026-02-01" });
+    await owner.payment.record({
+      invoiceId: draft.id,
+      amountMinor: 100_000,
+      receivedOn: "2026-02-10",
+      legs: [
+        { kind: "platform_fee", currency: "USD", amountMinor: 10_000 },
+        { kind: "conversion", toCurrency: "PKR", toMinor: 25_380_000 },
+      ],
+    });
+    const exported = await (await owner.export.journal({ format: "ledger" })).text();
+    expect(exported).toContain("@@ 3015.87 PKR");
+    expect(exported).toContain("account Equity:Capital:Partner A  ; type: E, sensitive: true");
+
+    const fresh = await pakistaniAgency();
+    const imported = await fresh.owner.ledger.import.journal({
+      files: [{ name: "export.journal", text: exported }],
+    });
+    expect(imported.problems).toEqual([]);
+    const again = await (await fresh.owner.export.journal({ format: "ledger" })).text();
+    expect(again).toBe(exported);
+    // And the books agree, account by account.
+    const before = await owner.report.statement({ kind: "trial", to: "2026-12-31" });
+    const after = await fresh.owner.report.statement({ kind: "trial", to: "2026-12-31" });
+    const flat = (one: typeof before) =>
+      one.sections.flatMap((s) => s.rows.map((r) => `${r.path} ${r.minor}`)).toSorted();
+    expect(flat(after)).toEqual(flat(before));
+  });
+
+  it("exports statements as CSV, Excel and PDF, for those allowed", async () => {
+    const { owner, join } = await pakistaniAgency();
+    await owner.ledger.import.journal({ files });
+    const csvFile = await owner.export.statement({
+      kind: "balance",
+      format: "csv",
+      to: "2026-12-31",
+    });
+    const text = await csvFile.text();
+    expect(text).toContain("Balance sheet");
+    expect(text).toContain("Assets:Bank:Main,50000");
+    const xlsx = new Uint8Array(
+      await (
+        await owner.export.statement({
+          kind: "pl",
+          format: "xlsx",
+          from: "2026-01-01",
+          to: "2026-12-31",
+        })
+      ).arrayBuffer(),
+    );
+    expect([xlsx[0], xlsx[1]]).toEqual([0x50, 0x4b]);
+    const pdf = new Uint8Array(
+      await (
+        await owner.export.statement({
+          kind: "pl",
+          format: "pdf",
+          from: "2026-01-01",
+          to: "2026-12-31",
+        })
+      ).arrayBuffer(),
+    );
+    expect(new TextDecoder().decode(pdf.slice(0, 5))).toBe("%PDF-");
+    const bookkeeper = await join("keeper", ["bookkeeper"]);
+    expect(await errorCode(bookkeeper.api.export.journal({}))).toBe("FORBIDDEN");
+    const observer = await join("observer", ["observer"]);
+    expect(await errorCode(observer.api.export.statement({ kind: "pl" }))).toBe("FORBIDDEN");
+  });
+});

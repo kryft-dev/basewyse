@@ -11,6 +11,7 @@ import { financeProcedures, fxProcedures } from "./finance.ts";
 import { ledgerProcedures, periodProcedures } from "./books.ts";
 import { taxProcedures } from "./tax.ts";
 import { reportProcedures, targetProcedures } from "./reports.ts";
+import { exportProcedures, importProcedures } from "./exports.ts";
 import { billProcedures, expenseProcedures, subscriptionProcedures } from "./expenses.ts";
 import { invitationProcedures, listPeople } from "./invitations.ts";
 import { removeMember } from "./members.ts";
@@ -272,7 +273,7 @@ export const router = {
   payment: paymentProcedures,
   finance: financeProcedures,
   fx: fxProcedures,
-  ledger: ledgerProcedures,
+  ledger: { ...ledgerProcedures, import: importProcedures },
   period: periodProcedures,
   expense: expenseProcedures,
   bill: billProcedures,
@@ -280,6 +281,7 @@ export const router = {
   tax: taxProcedures,
   report: reportProcedures,
   target: targetProcedures,
+  export: exportProcedures,
   template: templateProcedures,
   party: partyProcedures,
   audit: auditProcedures,

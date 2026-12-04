@@ -820,6 +820,12 @@ describe("the access matrix for client members", () => {
         "invoice.writeOff",
         () => errorCode(api.invoice.writeOff({ id: f.xInvoice.id, reason: "Mine" })),
       ],
+      ["export.statement", () => errorCode(api.export.statement({ kind: "pl" }))],
+      ["export.journal", () => errorCode(api.export.journal({}))],
+      [
+        "ledger.import.journal",
+        () => errorCode(api.ledger.import.journal({ files: [{ name: "x.journal", text: "" }] })),
+      ],
       // FINANCE-MATRIX-END
       // Last: signing up switches the active workspace to the new one.
       ["workspace.create", () => errorCode(api.workspace.create({ name: "Mia's own" }))],

@@ -272,6 +272,8 @@ export interface PostEntry {
   settle?: boolean;
   /** For an import: the source's own key, so running it twice posts nothing twice. */
   importKey?: string | null;
+  /** For an import: the code the entry already had, kept instead of a new one. */
+  code?: string | null;
   lines: Array<PostLine>;
 }
 
@@ -368,7 +370,7 @@ export async function post(tx: Transaction, caller: Caller, entry: PostEntry) {
   const settings = await settingsOf(tx, caller, entry.lines[0]?.currency);
   await assertOpen(tx, entry.postedOn);
   const lines = await valueLines(tx, settings, entry, () => accountFor(tx, caller, "fx"));
-  const code = await nextEntryCode(tx, caller, entry.postedOn);
+  const code = entry.code ?? (await nextEntryCode(tx, caller, entry.postedOn));
   const [row] = await tx
     .insert(journalEntry)
     .values({

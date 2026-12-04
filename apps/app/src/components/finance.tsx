@@ -354,7 +354,7 @@ export function StatementsPanel({ permissions }: { permissions: ReadonlyArray<st
   const [to, setTo] = useState(today());
   const data = useQuery(orpc.report.statement.queryOptions({ input: { kind, from, to } }));
   const exports = has(permissions, "reports.export");
-  const query = new URLSearchParams({ kind, from, to }).toString();
+  const query = new URLSearchParams({ from, to }).toString();
   return (
     <div className="flex flex-col gap-4">
       <div className="glass glass-card flex flex-col gap-4 p-5">
@@ -420,7 +420,7 @@ export function StatementsPanel({ permissions }: { permissions: ReadonlyArray<st
                 <a
                   key={format}
                   className="btn btn-glass btn-small text-ink no-underline"
-                  href={`/api/v1/exports/statement.${format}?${query}`}
+                  href={`/api/v1/exports/statements/${kind}?${query}&format=${format}`}
                 >
                   <Icon name="download" size={15} />
                   {format === "xlsx" ? "Excel" : format.toUpperCase()}
@@ -1316,7 +1316,28 @@ export function LedgerPanel({ permissions }: { permissions: ReadonlyArray<string
           )}
         </Card>
       </div>
-      <Card title="Journal">
+      <Card
+        title="Journal"
+        actions={
+          <span className="flex flex-wrap gap-2">
+            {has(permissions, "reports.export") &&
+              has(permissions, "ledger.view.equity") &&
+              (["ledger", "csv", "xlsx"] as const).map((format) => (
+                <a
+                  key={format}
+                  className="btn btn-glass btn-small text-ink no-underline"
+                  href={`/api/v1/exports/journal?format=${format}`}
+                >
+                  <Icon name="download" size={15} />
+                  {format === "ledger" ? "ledger-cli" : format === "xlsx" ? "Excel" : "CSV"}
+                </a>
+              ))}
+            {has(permissions, "ledger.post") && has(permissions, "ledger.accounts.manage") && (
+              <ImportButton onError={setError} />
+            )}
+          </span>
+        }
+      >
         {!entries.data ? (
           <Loading />
         ) : entries.data.length === 0 ? (
@@ -1423,6 +1444,51 @@ export function LedgerPanel({ permissions }: { permissions: ReadonlyArray<string
         </Card>
       </div>
     </div>
+  );
+}
+
+/** Imports ledger-cli journals: pick the main file and the files it includes together. */
+function ImportButton({ onError }: { onError: (message: string | null) => void }) {
+  const queryClient = useQueryClient();
+  const [result, setResult] = useState<string | null>(null);
+  const importFiles = async (picked: Array<File>) => {
+    onError(null);
+    if (picked.length === 0) {
+      return;
+    }
+    try {
+      const files = await Promise.all(
+        picked.map(async (one) => ({
+          name: one.webkitRelativePath || one.name,
+          text: await one.text(),
+        })),
+      );
+      const main =
+        files.find((one) => /(^|\/)main\.journal$/.test(one.name))?.name ?? files[0].name;
+      const done = await client.ledger.import.journal({ files, main });
+      setResult(`${done.posted} imported, ${done.alreadyThere} already there`);
+      if (done.problems.length > 0) {
+        onError(done.problems.slice(0, 5).join(" "));
+      }
+      await queryClient.invalidateQueries();
+    } catch (error) {
+      onError(messageOf(error, "Could not import it."));
+    }
+  };
+  return (
+    <label className="btn btn-glass btn-small cursor-pointer">
+      <Icon name="plus" size={15} />
+      {result ?? "Import ledger-cli"}
+      <input
+        type="file"
+        multiple
+        accept=".journal,.ledger,.hledger,.txt"
+        className="sr-only"
+        onChange={(event) => {
+          void importFiles([...(event.target.files ?? [])]);
+        }}
+      />
+    </label>
   );
 }
 
