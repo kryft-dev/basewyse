@@ -178,6 +178,21 @@ export const ACCOUNT_ROLES = {
     path: "Liabilities:Commission payable",
     kind: "liability",
   },
+  rendering: {
+    name: "Rendering",
+    path: "Expenses:Production:Rendering",
+    kind: "expense",
+  },
+  rendering_pass_through: {
+    name: "Rendering billed on",
+    path: "Expenses:Production:Rendering billed on",
+    kind: "expense",
+  },
+  render_payable: {
+    name: "Render providers",
+    path: "Liabilities:Payable:Render providers",
+    kind: "liability",
+  },
 } as const satisfies Record<string, AccountRole>;
 export type RoleCode = keyof typeof ACCOUNT_ROLES;
 
@@ -286,6 +301,7 @@ export type EntrySource =
   | "bill"
   | "tax"
   | "payout"
+  | "render"
   | "import";
 
 /**

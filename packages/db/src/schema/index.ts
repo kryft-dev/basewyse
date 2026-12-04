@@ -78,6 +78,10 @@ import {
   production,
   productionFormat,
   productionStage,
+  projectCost,
+  renderKind,
+  renderRun,
+  renderStatus,
 } from "./production.ts";
 import { lead, leadBrief, outreachTouch, salesSettings } from "./outreach.ts";
 import { dealStageLog, lostReason, pipelineStage, salesSource } from "./sales.ts";
@@ -127,6 +131,10 @@ export const schema = {
   brandKit,
   asset,
   assetKind,
+  renderRun,
+  renderKind,
+  renderStatus,
+  projectCost,
   task,
   taskAssignee,
   taskSequence,

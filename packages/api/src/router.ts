@@ -9,6 +9,7 @@ import { channelProcedures, MentionItem, mentionsFor, messageProcedures } from "
 import { brandProcedures } from "./brand.ts";
 import { assetProcedures } from "./assets.ts";
 import { brandKitProcedures } from "./brand-kits.ts";
+import { projectCostProcedures, renderRunProcedures } from "./render-runs.ts";
 import { financeProcedures, fxProcedures } from "./finance.ts";
 import { ledgerProcedures, periodProcedures } from "./books.ts";
 import { taxProcedures } from "./tax.ts";
@@ -296,7 +297,8 @@ export const router = {
   print: printProcedures,
   company: companyProcedures,
   project: projectProcedures,
-  production: productionCoreProcedures,
+  production: { ...productionCoreProcedures, ...projectCostProcedures },
+  renderRun: renderRunProcedures,
   brandKit: brandKitProcedures,
   asset: assetProcedures,
   task: taskProcedures,

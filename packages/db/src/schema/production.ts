@@ -21,8 +21,9 @@ import type { AnyPgColumn } from "drizzle-orm/pg-core";
 
 import { membership } from "./auth.ts";
 import { createdAt, id, updatedAt, workspaceId } from "./columns.ts";
+import { journalEntry } from "./money.ts";
 import { company, project } from "./project.ts";
-import { clientCompanyId, forClients, forStaff, inWorkspace } from "./rls.ts";
+import { clientCompanyId, forClients, forStaff, inWorkspace, notForClients } from "./rls.ts";
 
 /** What kind of piece a production makes. */
 export const PRODUCTION_FORMATS = [
@@ -232,6 +233,8 @@ export const asset = pgTable(
     expiresOn: date("expires_on", { mode: "string" }),
     /** The credit the licence asks for, word for word. */
     attribution: text("attribution").default("").notNull(),
+    /** The render run that made it, when a runner uploaded it as an output. */
+    renderRunId: uuid("render_run_id"),
     createdById: uuid("created_by_id").notNull(),
     createdAt: createdAt(),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
@@ -245,6 +248,11 @@ export const asset = pgTable(
       columns: [t.workspaceId, t.projectId],
       foreignColumns: [project.workspaceId, project.id],
     }).onDelete("cascade"),
+    foreignKey({
+      name: "asset_render_run_fk",
+      columns: [t.workspaceId, t.renderRunId],
+      foreignColumns: [renderRun.workspaceId, renderRun.id],
+    }),
     foreignKey({
       name: "asset_created_by_fk",
       columns: [t.workspaceId, t.createdById],
@@ -261,5 +269,142 @@ export const asset = pgTable(
       "asset_staff",
       sql`${t.projectId} is null or exists (select 1 from "project" p where p."id" = ${t.projectId} and (not p."nda" or staff_on_project(p."id")))`,
     ),
+  ],
+);
+
+/** A render is a preview, at a lower resolution for checking, or the final for delivery. */
+export const renderKind = pgEnum("render_kind", ["preview", "final"]);
+/** Where a render run is (CONTEXT.md, Render run). */
+export const RENDER_STATUSES = ["queued", "running", "succeeded", "failed", "cancelled"] as const;
+export const renderStatus = pgEnum("render_status", RENDER_STATUSES);
+
+/** One output file of a run that stays outside Basewyse: its name and where the runner put it. */
+export interface RenderOutput {
+  name: string;
+  url: string;
+  sizeBytes: number | null;
+  sha256: string | null;
+}
+
+/**
+ * One render an external runner did for a production (CONTEXT.md, Render run): on what machine,
+ * for how long, at what cost, and what it made. Reported through the API; the runner's cloud
+ * credentials never reach Basewyse. Its cost posts once, to the project and the ledger.
+ */
+export const renderRun = pgTable(
+  "render_run",
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    projectId: uuid("project_id").notNull(),
+    /** The deliverable it renders, or none for every one. */
+    deliverableId: uuid("deliverable_id"),
+    kind: renderKind("kind").default("preview").notNull(),
+    status: renderStatus("status").default("running").notNull(),
+    /** Who rented the machine, such as hetzner or vast.ai. */
+    provider: text("provider").default("").notNull(),
+    /** The machine type, such as cpx51 or an RTX 4090. */
+    machineType: text("machine_type").default("").notNull(),
+    gpu: boolean("gpu").default(false).notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).defaultNow().notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    /** Minutes the provider bills, which may be more than it ran (Hetzner bills started hours). */
+    minutes: integer("minutes"),
+    currency: text("currency"),
+    costMinor: bigint("cost_minor", { mode: "number" }),
+    /** Billed on to the client at cost, so the revenue target leaves it out. */
+    passThrough: boolean("pass_through").default(false).notNull(),
+    logUrl: text("log_url").default("").notNull(),
+    outputs: jsonb("outputs").$type<Array<RenderOutput>>().default([]).notNull(),
+    notes: text("notes").default("").notNull(),
+    /** The approval a final render went ahead on. */
+    approvalId: uuid("approval_id"),
+    /** The agent that reported it, from the Basewyse-Agent header, or empty for a person. */
+    agent: text("agent").default("").notNull(),
+    reportedById: uuid("reported_by_id").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("render_run_workspace_id_key").on(t.workspaceId, t.id),
+    index("render_run_project_idx").on(t.workspaceId, t.projectId, t.createdAt),
+    check("render_run_currency_check", sql`${t.currency} ~ '^[A-Z]{3}$'`),
+    check("render_run_minutes_check", sql`${t.minutes} is null or ${t.minutes} >= 0`),
+    check(
+      "render_run_cost_check",
+      sql`(${t.costMinor} is null) = (${t.currency} is null) and (${t.costMinor} is null or ${t.costMinor} >= 0)`,
+    ),
+    foreignKey({
+      name: "render_run_production_fk",
+      columns: [t.workspaceId, t.projectId],
+      foreignColumns: [production.workspaceId, production.projectId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "render_run_deliverable_fk",
+      columns: [t.workspaceId, t.deliverableId],
+      foreignColumns: [deliverable.workspaceId, deliverable.id],
+    }).onDelete("set null"),
+    foreignKey({
+      name: "render_run_reported_by_fk",
+      columns: [t.workspaceId, t.reportedById],
+      foreignColumns: [membership.workspaceId, membership.id],
+    }),
+    inWorkspace("render_run_in_workspace", t.workspaceId),
+    notForClients("render_run_client"),
+    forStaff("render_run_staff", followsProject(t.projectId)),
+  ],
+);
+
+/**
+ * Money spent on a project (CONTEXT.md, Project cost), such as a render run's machine time. Posted
+ * to the ledger with it, so the project's margin and the books agree. Pass-through costs are
+ * billed on to the client at cost.
+ */
+export const projectCost = pgTable(
+  "project_cost",
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    projectId: uuid("project_id").notNull(),
+    description: text("description").notNull(),
+    incurredOn: date("incurred_on", { mode: "string" }).notNull(),
+    currency: text("currency").notNull(),
+    amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
+    /** Its value in the base currency, as the ledger booked it. */
+    baseMinor: bigint("base_minor", { mode: "number" }).notNull(),
+    passThrough: boolean("pass_through").default(false).notNull(),
+    /** The render run it is the cost of: each run's cost posts once. */
+    renderRunId: uuid("render_run_id").unique("project_cost_render_run_key"),
+    entryId: uuid("entry_id").notNull(),
+    createdById: uuid("created_by_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("project_cost_project_idx").on(t.workspaceId, t.projectId),
+    check("project_cost_amount_check", sql`${t.amountMinor} > 0`),
+    check("project_cost_currency_check", sql`${t.currency} ~ '^[A-Z]{3}$'`),
+    foreignKey({
+      name: "project_cost_project_fk",
+      columns: [t.workspaceId, t.projectId],
+      foreignColumns: [project.workspaceId, project.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "project_cost_render_run_fk",
+      columns: [t.workspaceId, t.renderRunId],
+      foreignColumns: [renderRun.workspaceId, renderRun.id],
+    }),
+    foreignKey({
+      name: "project_cost_entry_fk",
+      columns: [t.workspaceId, t.entryId],
+      foreignColumns: [journalEntry.workspaceId, journalEntry.id],
+    }),
+    foreignKey({
+      name: "project_cost_created_by_fk",
+      columns: [t.workspaceId, t.createdById],
+      foreignColumns: [membership.workspaceId, membership.id],
+    }),
+    inWorkspace("project_cost_in_workspace", t.workspaceId),
+    notForClients("project_cost_client"),
+    forStaff("project_cost_staff", followsProject(t.projectId)),
   ],
 );

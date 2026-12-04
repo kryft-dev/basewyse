@@ -211,3 +211,102 @@ describe("assets", () => {
     expect(await editor.api.asset.list({})).toEqual([]);
   });
 });
+
+/** The member's API as the external render runner: an agent, by its header. */
+function asRunner(headers: Headers) {
+  const runner = new Headers(headers);
+  runner.set(AGENT_HEADER, "render-runner");
+  return clientFor(runner);
+}
+
+describe("render runs", () => {
+  it("are reported by the runner, and their cost posts to the project and the ledger", async () => {
+    const { owner, pm, editor, acme } = await studio();
+    const { projectId } = await pm.api.production.create({ name: "Launch", companyId: acme.id });
+    await pm.api.project.addMember({ projectId, membershipId: editor.id, role: "contributor" });
+    const runner = asRunner(editor.headers);
+    const { deliverables } = await pm.api.production.get({ projectId });
+    // The runner starts a preview, then reports how it ended.
+    const started = await runner.renderRun.report({
+      projectId,
+      kind: "preview",
+      deliverableId: deliverables[0].id,
+      provider: "hetzner",
+      machineType: "cpx51",
+      startedAt: new Date(Date.now() - 7 * 60_000),
+    });
+    expect(started).toMatchObject({ status: "running", agent: "render-runner", costPosted: false });
+    const done = await runner.renderRun.update({
+      id: started.id,
+      status: "succeeded",
+      minutes: 60,
+      currency: "USD",
+      costMinor: 120,
+      outputs: [{ name: "launch-reel-preview.mp4", url: "https://files.example.com/p.mp4" }],
+    });
+    expect(done).toMatchObject({
+      status: "succeeded",
+      minutes: 60,
+      costMinor: 120,
+      costPosted: true,
+    });
+    expect(done.finishedAt).not.toBeNull();
+    // Posted once: the cost no longer changes, and a second update posts nothing more.
+    expect(
+      await errorCode(runner.renderRun.update({ id: started.id, costMinor: 999, currency: "USD" })),
+    ).toBe("CONFLICT");
+    await runner.renderRun.update({ id: started.id, notes: "Looks right" });
+    // A pass-through GPU run, reported once at the end.
+    await runner.renderRun.report({
+      projectId,
+      kind: "preview",
+      status: "succeeded",
+      provider: "vast.ai",
+      machineType: "RTX 4090",
+      gpu: true,
+      minutes: 12,
+      currency: "USD",
+      costMinor: 45,
+      passThrough: true,
+    });
+    // An output uploaded into Basewyse becomes an asset of the production.
+    const output = await runner.renderRun.uploadOutput({
+      id: started.id,
+      file: new File([new Uint8Array([1, 2, 3])], "frame.png", { type: "image/png" }),
+    });
+    expect(output.renderRunId).toBe(started.id);
+    const runs = await pm.api.renderRun.list({ projectId });
+    expect(runs.map((one) => [one.provider, one.costMinor, one.passThrough])).toEqual([
+      ["vast.ai", 45, true],
+      ["hetzner", 120, false],
+    ]);
+    expect(runs[1].outputAssets.map((one) => one.name)).toEqual(["frame.png"]);
+    // The ledger has both, against the render providers.
+    const entries = await owner.ledger.entries.list({ source: "render" });
+    expect(entries.length).toBe(2);
+    // An invoice for the project gives it revenue; the margin takes the runs off.
+    const draft = await owner.invoice.create({
+      companyId: acme.id,
+      projectId,
+      currency: "USD",
+      lines: [{ description: "Launch reel", quantity: 1, unitPriceMinor: 10_000 }],
+    });
+    await owner.invoice.send({ id: draft.id });
+    const margin = await owner.production.margin({ projectId });
+    expect(margin).toMatchObject({
+      currency: "USD",
+      revenueMinor: 10_000,
+      renderMinor: 120,
+      passThroughMinor: 45,
+      expensesMinor: 0,
+      marginMinor: 10_000 - 165,
+    });
+    expect(margin.costs.every((one) => one.entryCode?.startsWith("JE-"))).toBe(true);
+    // The editor runs renders but does not see budgets.
+    expect(await errorCode(editor.api.production.margin({ projectId }))).toBe("FORBIDDEN");
+    // Someone without render.run cannot report one.
+    expect(await errorCode(pm.api.renderRun.report({ projectId, kind: "preview" }))).toBe(
+      "FORBIDDEN",
+    );
+  });
+});
