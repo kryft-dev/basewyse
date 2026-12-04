@@ -2,6 +2,8 @@
 // Rendering itself stays outside Basewyse: an external runner reports its runs through the API.
 import { sql } from "drizzle-orm";
 import {
+  bigint,
+  boolean,
   check,
   date,
   jsonb,
@@ -11,6 +13,7 @@ import {
   pgEnum,
   pgTable,
   text,
+  timestamp,
   unique,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -183,5 +186,80 @@ export const brandKit = pgTable(
     inWorkspace("brand_kit_in_workspace", t.workspaceId),
     // A client sees their own company's kit, never another's.
     forClients("brand_kit_client", sql`${t.companyId} = ${clientCompanyId}`),
+  ],
+);
+
+/** What an asset is, for the library's filters. */
+export const ASSET_KINDS = [
+  "video",
+  "audio",
+  "music",
+  "sfx",
+  "image",
+  "font",
+  "document",
+  "other",
+] as const;
+export const assetKind = pgEnum("asset_kind", ASSET_KINDS);
+
+/**
+ * A file a production uses or makes (CONTEXT.md, Asset): footage, music, a font, a render. With no
+ * project it belongs to the shared library, with its licence. Its bytes are in the file store.
+ * An NDA project's assets are seen only by the people on it, whatever else they may see.
+ */
+export const asset = pgTable(
+  "asset",
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    /** The production it belongs to; none for the shared library. */
+    projectId: uuid("project_id"),
+    kind: assetKind("kind").default("other").notNull(),
+    name: text("name").notNull(),
+    fileKey: text("file_key").notNull(),
+    fileName: text("file_name").notNull(),
+    contentType: text("content_type").notNull(),
+    sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
+    sha256: text("sha256").notNull(),
+    /** Shown to the client in the portal. Library assets never are. */
+    sharedWithClient: boolean("shared_with_client").default(false).notNull(),
+    /** Where it came from, such as a stock library or "shot by us". */
+    source: text("source").default("").notNull(),
+    /** The licence it is used under, such as "Pixabay Content License" or "CC BY 4.0". */
+    licence: text("licence").default("").notNull(),
+    licenceUrl: text("licence_url").default("").notNull(),
+    /** The day the licence ends, if it does. */
+    expiresOn: date("expires_on", { mode: "string" }),
+    /** The credit the licence asks for, word for word. */
+    attribution: text("attribution").default("").notNull(),
+    createdById: uuid("created_by_id").notNull(),
+    createdAt: createdAt(),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+  },
+  (t) => [
+    unique("asset_workspace_id_key").on(t.workspaceId, t.id),
+    index("asset_project_idx").on(t.workspaceId, t.projectId),
+    check("asset_library_not_shared", sql`${t.projectId} is not null or not ${t.sharedWithClient}`),
+    foreignKey({
+      name: "asset_project_fk",
+      columns: [t.workspaceId, t.projectId],
+      foreignColumns: [project.workspaceId, project.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "asset_created_by_fk",
+      columns: [t.workspaceId, t.createdById],
+      foreignColumns: [membership.workspaceId, membership.id],
+    }),
+    inWorkspace("asset_in_workspace", t.workspaceId),
+    // A client sees what was shared with them on their own company's projects.
+    forClients(
+      "asset_client",
+      sql`${t.projectId} is not null and ${t.sharedWithClient} and exists (select 1 from "project" p where p."id" = ${t.projectId})`,
+    ),
+    // The library, and the assets of the projects they see; an NDA project's only if they are on it.
+    forStaff(
+      "asset_staff",
+      sql`${t.projectId} is null or exists (select 1 from "project" p where p."id" = ${t.projectId} and (not p."nda" or staff_on_project(p."id")))`,
+    ),
   ],
 );

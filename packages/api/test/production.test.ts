@@ -1,9 +1,12 @@
 // Production (docs/adr/0018-production.md): productions, deliverables and stages; brand kits;
 // assets and the NDA flag; render runs and their costs; approvals; tasks shown to clients.
+import { SEES_EVERYTHING } from "@basewyse/db/permissions";
+import { asset } from "@basewyse/db/schema";
+import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
 import { AGENT_HEADER } from "../src/index.ts";
-import { agency, clientFor, closeAll, errorCode } from "./harness.ts";
+import { agency, clientFor, closeAll, database, errorCode } from "./harness.ts";
 
 afterAll(closeAll);
 
@@ -143,5 +146,68 @@ describe("brand kits", () => {
       donts: ["No prices anywhere"],
       logo: { name: "acme.png", type: "image/png" },
     });
+  });
+});
+
+const file = (name: string, type = "video/mp4") =>
+  new File([new TextEncoder().encode(`bytes of ${name}`)], name, { type });
+
+describe("assets", () => {
+  it("keeps an NDA production's assets to the people on it, in the API and the database", async () => {
+    const { owner, pm, editor, designer, ws } = await studio();
+    const { projectId } = await pm.api.production.create({ name: "Secret launch", nda: true });
+    await pm.api.project.addMember({ projectId, membershipId: editor.id, role: "contributor" });
+    const uploaded = await editor.api.asset.upload({
+      projectId,
+      file: file("teaser.mp4"),
+      licence: "Client footage under NDA",
+    });
+    expect(uploaded).toMatchObject({ kind: "video", name: "teaser.mp4", sharedWithClient: false });
+    expect((await pm.api.asset.list({ projectId })).map((one) => one.name)).toEqual(["teaser.mp4"]);
+    const bytes = await editor.api.asset.file({ id: uploaded.id });
+    expect(await bytes.text()).toBe("bytes of teaser.mp4");
+    // The owner sees every project, but an NDA project's files only once on it.
+    expect(await owner.asset.list({ projectId })).toEqual([]);
+    expect(await errorCode(owner.asset.file({ id: uploaded.id }))).toBe("NOT_FOUND");
+    // A designer not on it does not even see the production.
+    expect(await errorCode(designer.api.asset.list({ projectId }))).toBe("NOT_FOUND");
+    // Row-level security holds it apart from the API: the owner's own transaction finds no row.
+    const ownerId = (await owner.inbox.list()).membershipId;
+    const seen = await database.withWorkspace(
+      ws.id,
+      (tx) => tx.select().from(asset).where(eq(asset.id, uploaded.id)),
+      { membershipId: ownerId, visibility: SEES_EVERYTHING },
+    );
+    expect(seen).toEqual([]);
+    // Lifting the NDA lets them see it.
+    await pm.api.production.update({ projectId, nda: false });
+    expect((await owner.asset.list({ projectId })).map((one) => one.name)).toEqual(["teaser.mp4"]);
+  });
+
+  it("keeps a shared library with licences, changed only by its keepers", async () => {
+    const { designer, editor } = await studio();
+    expect(await errorCode(editor.api.asset.upload({ file: file("song.mp3", "audio/mpeg") }))).toBe(
+      "FORBIDDEN",
+    );
+    const song = await designer.api.asset.upload({
+      file: file("song.mp3", "audio/mpeg"),
+      kind: "music",
+      source: "A royalty-free library",
+      licence: "Royalty-free, commercial use",
+      expiresOn: "2020-01-01",
+      attribution: "Music by Someone",
+    });
+    expect(song).toMatchObject({ kind: "music", expired: true, projectId: null });
+    expect((await editor.api.asset.list({})).map((one) => one.name)).toEqual(["song.mp3"]);
+    expect(await errorCode(editor.api.asset.update({ id: song.id, licence: "mine" }))).toBe(
+      "FORBIDDEN",
+    );
+    expect(
+      await errorCode(designer.api.asset.update({ id: song.id, sharedWithClient: true })),
+    ).toBe("BAD_REQUEST");
+    await designer.api.asset.update({ id: song.id, expiresOn: null });
+    expect((await editor.api.asset.list({}))[0].expired).toBe(false);
+    await designer.api.asset.archive({ id: song.id });
+    expect(await editor.api.asset.list({})).toEqual([]);
   });
 });

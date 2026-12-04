@@ -246,6 +246,13 @@
       "when": 1796400780548,
       "tag": "0034_brand_kits",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796400850839,
+      "tag": "0035_assets",
+      "breakpoints": true
     }
   ]
 }

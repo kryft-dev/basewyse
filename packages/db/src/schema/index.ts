@@ -71,6 +71,8 @@ import {
   resolutionLink,
 } from "./records.ts";
 import {
+  asset,
+  assetKind,
   brandKit,
   deliverable,
   production,
@@ -123,6 +125,8 @@ export const schema = {
   productionStage,
   deliverable,
   brandKit,
+  asset,
+  assetKind,
   task,
   taskAssignee,
   taskSequence,
