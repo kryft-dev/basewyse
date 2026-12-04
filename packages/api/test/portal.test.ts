@@ -751,6 +751,55 @@ describe("the access matrix for client members", () => {
       ["period.close", () => errorCode(api.period.close({ month: "2026-01" }))],
       ["period.reopen", () => errorCode(api.period.reopen({ month: "2026-01", reason: "Mine" }))],
       ["invoice.recognise", () => errorCode(api.invoice.recognise({ id: f.xInvoice.id }))],
+      ["expense.list", () => errorCode(api.expense.list())],
+      ["expense.get", () => errorCode(api.expense.get({ id: f.x.id }))],
+      [
+        "expense.submit",
+        () =>
+          errorCode(
+            api.expense.submit({
+              spentOn: "2026-01-01",
+              vendor: "Mine",
+              currency: "USD",
+              totalMinor: 1,
+              receipt: new File(["x"], "x.pdf", { type: "application/pdf" }),
+            }),
+          ),
+      ],
+      ["expense.approve", () => errorCode(api.expense.approve({ id: f.x.id }))],
+      ["expense.reject", () => errorCode(api.expense.reject({ id: f.x.id, reason: "No" }))],
+      ["expense.reimburse", () => errorCode(api.expense.reimburse({ id: f.x.id }))],
+      ["expense.receipt", () => errorCode(api.expense.receipt({ id: f.x.id }))],
+      ["bill.list", () => errorCode(api.bill.list())],
+      [
+        "bill.create",
+        () =>
+          errorCode(
+            api.bill.create({
+              vendor: "Mine",
+              issuedOn: "2026-01-01",
+              dueOn: "2026-01-02",
+              currency: "USD",
+              totalMinor: 1,
+              accountId: f.x.id,
+            }),
+          ),
+      ],
+      ["bill.pay", () => errorCode(api.bill.pay({ id: f.x.id }))],
+      ["subscription.list", () => errorCode(api.subscription.list())],
+      [
+        "subscription.save",
+        () =>
+          errorCode(
+            api.subscription.save({
+              vendor: "Mine",
+              currency: "USD",
+              amountMinor: 1,
+              nextOn: "2026-01-01",
+            }),
+          ),
+      ],
+      ["subscription.remove", () => errorCode(api.subscription.remove({ id: f.x.id }))],
       // FINANCE-MATRIX-END
       // Last: signing up switches the active workspace to the new one.
       ["workspace.create", () => errorCode(api.workspace.create({ name: "Mia's own" }))],

@@ -438,3 +438,92 @@ describe("the ledger's chart, entries and months", () => {
     expect(await errorCode(owner.invoice.recognise({ id: draft.id }))).toBe("CONFLICT");
   });
 });
+
+const receipt = () => new File(["%PDF-1.4 receipt"], "receipt.pdf", { type: "application/pdf" });
+
+describe("expenses, bills and subscriptions", () => {
+  it("claims with a receipt, refuses self-approval, and owes a member who paid until reimbursed", async () => {
+    const { owner, join, ws } = await pakistaniAgency();
+    await owner.ledger.accounts.seed({ template: "agency_pk" });
+    const developer = await join("dev", ["developer"]);
+    const coo = await join("coo", ["coo"]);
+    const claim = await developer.api.expense.submit({
+      spentOn: day(-3),
+      vendor: "A host",
+      description: "Staging server",
+      currency: "PKR",
+      totalMinor: 450_000,
+      receipt: receipt(),
+    });
+    expect(claim).toMatchObject({ status: "submitted", paidBy: { id: developer.id } });
+    // A developer sees their own claim only, and cannot approve.
+    expect((await developer.api.expense.list()).map((one) => one.id)).toEqual([claim.id]);
+    expect(await errorCode(developer.api.expense.approve({ id: claim.id }))).toBe("FORBIDDEN");
+
+    // The COO's own claim cannot be approved by the COO.
+    const coos = await coo.api.expense.submit({
+      spentOn: day(-2),
+      vendor: "Printer",
+      currency: "PKR",
+      totalMinor: 10_000,
+      receipt: receipt(),
+    });
+    expect(await errorCode(coo.api.expense.approve({ id: coos.id }))).toBe("FORBIDDEN");
+
+    const hosting = (await owner.ledger.accounts.list()).find((one) => one.code === "exp:hosting")!;
+    const approved = await coo.api.expense.approve({ id: claim.id, accountId: hosting.id });
+    expect(approved.status).toBe("approved");
+    const lines = (await linesOf(ws.id)).filter((one) => one.source === "expense");
+    expect(lines.find((one) => one.amountMinor > 0)?.path).toBe("Expenses:Hosting");
+    expect(lines.find((one) => one.amountMinor < 0)?.path).toMatch(/^Liabilities:Due to:/);
+    // The receipt went with it.
+    const entry = await owner.ledger.entries.get({ id: approved.entryId! });
+    expect(entry.receipts).toHaveLength(1);
+    expect(await errorCode(coo.api.expense.approve({ id: claim.id }))).toBe("CONFLICT");
+
+    const bookkeeper = await join("keeper", ["bookkeeper"]);
+    const paid = await bookkeeper.api.expense.reimburse({ id: claim.id });
+    expect(paid.status).toBe("reimbursed");
+    const dueTo = (await linesOf(ws.id)).filter((one) =>
+      one.path.startsWith("Liabilities:Due to:"),
+    );
+    expect(dueTo.reduce((sum, one) => sum + one.baseMinor, 0)).toBe(0);
+  });
+
+  it("records a vendor bill as owed, and pays it with tax withheld", async () => {
+    const { owner, ws } = await pakistaniAgency();
+    await owner.ledger.accounts.seed({ template: "agency_pk" });
+    const legal = (await owner.ledger.accounts.list()).find((one) => one.code === "exp:legal")!;
+    const bill = await owner.bill.create({
+      vendor: "A lawyer",
+      number: "L-17",
+      issuedOn: day(-10),
+      dueOn: day(5),
+      currency: "PKR",
+      totalMinor: 2_000_000,
+      accountId: legal.id,
+      receipt: receipt(),
+    });
+    expect(bill).toMatchObject({ status: "open", overdue: false });
+    const paid = await owner.bill.pay({ id: bill.id, withheldMinor: 200_000 });
+    expect(paid.status).toBe("paid");
+    const lines = await linesOf(ws.id);
+    expect(lines.filter((one) => one.code === "withholding_payable")[0].amountMinor).toBe(-200_000);
+    expect(
+      lines.filter((one) => one.code === "payable").reduce((a, b) => a + b.amountMinor, 0),
+    ).toBe(0);
+    expect(await errorCode(owner.bill.pay({ id: bill.id }))).toBe("CONFLICT");
+  });
+
+  it("keeps subscriptions with what each costs a month", async () => {
+    const { owner } = await pakistaniAgency();
+    const list = await owner.subscription.save({
+      vendor: "A cloud",
+      currency: "USD",
+      amountMinor: 12_000,
+      cadence: "yearly",
+      nextOn: day(20),
+    });
+    expect(list[0]).toMatchObject({ vendor: "A cloud", monthlyMinor: 1000, active: true });
+  });
+});

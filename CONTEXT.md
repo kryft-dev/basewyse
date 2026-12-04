@@ -248,8 +248,20 @@ What actually landed in the agency's accounts from a payment, in base: what comm
 _Avoid_: take-home, net revenue
 
 **Expense**:
-Money out to a vendor, optionally on a project.
+Money spent on the workspace's behalf, claimed with its receipt and optionally on a project. Someone other than the claimant approves it, which posts it to the ledger.
 _Avoid_: cost, purchase, bill
+
+**Paid by** (expense):
+Whose money paid for an expense: one of the workspace's bank, cash or card accounts, or a member's own. A member who paid is owed it (`Liabilities:Due to:<them>`) until it is reimbursed.
+_Avoid_: payer, spender
+
+**Vendor bill**:
+A bill a vendor sent the workspace: owed to them from the day it is recorded until it is paid, with any tax withheld from them.
+_Avoid_: invoice (invoices go out), payable
+
+**Subscription**:
+A cost that comes back monthly, quarterly or yearly: kept for the forecast and the expenses page, not posted on its own.
+_Avoid_: recurring, plan
 
 **Ledger**:
 The double-entry record under every invoice, payment, expense, and payout. Each line keeps its own currency and amount, and its value in the base currency beside it. Every journal entry balances in base, and one in a single currency also balances in it.

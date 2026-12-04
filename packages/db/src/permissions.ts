@@ -25,7 +25,7 @@ export const AREAS = [
   { key: "chat", label: "Chat" },
   { key: "money", label: "Invoices and payments" },
   { key: "ledger", label: "Ledger and reports" },
-  { key: "expenses", label: "Expenses", soon: true },
+  { key: "expenses", label: "Expenses" },
   { key: "earnings", label: "Pay and commission", soon: true },
   { key: "documents", label: "Contracts and records" },
   { key: "outreach", label: "Outreach", soon: true },
@@ -173,21 +173,19 @@ const DEFINITIONS = {
   "funds.manage": { area: "ledger", label: "Manage funds and reserves", reserved: true },
 
   // Expenses
-  "expense.submit.own": { area: "expenses", label: "Claim their own expenses", reserved: true },
-  "expense.view.own": { area: "expenses", label: "See their own expenses", reserved: true },
+  "expense.submit.own": { area: "expenses", label: "Claim their own expenses" },
+  "expense.view.own": { area: "expenses", label: "See their own expenses" },
   "expense.view.project": {
     area: "expenses",
     label: "See the expenses of their projects",
-    reserved: true,
   },
-  "expense.view.all": { area: "expenses", label: "See every expense", reserved: true },
+  "expense.view.all": { area: "expenses", label: "See every expense" },
   "expense.approve": {
     area: "expenses",
     label: "Approve other people's claims",
-    reserved: true,
   },
-  "expense.pay": { area: "expenses", label: "Pay approved claims", reserved: true },
-  "vendor_bill.manage": { area: "expenses", label: "Manage vendor bills", reserved: true },
+  "expense.pay": { area: "expenses", label: "Pay approved claims" },
+  "vendor_bill.manage": { area: "expenses", label: "Manage vendor bills" },
 
   // Pay and commission
   "earnings.view.own": { area: "earnings", label: "See their own earnings", reserved: true },
@@ -378,6 +376,8 @@ export interface Visibility {
   partyIdentity: "none" | "all";
   /** The audit log. */
   audit: "none" | "all";
+  /** Expense claims: none, their own, also their projects', or every one; bills and subscriptions with all. */
+  expenses: "none" | "own" | "project" | "all";
 }
 
 /** What a transaction run by the server itself sees: everything in the workspace. */
@@ -393,6 +393,7 @@ export const SEES_EVERYTHING: Visibility = {
   partyTax: "all",
   partyIdentity: "all",
   audit: "all",
+  expenses: "all",
 };
 
 /** What a transaction sees with no permission at all. */
@@ -408,6 +409,7 @@ export const SEES_NOTHING: Visibility = {
   partyTax: "none",
   partyIdentity: "none",
   audit: "none",
+  expenses: "none",
 };
 
 /** The visibility a member's permissions give them. Clients get none: their own policies apply instead. */
@@ -440,6 +442,13 @@ export function visibilityOf(access: Access): Visibility {
     partyTax: has("party.tax.view") ? "all" : "none",
     partyIdentity: has("party.identity.view") ? "all" : "none",
     audit: has("audit.view") ? "all" : "none",
+    expenses: has("expense.view.all")
+      ? "all"
+      : has("expense.view.project")
+        ? "project"
+        : has("expense.view.own") || has("expense.submit.own")
+          ? "own"
+          : "none",
   };
 }
 

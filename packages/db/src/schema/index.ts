@@ -11,6 +11,7 @@ import {
   messageMention,
 } from "./chat.ts";
 import { deal, dealStage } from "./deal.ts";
+import { expense, expenseLine, subscription, vendorBill } from "./expenses.ts";
 import {
   document,
   documentComment,
@@ -75,6 +76,7 @@ export * from "./auth.ts";
 export * from "./chat.ts";
 export * from "./deal.ts";
 export * from "./documents.ts";
+export * from "./expenses.ts";
 export * from "./finance.ts";
 export * from "./money.ts";
 export * from "./parties.ts";
@@ -131,6 +133,10 @@ export const schema = {
   periodLock,
   periodEvent,
   entryReceipt,
+  expense,
+  expenseLine,
+  vendorBill,
+  subscription,
   template,
   templateFile,
   templateKind,
