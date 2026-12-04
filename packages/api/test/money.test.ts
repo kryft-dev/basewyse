@@ -302,6 +302,24 @@ describe("invoices", () => {
     expect((await owner.invoice.list({ state: "open" })).length).toBe(2);
   });
 
+  it("refuses amounts too big to add up exactly, rather than rounding them", async () => {
+    const { owner, oro } = await books();
+    const huge = { description: "Huge", quantity: 1_000_000, unitPriceMinor: 10_000_000_000_000 };
+    expect(await errorCode(owner.invoice.create({ companyId: oro.id, lines: [huge] }))).toBe(
+      "BAD_REQUEST",
+    );
+    // Each line fits, but together they would pass what a number holds exactly.
+    const big = { description: "Big", quantity: 1000, unitPriceMinor: 900_000_000_000 };
+    expect(
+      await errorCode(owner.invoice.create({ companyId: oro.id, lines: [big, big, big] })),
+    ).toBe("BAD_REQUEST");
+    const draft = await owner.invoice.create({ companyId: oro.id, lines: [big] });
+    expect(await errorCode(owner.invoice.update({ id: draft.id, lines: [big, big, big] }))).toBe(
+      "BAD_REQUEST",
+    );
+    expect((await owner.invoice.get({ id: draft.id })).totalMinor).toBe(900_000_000_000_000);
+  });
+
   it("links a project only of the invoice's own company", async () => {
     const { owner, oro } = await books();
     const other = await owner.company.create({ name: "Acme" });

@@ -455,6 +455,12 @@ async function checkCompanyAndProject(
   return found;
 }
 
+/**
+ * The most a line or an invoice may come to, in minor units: ten trillion in major units. Below
+ * Number.MAX_SAFE_INTEGER, so every amount and total is added up exactly, never rounded.
+ */
+export const MAX_AMOUNT_MINOR = 1_000_000_000_000_000;
+
 /** Replaces a draft's lines and keeps its total. */
 async function setLines(
   tx: Transaction,
@@ -473,10 +479,15 @@ async function setLines(
     // Two decimals at most, so in hundredths the product is exact before rounding.
     amountMinor: Math.round((Math.round(line.quantity * 100) * line.unitPriceMinor) / 100),
   }));
+  const total = priced.reduce((sum, line) => sum + line.amountMinor, 0);
+  if (total > MAX_AMOUNT_MINOR || priced.some((line) => line.amountMinor > MAX_AMOUNT_MINOR)) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "That invoice comes to more than ten trillion. Split it into smaller invoices.",
+    });
+  }
   if (priced.length > 0) {
     await tx.insert(invoiceLine).values(priced);
   }
-  const total = priced.reduce((sum, line) => sum + line.amountMinor, 0);
   await tx.update(invoice).set({ totalMinor: total }).where(eq(invoice.id, invoiceId));
 }
 
