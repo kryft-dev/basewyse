@@ -646,6 +646,56 @@ assert(
 );
 step("finance: statements balance, the overview reads the ledger, the journal and a PDF export");
 
+// Production: a production for Oro, a preview the client approves in the portal, and render runs
+// the runner reports as an agent, whose cost posts to the ledger.
+const reel = await api.production.create({ name: "Oro launch reel", companyId: oro.id });
+const reelPreview = await api.asset.upload({
+  projectId: reel.projectId,
+  file: new File([new Uint8Array([0, 0, 0, 24])], "preview.mp4", { type: "video/mp4" }),
+});
+const runner = createApiClient({
+  url: `${BASE_URL}/api/rpc`,
+  headers: () => ({ cookie: first, "basewyse-agent": "render-runner" }),
+});
+const previewRun = await runner.renderRun.report({
+  projectId: reel.projectId,
+  kind: "preview",
+  status: "succeeded",
+  provider: "hetzner",
+  machineType: "cpx51",
+  minutes: 60,
+  currency: "USD",
+  costMinor: 150,
+});
+assert(previewRun.costPosted, "the preview run's cost posted to the ledger");
+const refusedFinal = await runner.renderRun
+  .report({ projectId: reel.projectId, kind: "final" })
+  .then(
+    () => "no error",
+    (error: unknown) => (error instanceof Error ? error.message : String(error)),
+  );
+assert(refusedFinal.includes("approved preview"), "the final render waits for an approval");
+const asked = await api.approval.request({
+  projectId: reel.projectId,
+  kind: "preview",
+  title: "Approve the launch reel preview",
+  assetId: reelPreview.id,
+  approverId: clientMe.membership?.id ?? "",
+});
+const agentDecides = await runner.approval.decide({ id: asked.id, decision: "approved" }).then(
+  () => "no error",
+  () => "refused",
+);
+assert(agentDecides === "refused", "the runner's agent cannot approve");
+await client.portal.approvals.decide({ id: asked.id, decision: "approved", note: "Go ahead" });
+const finalRun = await runner.renderRun.report({ projectId: reel.projectId, kind: "final" });
+assert(finalRun.approvalId === asked.id, "the final render went ahead on the client's approval");
+const margin = await api.production.margin({ projectId: reel.projectId });
+assert(margin.renderMinor === 150, "the production's margin counts the render's cost");
+step(
+  "production: the client approved a preview in the portal, and render costs reached the ledger",
+);
+
 clientLive.socket.close();
 live.socket.close();
 process.stdout.write("Smoke test passed\n");
