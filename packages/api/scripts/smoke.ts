@@ -1,6 +1,7 @@
 // End-to-end check of a running stack: magic-link sign-in through Mailpit, a workspace, a task
 // in the inbox, a second session that hears about it over the realtime socket, a project
-// with a task that shows in My work, and a deal won into a project.
+// with a task that shows in My work, a deal won into a project, and chat: a teammate invited
+// into the workspace hears a message live, and its mention lands in their Inbox.
 //
 //   vp run @basewyse/api#smoke   # against `vp run dev`, or the stack started with docker-compose.dev.yml
 //
@@ -37,7 +38,7 @@ const MailpitMessage = z.object({ Text: z.string() });
 const OpenApiDocument = z.object({ paths: z.record(z.string(), z.object({}).loose()) });
 
 /** Asks for a magic link, reads it out of Mailpit, and follows it the way the landing page does. */
-async function signIn(): Promise<string> {
+async function signIn(email: string): Promise<string> {
   const before = Date.now();
   const requested = await fetch(`${BASE_URL}/api/auth/sign-in/magic-link`, {
     method: "POST",
@@ -116,7 +117,7 @@ async function waitFor(messages: Array<string>, text: string, ms = 5000) {
 
 step(`health: ${JSON.stringify(await (await fetch(`${BASE_URL}/api/health`)).json())}`);
 
-const first = await signIn();
+const first = await signIn(email);
 step(`signed in as ${email} via the magic link from Mailpit`);
 const api = apiFor(first);
 const me = await api.me();
@@ -129,7 +130,7 @@ await api.setName({ name: "Smoke Test" });
 const workspace = await api.workspace.create({ name: "Smoke Studio" });
 step(`created workspace ${workspace.name} (${workspace.id})`);
 
-const second = await signIn();
+const second = await signIn(email);
 const otherDevice = apiFor(second);
 await otherDevice.workspace.setActive({ workspaceId: workspace.id });
 step("signed in a second session and switched it to the workspace");
@@ -237,5 +238,89 @@ step(
   `OpenAPI document lists ${Object.keys(openApi.paths).length} paths; REST /api/v1/inbox answered ${rest.status}`,
 );
 
+// Chat: invite a teammate through Better Auth's invitations, put them on the project, and talk.
+const teammateEmail = `smoke-teammate-${Date.now()}@example.com`;
+const invited = await fetch(`${BASE_URL}/api/auth/organization/invite-member`, {
+  method: "POST",
+  headers: { "content-type": "application/json", origin: BASE_URL, cookie: first },
+  body: JSON.stringify({ email: teammateEmail, role: "staff", organizationId: workspace.id }),
+});
+const invitation = z.object({ id: z.string() }).parse(await invited.json());
+const teammateCookie = await signIn(teammateEmail);
+const accepted = await fetch(`${BASE_URL}/api/auth/organization/accept-invitation`, {
+  method: "POST",
+  headers: { "content-type": "application/json", origin: BASE_URL, cookie: teammateCookie },
+  body: JSON.stringify({ invitationId: invitation.id }),
+});
+assert(accepted.ok, `the teammate accepted the invitation (${accepted.status})`);
+const teammate = apiFor(teammateCookie);
+await teammate.workspace.setActive({ workspaceId: workspace.id });
+const teammateId = (await teammate.inbox.list()).membershipId;
+await api.project.addMember({ projectId: project.id, membershipId: teammateId });
+step(`invited ${teammateEmail} as staff and put them on the project`);
+
+const projectPage = await api.project.get({ id: project.id });
+const internal = projectPage.channels.find((one) => one.kind === "project");
+const clientChannel = projectPage.channels.find((one) => one.kind === "client");
+assert(
+  internal !== undefined && clientChannel !== undefined,
+  "the project has an internal and a client channel",
+);
+const general = (await api.channel.list()).channels.find((one) => one.kind === "general");
+assert(general !== undefined, "the workspace has a general channel");
+step("the workspace has #general; the project has its internal and client channels");
+
+const teammateLive = openSocket(teammateCookie);
+assert(await teammateLive.opened, "the teammate's socket opened");
+assert(await waitFor(teammateLive.messages, '"ready"'), "the teammate's socket said ready");
+const sent = await api.message.send({
+  channelId: internal.id,
+  body: "@Teammate can you take the homepage copy?",
+  mentionIds: [teammateId],
+});
+assert(
+  await waitFor(teammateLive.messages, sent.id),
+  "the teammate's socket got message.created for the message",
+);
+assert(
+  await waitFor(live.messages, sent.id),
+  "the second session of the sender got message.created too",
+);
+const seen = await teammate.message.list({ channelId: internal.id });
+assert(
+  seen.messages.some((one) => one.id === sent.id && one.body === sent.body),
+  "the teammate reads the message in the channel's history",
+);
+const unread = (await teammate.channel.list()).channels.find((one) => one.id === internal.id);
+assert(
+  unread?.unreadCount === 1 && unread.mentionCount === 1,
+  `the channel shows 1 unread mention for the teammate (${unread?.unreadCount}/${unread?.mentionCount})`,
+);
+const teammateInbox = await teammate.inbox.list();
+assert(
+  teammateInbox.mentions.some((one) => one.messageId === sent.id),
+  "the mention is in the teammate's Inbox",
+);
+step("sent a message mentioning the teammate; both sockets heard it and it is in their Inbox");
+
+await teammate.channel.markRead({ id: internal.id });
+assert(
+  (await teammate.inbox.list()).mentions.length === 0,
+  "reading the channel clears the mention from the Inbox",
+);
+step("the teammate read the channel; the mention left their Inbox");
+
+// A general channel the teammate is not in: they must not hear its private messages.
+const privateChannel = await api.channel.create({ name: "owners", isPrivate: true });
+const secret = await api.message.send({ channelId: privateChannel.id, body: "Just us" });
+assert(await waitFor(live.messages, secret.id), "the sender's other session heard the message");
+await sleep(500);
+assert(
+  !teammateLive.messages.some((message) => message.includes(secret.id)),
+  "the teammate's socket never got the private channel's message",
+);
+step("a private channel's message reached its member's socket and not the teammate's");
+
+teammateLive.socket.close();
 live.socket.close();
 process.stdout.write("Smoke test passed\n");
