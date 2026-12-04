@@ -5,9 +5,10 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { createAuthMiddleware } from "better-auth/api";
 import { bearer, magicLink, organization } from "better-auth/plugins";
 import type { Database } from "@basewyse/db";
-import { membership, schema } from "@basewyse/db/schema";
+import { membership, schema, workspace } from "@basewyse/db/schema";
 import { and, eq } from "drizzle-orm";
 import type { Redis } from "ioredis";
+import { z } from "zod";
 
 import { invitationPlugin } from "./invitations.ts";
 import type { MemberJoined } from "./invitations.ts";
@@ -135,11 +136,67 @@ async function roleOf(db: Database, membershipId: string) {
 
 const text = (value: unknown) => (typeof value === "string" && value ? value : undefined);
 
-/** The `organizationId` a request names in its body or query, if any. */
-function workspaceIn(source: unknown) {
-  return typeof source === "object" && source !== null && "organizationId" in source
-    ? text(source.organizationId)
-    : undefined;
+/** How a request to Better Auth's workspace endpoints names a workspace, in its body or query. */
+const NamesWorkspace = z.object({
+  organizationId: z.unknown().optional(),
+  organizationSlug: z.unknown().optional(),
+});
+
+function namedIn(source: unknown) {
+  const parsed = NamesWorkspace.safeParse(source);
+  return parsed.success
+    ? { id: text(parsed.data.organizationId), slug: text(parsed.data.organizationSlug) }
+    : {};
+}
+
+/** A workspace's id by its slug. */
+async function workspaceBySlug(db: Database, slug: string) {
+  const [row] = await db
+    .select({ id: workspace.id })
+    .from(workspace)
+    .where(eq(workspace.slug, slug));
+  return row?.id;
+}
+
+/**
+ * Endpoints that act on no existing workspace, or only on the one they name: they must not be
+ * judged by the session's active workspace, or a removed member could never make a workspace of
+ * their own or switch to another one.
+ */
+const NOT_ON_ACTIVE = new Set([
+  "/organization/create",
+  "/organization/list",
+  "/organization/check-slug",
+  "/organization/set-active",
+]);
+
+/**
+ * Every workspace a request to Better Auth's workspace endpoints may act on: the ones it names by
+ * id or by slug, in its body or query (its endpoints differ on which wins when both are given), or
+ * else the session's active one.
+ */
+async function workspacesNamed(
+  db: Database,
+  path: string,
+  body: unknown,
+  query: unknown,
+  active: string | undefined,
+) {
+  const named = new Set<string>();
+  for (const source of [body, query]) {
+    const { id, slug } = namedIn(source);
+    if (id) {
+      named.add(id);
+    }
+    const bySlug = slug ? await workspaceBySlug(db, slug) : undefined;
+    if (bySlug) {
+      named.add(bySlug);
+    }
+  }
+  if (named.size === 0 && active && !NOT_ON_ACTIVE.has(path)) {
+    named.add(active);
+  }
+  return [...named];
 }
 
 export function createAuth(deps: AuthDeps) {
@@ -178,16 +235,21 @@ export function createAuth(deps: AuthDeps) {
         }
         const body: unknown = ctx.body;
         const query: unknown = ctx.query;
-        const workspaceId =
-          workspaceIn(body) ?? workspaceIn(query) ?? text(session.session.activeOrganizationId);
-        const mine = workspaceId
-          ? await membershipOf(deps.db, workspaceId, session.user.id)
-          : undefined;
-        if (mine?.removedAt) {
-          throw new APIError("FORBIDDEN", { message: "You are no longer in this workspace." });
-        }
-        if (mine && !doesWork(mine.role) && !CLIENT_ALLOWED.has(ctx.path)) {
-          throw new APIError("FORBIDDEN", { message: "Clients see the portal only." });
+        const named = await workspacesNamed(
+          deps.db,
+          ctx.path,
+          body,
+          query,
+          text(session.session.activeOrganizationId),
+        );
+        for (const workspaceId of named) {
+          const mine = await membershipOf(deps.db, workspaceId, session.user.id);
+          if (mine?.removedAt) {
+            throw new APIError("FORBIDDEN", { message: "You are no longer in this workspace." });
+          }
+          if (mine && !doesWork(mine.role) && !CLIENT_ALLOWED.has(ctx.path)) {
+            throw new APIError("FORBIDDEN", { message: "Clients see the portal only." });
+          }
         }
         // A client member belongs to a company, which only an invite gives them: no role change
         // makes someone a client, or a client someone who does the work.

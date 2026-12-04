@@ -291,4 +291,36 @@ describe("Better Auth's own workspace endpoints", () => {
       ),
     ).toBe("no error");
   });
+
+  it("check the workspace a slug names, not the caller's active one", async () => {
+    const { owner, ws, join } = await agency();
+    const oro = await owner.company.create({ name: "Oro" });
+    const client = await join("client", "client", oro.id);
+    const gone = await join("gone", "admin");
+    await owner.member.remove({ id: gone.id });
+    // Each makes a workspace of their own, which becomes their active one.
+    await client.api.workspace.create({ name: "Client's own" });
+    await gone.api.workspace.create({ name: "Gone's own" });
+    for (const headers of [client.headers, gone.headers]) {
+      for (const call of [
+        () => auth.api.getFullOrganization({ query: { organizationSlug: ws.slug }, headers }),
+        () => auth.api.listMembers({ query: { organizationSlug: ws.slug }, headers }),
+        () =>
+          auth.api.getFullOrganization({
+            query: { organizationSlug: ws.slug, organizationId: ws.id },
+            headers,
+          }),
+      ]) {
+        expect(await statusOf(call())).toBe("FORBIDDEN");
+      }
+    }
+    expect(
+      await statusOf(
+        auth.api.setActiveOrganization({
+          body: { organizationSlug: ws.slug },
+          headers: gone.headers,
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+  });
 });
