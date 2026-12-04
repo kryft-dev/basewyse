@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
 import { openApiHandler } from "../src/index.ts";
-import { auth, closeAll, database } from "./harness.ts";
+import { auth, closeAll, database, limiter } from "./harness.ts";
 
 afterAll(closeAll);
 
@@ -14,6 +14,7 @@ const get = async (path: string) => {
       database,
       realtime: { publish: async () => {} },
       mail: { sendInvitation: async () => {} },
+      limiter,
     },
   });
   return response;

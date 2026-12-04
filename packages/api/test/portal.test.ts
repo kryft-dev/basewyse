@@ -23,7 +23,7 @@ import { z } from "zod";
 
 import { createHub } from "../src/hub.ts";
 import { authorizeSocket, openApiHandler, router } from "../src/index.ts";
-import { agency, auth, closeAll, database, errorCode, events } from "./harness.ts";
+import { agency, auth, closeAll, database, errorCode, events, limiter } from "./harness.ts";
 
 afterAll(closeAll);
 
@@ -235,6 +235,7 @@ describe("client isolation", () => {
             database,
             realtime: { publish: async () => {} },
             mail: { sendInvitation: async () => {} },
+            limiter,
           },
         },
       );

@@ -192,6 +192,36 @@ describe("invites", () => {
     await owner.invitation.resend({ id: sent.id });
     expect((await accept(tokenFor(email))).role).toBe("staff");
   });
+
+  it("emails one address only a few invites an hour, whoever sends them", async () => {
+    const email = address("target");
+    const first = await agency();
+    const sent = await first.owner.invitation.create({ email, role: "staff" });
+    for (let i = 0; i < 3; i++) {
+      await first.owner.invitation.resend({ id: sent.id });
+    }
+    const second = await agency();
+    await second.owner.invitation.create({ email, role: "staff" });
+    expect(await errorCode(first.owner.invitation.resend({ id: sent.id }))).toBe(
+      "TOO_MANY_REQUESTS",
+    );
+    expect(await errorCode(second.owner.invitation.create({ email, role: "admin" }))).toBe(
+      "TOO_MANY_REQUESTS",
+    );
+    expect(invites.filter((one) => one.email === email)).toHaveLength(5);
+  });
+
+  it("sends only so many invites from one workspace in an hour", async () => {
+    const { owner } = await agency();
+    const codes: Array<string> = [];
+    for (let i = 0; i < 51; i++) {
+      codes.push(
+        await errorCode(owner.invitation.create({ email: address("many"), role: "staff" })),
+      );
+    }
+    expect(codes.filter((code) => code === "no error")).toHaveLength(50);
+    expect(codes.at(-1)).toBe("TOO_MANY_REQUESTS");
+  });
 });
 
 describe("bringing a removed member back", () => {

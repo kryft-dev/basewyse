@@ -4,7 +4,16 @@ import { afterAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { router } from "../src/index.ts";
 
-import { auth, clientFor, closeAll, database, events, newSession, signIn } from "./harness.ts";
+import {
+  auth,
+  clientFor,
+  closeAll,
+  database,
+  events,
+  newSession,
+  signIn,
+  limiter,
+} from "./harness.ts";
 
 afterAll(closeAll);
 
@@ -116,6 +125,7 @@ describe("inbox and tasks", () => {
           publish: () => Promise.reject(new Error("Valkey is down")),
         },
         mail: { sendInvitation: async () => {} },
+        limiter,
       },
     });
     await api.workspace.create({ name: "Offline" });

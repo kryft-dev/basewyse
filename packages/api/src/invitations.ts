@@ -140,6 +140,33 @@ async function oneInvitation(context: Context, id: string) {
   return found;
 }
 
+/** At most this many invite emails go to one address in an hour, from every workspace together. */
+export const INVITES_PER_ADDRESS = 5;
+/** At most this many invite emails leave one workspace in an hour. */
+export const INVITES_PER_WORKSPACE = 50;
+const HOUR = 60 * 60;
+
+/**
+ * Anyone can sign up and make a workspace, and every invite is an email from the instance with
+ * words of the inviter's choosing in it. Caps per address and per workspace keep that from
+ * flooding an inbox or burning the instance's mail reputation, as sign-in links are capped.
+ */
+async function allowInviteEmail(context: Context, email: string) {
+  const toAddress = await context.limiter.allow(`invite:to:${email}`, INVITES_PER_ADDRESS, HOUR);
+  const fromWorkspace = await context.limiter.allow(
+    `invite:from:${context.workspaceId}`,
+    INVITES_PER_WORKSPACE,
+    HOUR,
+  );
+  if (!toAddress || !fromWorkspace) {
+    throw new ORPCError("TOO_MANY_REQUESTS", {
+      message: toAddress
+        ? "This workspace has sent a lot of invites in the last hour. Try again later."
+        : "That address has had a lot of invites in the last hour. Try again later.",
+    });
+  }
+}
+
 /** Gives an invite a fresh link and a fresh week, and emails it. */
 async function sendLink(
   context: Context,
@@ -236,6 +263,7 @@ export const invitationProcedures = {
       if (member) {
         throw new ORPCError("CONFLICT", { message: "They are already a member here." });
       }
+      await allowInviteEmail(context, email);
       const id = await context.database.db.transaction(async (tx) => {
         // One open invite per address: a new one replaces it, with the new role.
         await tx
@@ -290,6 +318,7 @@ export const invitationProcedures = {
       if (found.state !== "pending" && found.state !== "expired") {
         throw new ORPCError("CONFLICT", { message: "This invite was already used or cancelled." });
       }
+      await allowInviteEmail(context, normalise(found.email));
       try {
         await sendLink(context, {
           id: found.id,

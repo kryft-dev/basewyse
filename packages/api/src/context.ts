@@ -1,6 +1,7 @@
 import type { Auth } from "@basewyse/auth";
 import type { createDatabase } from "@basewyse/db";
 
+import type { Limiter } from "./limits.ts";
 import type { Publisher } from "./realtime.ts";
 
 /** An invite to send: its link is `<instance>/invite?token=<token>` (docs/api.md). */
@@ -24,4 +25,6 @@ export interface ApiContext {
   realtime: Publisher;
   /** Email the API sends itself. Sign-in links go through Better Auth instead. */
   mail: { sendInvitation: (mail: InvitationMail) => Promise<void> };
+  /** Caps on what callers can make the instance do over and over, such as emailing invites. */
+  limiter: Limiter;
 }
