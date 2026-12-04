@@ -3,7 +3,7 @@ import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 
 import { PortalShell } from "#/components/portal-shell.tsx";
 import { orpc } from "#/lib/orpc.ts";
-import { getMe, isClient } from "#/lib/session.ts";
+import { getMe } from "#/lib/session.ts";
 
 /** A client member in their active workspace, or a redirect to where they belong. */
 async function requireClient() {
@@ -15,7 +15,7 @@ async function requireClient() {
     throw redirect({ to: "/" });
   }
   // Everyone who does the work has the agency's side instead.
-  if (!isClient(me.membership.role)) {
+  if (!me.membership.client) {
     throw redirect({ to: "/inbox" });
   }
   return { me, membershipId: me.membership.id };

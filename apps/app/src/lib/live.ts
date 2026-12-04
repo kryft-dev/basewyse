@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { orpc } from "./orpc.ts";
@@ -59,6 +60,7 @@ function parse(data: string): LiveEvent | undefined {
  */
 export function useLive(): LiveState {
   const queryClient = useQueryClient();
+  const router = useRouter();
   const [state, setState] = useState<LiveState>("connecting");
 
   useEffect(() => {
@@ -75,8 +77,10 @@ export function useLive(): LiveState {
       socket.addEventListener("open", () => {
         attempts = 0;
         setState("live");
-        // Catch up on anything missed while the socket was down.
+        // Catch up on anything missed while the socket was down, and on what the caller may do:
+        // the server closes the socket when their roles change.
         void queryClient.invalidateQueries();
+        void router.invalidate();
       });
       socket.addEventListener("message", (message: MessageEvent<string>) => {
         const event = parse(message.data);
@@ -87,7 +91,7 @@ export function useLive(): LiveState {
           listener(event);
         }
         if (
-          /^((task|project|company|deal|invoice|invitation)\.changed|member\.(removed|joined))$/.test(
+          /^((task|project|company|deal|invoice|invitation|access)\.changed|member\.(removed|joined))$/.test(
             event.type,
           )
         ) {
@@ -120,7 +124,7 @@ export function useLive(): LiveState {
       socket?.close();
       current = undefined;
     };
-  }, [queryClient]);
+  }, [queryClient, router]);
 
   return state;
 }

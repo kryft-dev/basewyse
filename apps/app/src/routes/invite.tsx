@@ -11,7 +11,10 @@ import { accentStyle } from "#/lib/brand.ts";
 /** What `/api/auth/invitation/preview` answers (docs/api.md). */
 const Preview = z.object({
   email: z.string(),
-  role: z.string().nullable(),
+  /** A client invite, for `company`. */
+  client: z.boolean(),
+  /** The names of the roles it gives. */
+  roles: z.array(z.string()),
   state: z.enum(["pending", "accepted", "canceled", "expired"]),
   company: z.string().nullable(),
   workspace: z.object({
@@ -45,10 +48,11 @@ export const Route = createFileRoute("/invite")({
   component: InvitePage,
 });
 
-const roleWords = new Map([
-  ["admin", "as an admin"],
-  ["staff", "as a member of staff"],
-]);
+/** "CEO", "CEO and CFO", "Developer, Designer and Editor". */
+const listed = (names: ReadonlyArray<string>) =>
+  names.length <= 1
+    ? (names[0] ?? "")
+    : `${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""}`;
 
 function InvitePage() {
   const { token } = Route.useSearch();
@@ -92,10 +96,11 @@ function InvitePage() {
     );
   }
 
-  const as =
-    data.role === "client"
-      ? `to follow ${data.company ?? "your company"}'s projects, invoices and conversations with the team`
-      : (roleWords.get(data.role ?? "") ?? "");
+  const as = data.client
+    ? `to follow ${data.company ?? "your company"}'s projects, invoices and conversations with the team`
+    : data.roles.length > 0
+      ? `as ${listed(data.roles)}`
+      : "";
 
   const accept = async () => {
     setError(null);

@@ -3,7 +3,7 @@ import { Input } from "@ui-sdk/react/input";
 import { Button } from "@ui-sdk/react/button";
 import { ORPCError } from "@orpc/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { LiveBadge } from "#/components/app-shell.tsx";
@@ -11,15 +11,17 @@ import { BrandMark } from "#/components/portal-shell.tsx";
 import { SubmitButton } from "#/components/submit-button.tsx";
 import { accentStyle } from "#/lib/brand.ts";
 import { client, orpc } from "#/lib/orpc.ts";
-import { leadsWorkspace } from "#/lib/session.ts";
+import { RolesSection } from "#/components/roles.tsx";
+import { can } from "#/lib/session.ts";
 
+// Settings: the workspace's name, logo and colour for workspace.settings, and the roles, which
+// everyone on the team can read and roles.manage can change.
 export const Route = createFileRoute("/_app/settings")({
-  beforeLoad: ({ context }) => {
-    if (!leadsWorkspace(context.workspace.role)) {
-      throw redirect({ to: "/inbox" });
-    }
-  },
-  loader: ({ context }) => context.queryClient.ensureQueryData(orpc.workspace.brand.queryOptions()),
+  loader: ({ context }) =>
+    Promise.all([
+      context.queryClient.ensureQueryData(orpc.workspace.brand.queryOptions()),
+      context.queryClient.ensureQueryData(orpc.role.list.queryOptions()),
+    ]),
   head: () => ({ meta: [{ title: "Settings · Basewyse" }] }),
   component: SettingsPage,
 });
@@ -38,11 +40,20 @@ function readAsDataUrl(file: File) {
 }
 
 function SettingsPage() {
+  const { me } = Route.useRouteContext();
   const brand = useQuery(orpc.workspace.brand.queryOptions());
-  if (!brand.data) {
-    return null;
-  }
-  return <SettingsForm key={brand.data.id} saved={brand.data} />;
+  return (
+    <>
+      <header className="flex flex-wrap items-center gap-3">
+        <h1 className="m-0 text-[34px] font-bold tracking-[-0.03em]">Settings</h1>
+        <LiveBadge />
+      </header>
+      {brand.data && can(me, "workspace.settings") && (
+        <SettingsForm key={brand.data.id} saved={brand.data} />
+      )}
+      <RolesSection canManage={can(me, "roles.manage")} />
+    </>
+  );
 }
 
 function SettingsForm({
@@ -61,11 +72,6 @@ function SettingsForm({
 
   return (
     <>
-      <header className="flex flex-wrap items-center gap-3">
-        <h1 className="m-0 text-[34px] font-bold tracking-[-0.03em]">Settings</h1>
-        <LiveBadge />
-      </header>
-
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <form
           className="glass glass-card flex flex-col gap-5 p-6"

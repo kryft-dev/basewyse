@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/client";
+import type { Permission } from "@basewyse/db/permissions";
 
 import { client } from "./orpc.ts";
 
@@ -14,10 +15,15 @@ export async function getMe() {
   }
 }
 
-/** Owners and admins run the whole workspace; staff see the projects they are on. */
-export const leadsWorkspace = (role: string) =>
-  role.split(",").some((one) => ["owner", "admin"].includes(one.trim()));
+type Me = NonNullable<Awaited<ReturnType<typeof getMe>>>;
 
-/** Client members see the portal only (CONTEXT.md, Client member). */
-export const isClient = (role: string) =>
-  !role.split(",").some((one) => ["owner", "admin", "staff"].includes(one.trim()));
+/**
+ * Whether the signed-in member may do `permission` in their active workspace, to show only what
+ * they can use (docs/adr/0014-roles-and-permissions.md). The API checks again on every call.
+ */
+export const can = (me: Pick<Me, "membership">, permission: Permission) =>
+  me.membership?.permissions.includes(permission) ?? false;
+
+/** Whether they may do any of `permissions`. */
+export const canAny = (me: Pick<Me, "membership">, permissions: ReadonlyArray<Permission>) =>
+  permissions.some((one) => can(me, one));

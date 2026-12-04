@@ -74,7 +74,7 @@ function DealPage() {
       </header>
 
       <section aria-label="Where it stands" className="flex flex-wrap items-center gap-2">
-        {!started && deal.stage !== "won" && (
+        {!started && deal.stage !== "won" && deal.canWin && (
           <button
             type="button"
             className="btn btn-accent"
@@ -84,7 +84,7 @@ function DealPage() {
             Mark as won
           </button>
         )}
-        {!started && deal.stage !== "lost" && (
+        {!started && deal.stage !== "lost" && deal.canLose && (
           <button
             type="button"
             className="btn btn-glass"
@@ -104,7 +104,7 @@ function DealPage() {
             Start the project
           </button>
         )}
-        {!started && (
+        {!started && deal.canChange && (
           <MoveMenu
             deal={deal}
             onMove={(stage) => moveTo(deal, stage)}

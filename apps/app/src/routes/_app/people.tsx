@@ -13,48 +13,50 @@ import { LiveBadge } from "#/components/app-shell.tsx";
 import { formatDay } from "#/components/deals.tsx";
 import { Icon } from "#/components/icons.tsx";
 import { SubmitButton } from "#/components/submit-button.tsx";
+import { Chip, RolePicker } from "#/components/roles.tsx";
+import type { Role } from "#/components/roles.tsx";
 import { client, orpc } from "#/lib/orpc.ts";
-import { leadsWorkspace } from "#/lib/session.ts";
+import { can, canAny } from "#/lib/session.ts";
 
 type Invitation = Awaited<ReturnType<ApiClient["invitation"]["list"]>>[number];
 type Member = Awaited<ReturnType<ApiClient["member"]["people"]>>[number];
-type InviteRole = "admin" | "staff" | "client";
+type Kind = "team" | "client";
+
+const INVITES = ["people.invite.staff", "people.invite.client"] as const;
 
 export const Route = createFileRoute("/_app/people")({
   beforeLoad: ({ context }) => {
-    // Owners and admins bring people in and see their email addresses; staff do not.
-    if (!leadsWorkspace(context.workspace.role)) {
+    // people.view sees everyone with their email and roles; the invite permissions bring people in.
+    if (!canAny(context.me, ["people.view", ...INVITES])) {
       throw redirect({ to: "/inbox" });
     }
   },
   loader: ({ context }) =>
     Promise.all([
-      context.queryClient.ensureQueryData(orpc.member.people.queryOptions()),
-      context.queryClient.ensureQueryData(orpc.invitation.list.queryOptions()),
+      context.queryClient.ensureQueryData(orpc.role.list.queryOptions()),
+      can(context.me, "people.view")
+        ? context.queryClient.ensureQueryData(orpc.member.people.queryOptions())
+        : null,
+      canAny(context.me, INVITES)
+        ? context.queryClient.ensureQueryData(orpc.invitation.list.queryOptions())
+        : null,
     ]),
   head: () => ({ meta: [{ title: "People · Basewyse" }] }),
   component: PeoplePage,
 });
 
-const roleWords: Record<InviteRole, string> = {
-  admin: "Admin",
-  staff: "Staff",
-  client: "Client",
-};
-
-/** "Owner", "Staff", "Client · Oro Coffee". */
-function roleLabel(role: string, company: { name: string } | null) {
-  const words = role
-    .split(",")
-    .map((one) => one.trim())
-    .map((one) => one.charAt(0).toUpperCase() + one.slice(1))
-    .join(", ");
+/** "CEO, CFO", "Client contributor · Oro Coffee". */
+function roleLabel(roles: ReadonlyArray<{ name: string }>, company: { name: string } | null) {
+  const words = roles.map((one) => one.name).join(", ") || "No roles";
   return company ? `${words} · ${company.name}` : words;
 }
 
 function PeoplePage() {
-  const people = useQuery(orpc.member.people.queryOptions());
-  const invites = useQuery(orpc.invitation.list.queryOptions());
+  const { me } = Route.useRouteContext();
+  const seesPeople = can(me, "people.view");
+  const mayInvite = canAny(me, INVITES);
+  const people = useQuery({ ...orpc.member.people.queryOptions(), enabled: seesPeople });
+  const invites = useQuery({ ...orpc.invitation.list.queryOptions(), enabled: mayInvite });
   const [prefill, setPrefill] = useState<{ email: string; key: number } | null>(null);
   const members = people.data ?? [];
   const current = members.filter((one) => !one.removedAt);
@@ -64,13 +66,15 @@ function PeoplePage() {
     <>
       <header className="flex flex-wrap items-center gap-3">
         <h1 className="m-0 text-[34px] font-bold tracking-[-0.03em]">People</h1>
-        <span className="glass ml-2 inline-flex h-10 items-center rounded-[20px] px-4 text-sm font-semibold">
-          {current.length} {current.length === 1 ? "member" : "members"}
-        </span>
+        {seesPeople && (
+          <span className="glass ml-2 inline-flex h-10 items-center rounded-[20px] px-4 text-sm font-semibold">
+            {current.length} {current.length === 1 ? "member" : "members"}
+          </span>
+        )}
         <LiveBadge />
       </header>
 
-      <InviteForm key={prefill?.key ?? 0} initialEmail={prefill?.email ?? ""} />
+      {mayInvite && <InviteForm key={prefill?.key ?? 0} initialEmail={prefill?.email ?? ""} />}
 
       {(invites.data ?? []).length > 0 && (
         <section aria-labelledby="invites-heading" className="flex flex-col gap-3">
@@ -85,7 +89,11 @@ function PeoplePage() {
         </section>
       )}
 
-      <section aria-labelledby="members-heading" className="flex flex-col gap-3">
+      <section
+        aria-labelledby="members-heading"
+        className="flex flex-col gap-3"
+        hidden={!seesPeople}
+      >
         <h2 id="members-heading" className="m-0 text-[20px] font-bold tracking-[-0.02em]">
           Members
         </h2>
@@ -146,48 +154,112 @@ function MemberRow({
   onInviteAgain?: () => void;
 }) {
   const queryClient = useQueryClient();
-  const membershipId = Route.useRouteContext().me.membership?.id;
+  const { me } = Route.useRouteContext();
+  const membershipId = me.membership?.id;
   const [confirming, setConfirming] = useState(false);
-  const isOwner = member.role.split(",").includes("owner");
+  const [editing, setEditing] = useState(false);
+  const mayRemove = can(me, "people.remove") && (!member.owner || me.membership?.owner === true);
   return (
-    <li
-      className={`flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5 ${first ? "" : "border-t border-line"}`}
-    >
-      <Avatar name={member.name} />
-      <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
-        <span className="truncate text-[15px] font-semibold">{member.name}</span>
-        <span className="truncate text-[13px] text-muted">{member.email}</span>
-      </span>
-      <span className="text-[14px] text-muted">{roleLabel(member.role, member.company)}</span>
-      {onInviteAgain ? (
-        <Button className="btn btn-glass btn-small" onClick={onInviteAgain}>
-          Invite again
-        </Button>
-      ) : (
-        !isOwner &&
-        member.id !== membershipId &&
-        (confirming ? (
-          <span className="flex gap-2">
-            <Button className="btn btn-glass btn-small" onClick={() => setConfirming(false)}>
-              Keep
-            </Button>
-            <Button
-              className="btn btn-ink btn-small"
-              onClick={async () => {
-                await client.member.remove({ id: member.id });
-                await queryClient.invalidateQueries();
-              }}
-            >
-              Remove {member.name.split(" ")[0]}
-            </Button>
-          </span>
-        ) : (
-          <Button className="btn btn-glass btn-small" onClick={() => setConfirming(true)}>
-            Remove
+    <li className={`flex flex-col gap-3 px-5 py-3.5 ${first ? "" : "border-t border-line"}`}>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Avatar name={member.name} />
+        <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
+          <span className="truncate text-[15px] font-semibold">{member.name}</span>
+          <span className="truncate text-[13px] text-muted">{member.email}</span>
+        </span>
+        <span className="flex flex-wrap items-center gap-1.5" aria-label="Roles">
+          {member.owner && <Chip tone="accent">Owner</Chip>}
+          {member.roles.map((one) => (
+            <Chip key={one.id}>{one.name}</Chip>
+          ))}
+          {member.roles.length === 0 && !member.owner && (
+            <span className="text-[13px] text-muted">No roles</span>
+          )}
+          {member.company && (
+            <span className="text-[13px] text-muted">· {member.company.name}</span>
+          )}
+        </span>
+        {!onInviteAgain && can(me, "roles.manage") && !editing && (
+          <Button className="btn btn-glass btn-small" onClick={() => setEditing(true)}>
+            Roles
           </Button>
-        ))
-      )}
+        )}
+        {onInviteAgain ? (
+          <Button className="btn btn-glass btn-small" onClick={onInviteAgain}>
+            Invite again
+          </Button>
+        ) : (
+          mayRemove &&
+          member.id !== membershipId &&
+          (confirming ? (
+            <span className="flex gap-2">
+              <Button className="btn btn-glass btn-small" onClick={() => setConfirming(false)}>
+                Keep
+              </Button>
+              <Button
+                className="btn btn-ink btn-small"
+                onClick={async () => {
+                  await client.member.remove({ id: member.id });
+                  await queryClient.invalidateQueries();
+                }}
+              >
+                Remove {member.name.split(" ")[0]}
+              </Button>
+            </span>
+          ) : (
+            <Button className="btn btn-glass btn-small" onClick={() => setConfirming(true)}>
+              Remove
+            </Button>
+          ))
+        )}
+      </div>
+      {editing && <MemberRoles member={member} onDone={() => setEditing(false)} />}
     </li>
+  );
+}
+
+/** Says which roles a member holds: roles of their kind, several at once. Needs roles.manage. */
+function MemberRoles({ member, onDone }: { member: Member; onDone: () => void }) {
+  const queryClient = useQueryClient();
+  const roles = useQuery(orpc.role.list.queryOptions());
+  const [chosen, setChosen] = useState(() => member.roles.map((one) => one.id));
+  const [error, setError] = useState<string | null>(null);
+  const offered = (roles.data ?? []).filter((one) => one.client === member.client);
+  const label = `roles-of-${member.id}`;
+  return (
+    <div className="flex flex-col gap-3 rounded-[22px] border border-[var(--bw-glass-border)] bg-white/45 p-4">
+      <span id={label} className="text-[13px] font-semibold">
+        {member.client ? "Client roles" : "Roles"} for {member.name}
+      </span>
+      <RolePicker roles={offered} value={chosen} onChange={setChosen} labelledBy={label} />
+      {error && (
+        <p role="alert" className="field-error m-0">
+          {error}
+        </p>
+      )}
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button className="btn btn-glass btn-small" onClick={onDone}>
+          Cancel
+        </Button>
+        <Button
+          className="btn btn-accent btn-small"
+          pendingAnnouncement="Saving"
+          onClick={async () => {
+            setError(null);
+            try {
+              await client.member.setRoles({ id: member.id, roleIds: chosen });
+              await queryClient.invalidateQueries();
+              onDone();
+            } catch (error_) {
+              setError(error_ instanceof ORPCError ? error_.message : "Could not save. Try again.");
+            }
+          }}
+        >
+          <span data-show="pending" className="spinner" aria-hidden="true" />
+          Save roles
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -218,7 +290,7 @@ function InviteRow({ invite, first }: { invite: Invitation; first: boolean }) {
       <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
         <span className="truncate text-[15px] font-semibold">{invite.email}</span>
         <span className="truncate text-[13px] text-muted" suppressHydrationWarning>
-          {roleLabel(invite.role, invite.company)}
+          {roleLabel(invite.roles, invite.company)}
           {invite.returning ? " · coming back" : ""}
           {invite.sentAt ? ` · sent ${formatDay(invite.sentAt.toISOString().slice(0, 10))}` : ""}
         </span>
@@ -251,12 +323,26 @@ function InviteRow({ invite, first }: { invite: Invitation; first: boolean }) {
 
 const NEW_COMPANY = "new";
 
-/** Invites someone by email: a teammate with a role, or a client of one of the companies. */
+/** Invites someone by email: a team member with roles, or a client of one of the companies. */
 function InviteForm({ initialEmail }: { initialEmail: string }) {
   const queryClient = useQueryClient();
-  const companies = useQuery(orpc.company.list.queryOptions());
+  const { me } = Route.useRouteContext();
+  const kinds: Array<Kind> = [
+    ...(can(me, "people.invite.staff") ? (["team"] as const) : []),
+    ...(can(me, "people.invite.client") ? (["client"] as const) : []),
+  ];
+  const companies = useQuery({
+    ...orpc.company.list.queryOptions(),
+    enabled: can(me, "company.view.all"),
+  });
+  const roles = useQuery(orpc.role.list.queryOptions());
   const [email, setEmail] = useState(initialEmail);
-  const [role, setRole] = useState<InviteRole>("staff");
+  const [kind, setKind] = useState<Kind>(kinds[0] ?? "team");
+  const [chosenRoles, setChosenRoles] = useState<Array<string>>([]);
+  const role = kind;
+  const offered: Array<Role> = (roles.data ?? []).filter(
+    (one) => one.client === (kind === "client"),
+  );
   const [companyId, setCompanyId] = useState<string | null>(null);
   const [companyName, setCompanyName] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -283,6 +369,31 @@ function InviteForm({ initialEmail }: { initialEmail: string }) {
           projects, invoices and client channels.
         </p>
       </div>
+      {kinds.length > 1 && (
+        <div
+          role="radiogroup"
+          aria-label="Who they are"
+          className="glass flex w-fit gap-1 rounded-[22px] p-1"
+        >
+          {kinds.map((one) => (
+            <button
+              key={one}
+              type="button"
+              role="radio"
+              aria-checked={kind === one}
+              onClick={() => {
+                setKind(one);
+                setChosenRoles([]);
+              }}
+              className={`h-9 rounded-full px-4 text-[14px] font-semibold focus-visible:shadow-[var(--bw-focus)] focus-visible:outline-none ${
+                kind === one ? "bg-white/90 shadow-[0_2px_8px_rgb(20_20_22/0.08)]" : "text-muted"
+              }`}
+            >
+              {one === "team" ? "Team member" : "Client"}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="grid gap-4 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
         <Field>
           <FieldLabel className="label">Email</FieldLabel>
@@ -296,39 +407,6 @@ function InviteForm({ initialEmail }: { initialEmail: string }) {
             className="control"
           />
         </Field>
-        <div>
-          <span className="label" id="invite-role">
-            Role
-          </span>
-          <Menu>
-            <MenuTrigger
-              className="control flex cursor-pointer items-center justify-between text-left"
-              aria-labelledby="invite-role"
-            >
-              <span>{roleWords[role]}</span>
-              <Icon name="chevron" size={16} />
-            </MenuTrigger>
-            <MenuContent
-              side="bottom"
-              align="start"
-              sideOffset={8}
-              collisionPadding={16}
-              className="glass glass-card z-20 min-w-[240px] !bg-[var(--bw-glass-solid)] p-1.5"
-            >
-              <MenuRadioGroup value={role} onValueChange={(value) => setRole(value)}>
-                <MenuRadioItem closeOnSelect value="staff" className="menu-item">
-                  Staff: does the work on their projects
-                </MenuRadioItem>
-                <MenuRadioItem closeOnSelect value="admin" className="menu-item">
-                  Admin: runs the whole workspace
-                </MenuRadioItem>
-                <MenuRadioItem closeOnSelect value="client" className="menu-item">
-                  Client: sees their company’s portal
-                </MenuRadioItem>
-              </MenuRadioGroup>
-            </MenuContent>
-          </Menu>
-        </div>
         {role === "client" && (
           <div>
             <span className="label" id="invite-company">
@@ -378,6 +456,17 @@ function InviteForm({ initialEmail }: { initialEmail: string }) {
           </Field>
         )}
       </div>
+      <div className="flex flex-col gap-2">
+        <span className="label !mb-0" id="invite-roles">
+          {kind === "client" ? "Client roles" : "Roles"}
+        </span>
+        <RolePicker
+          roles={offered}
+          value={chosenRoles}
+          onChange={setChosenRoles}
+          labelledBy="invite-roles"
+        />
+      </div>
       {error && (
         <p role="alert" className="field-error m-0">
           {error}
@@ -394,6 +483,10 @@ function InviteForm({ initialEmail }: { initialEmail: string }) {
           onSubmit={async () => {
             setError(null);
             setSent(null);
+            if (chosenRoles.length === 0) {
+              setError("Pick at least one role.");
+              return;
+            }
             try {
               let company: string | undefined;
               if (role === "client") {
@@ -404,7 +497,7 @@ function InviteForm({ initialEmail }: { initialEmail: string }) {
               }
               const made = await client.invitation.create({
                 email: email.trim(),
-                role,
+                roleIds: chosenRoles,
                 companyId: company,
               });
               setSent(`Invite sent to ${made.email}.`);
@@ -415,9 +508,11 @@ function InviteForm({ initialEmail }: { initialEmail: string }) {
               setError(
                 error_ instanceof ORPCError && error_.code === "CONFLICT"
                   ? "They are already a member here."
-                  : error_ instanceof ORPCError && error_.code === "BAD_GATEWAY"
-                    ? "The email could not be sent. Check the instance's mail settings."
-                    : "Could not send the invite. Check the address and try again.",
+                  : error_ instanceof ORPCError && error_.code === "FORBIDDEN"
+                    ? error_.message
+                    : error_ instanceof ORPCError && error_.code === "BAD_GATEWAY"
+                      ? "The email could not be sent. Check the instance's mail settings."
+                      : "Could not send the invite. Check the address and try again.",
               );
             }
           }}

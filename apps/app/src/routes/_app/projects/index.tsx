@@ -17,7 +17,7 @@ import { Icon } from "#/components/icons.tsx";
 import { StatusPill } from "#/components/project-status.tsx";
 import { SubmitButton } from "#/components/submit-button.tsx";
 import { client, orpc } from "#/lib/orpc.ts";
-import { leadsWorkspace } from "#/lib/session.ts";
+import { can } from "#/lib/session.ts";
 
 export const Route = createFileRoute("/_app/projects/")({
   loader: ({ context }) => context.queryClient.ensureQueryData(orpc.project.list.queryOptions()),
@@ -26,10 +26,10 @@ export const Route = createFileRoute("/_app/projects/")({
 });
 
 function ProjectsPage() {
-  const { workspace } = Route.useRouteContext();
+  const { me } = Route.useRouteContext();
   const projects = useQuery(orpc.project.list.queryOptions());
   const [adding, setAdding] = useState(false);
-  const lead = leadsWorkspace(workspace.role);
+  const lead = can(me, "project.create");
   const list = projects.data ?? [];
 
   return (

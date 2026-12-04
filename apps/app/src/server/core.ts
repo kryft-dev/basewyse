@@ -1,6 +1,6 @@
 // The server's shared services, made once per process on first use, from environment variables.
 // Server-only: never import this from code that runs in the browser.
-import { valkeyLimiter, valkeyPublisher } from "@basewyse/api";
+import { valkeyAccessCache, valkeyLimiter, valkeyPublisher } from "@basewyse/api";
 import type { ApiContext } from "@basewyse/api";
 import { checkAuthSecret, createAuth } from "@basewyse/auth";
 import type { Auth, AuthDeps } from "@basewyse/auth";
@@ -47,7 +47,7 @@ export function makeAuth(plugins: AuthDeps["plugins"] = []): Auth {
     baseURL: baseURL(),
     secret: env("BETTER_AUTH_SECRET"),
     sendMagicLink: sendMagicLinkEmail,
-    // Owners' and admins' People screens hear about it at once.
+    // The People screens of those who invite hear about it at once.
     onMemberJoined: ({ workspaceId, membershipId }) =>
       valkeyPublisher(getRedis()).publish({ type: "member.joined", workspaceId, membershipId }),
     plugins,
@@ -70,5 +70,7 @@ export function apiContext(headers: Headers, auth: Auth): ApiContext {
     realtime: valkeyPublisher(getRedis()),
     mail: { sendInvitation: (mail) => sendInvitationEmail(mail, baseURL()) },
     limiter: valkeyLimiter(getRedis()),
+    // Members' permissions, forgotten whenever a role in their workspace changes.
+    accessCache: valkeyAccessCache(getRedis()),
   };
 }

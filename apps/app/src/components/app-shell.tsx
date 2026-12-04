@@ -50,15 +50,24 @@ export function LiveBadge() {
 export function AppShell({
   workspaceName,
   userName,
-  leads,
+  permissions,
   children,
 }: {
   workspaceName: string;
   userName: string;
-  /** Owners and admins handle money, people and settings; staff see none of those pages. */
-  leads: boolean;
+  /** What the member may do: each page shows only to those whose roles reach it. */
+  permissions: ReadonlyArray<string>;
   children: ReactNode;
 }) {
+  const has = (...wanted: Array<string>) => wanted.some((one) => permissions.includes(one));
+  const pages = {
+    projects: has("project.view.project"),
+    pipeline: has("deal.view.own"),
+    money: has("invoice.view.project"),
+    people: has("people.view", "people.invite.staff", "people.invite.client"),
+    // Everyone sees the roles; the page says who may change them.
+    settings: true,
+  };
   const navigate = useNavigate();
   const live = useLive();
   const inbox = useQuery(orpc.inbox.list.queryOptions());
@@ -93,29 +102,28 @@ export function AppShell({
       >
         {(
           [
-            { to: "/inbox", label: "Inbox" },
-            { to: "/my-work", label: "My work" },
-            { to: "/projects", label: "Projects" },
-            { to: "/pipeline", label: "Pipeline" },
-            { to: "/channels", label: "Channels" },
-            ...(leads
-              ? ([
-                  { to: "/money", label: "Money" },
-                  { to: "/people", label: "People" },
-                  { to: "/settings", label: "Settings" },
-                ] as const)
-              : []),
+            { to: "/inbox", label: "Inbox", show: true },
+            { to: "/my-work", label: "My work", show: true },
+            { to: "/projects", label: "Projects", show: pages.projects },
+            { to: "/pipeline", label: "Pipeline", show: pages.pipeline },
+            { to: "/channels", label: "Channels", show: true },
+            { to: "/money", label: "Money", show: pages.money },
+            { to: "/people", label: "People", show: pages.people },
+            { to: "/settings", label: "Settings", show: pages.settings },
           ] as const
-        ).map((item) => (
-          <Link
-            key={item.to}
-            to={item.to}
-            className="nav-link !h-9 flex-none !px-3.5 whitespace-nowrap"
-            activeProps={{ "aria-current": "page" }}
-          >
-            {item.label}
-          </Link>
-        ))}
+        ).map(
+          (item) =>
+            item.show && (
+              <Link
+                key={item.to}
+                to={item.to}
+                className="nav-link !h-9 flex-none !px-3.5 whitespace-nowrap"
+                activeProps={{ "aria-current": "page" }}
+              >
+                {item.label}
+              </Link>
+            ),
+        )}
       </nav>
       <nav
         aria-label="Main"
@@ -139,14 +147,18 @@ export function AppShell({
           <Icon name="check" />
           <span className="flex-1">My work</span>
         </Link>
-        <Link to="/projects" className="nav-link" activeProps={{ "aria-current": "page" }}>
-          <Icon name="projects" />
-          <span className="flex-1">Projects</span>
-        </Link>
-        <Link to="/pipeline" className="nav-link" activeProps={{ "aria-current": "page" }}>
-          <Icon name="pipeline" />
-          <span className="flex-1">Pipeline</span>
-        </Link>
+        {pages.projects && (
+          <Link to="/projects" className="nav-link" activeProps={{ "aria-current": "page" }}>
+            <Icon name="projects" />
+            <span className="flex-1">Projects</span>
+          </Link>
+        )}
+        {pages.pipeline && (
+          <Link to="/pipeline" className="nav-link" activeProps={{ "aria-current": "page" }}>
+            <Icon name="pipeline" />
+            <span className="flex-1">Pipeline</span>
+          </Link>
+        )}
         <Link to="/channels" className="nav-link" activeProps={{ "aria-current": "page" }}>
           <Icon name="channels" />
           <span className="flex-1">Channels</span>
@@ -159,21 +171,23 @@ export function AppShell({
             </span>
           )}
         </Link>
-        {leads && (
-          <>
-            <Link to="/money" className="nav-link" activeProps={{ "aria-current": "page" }}>
-              <Icon name="money" />
-              <span className="flex-1">Money</span>
-            </Link>
-            <Link to="/people" className="nav-link" activeProps={{ "aria-current": "page" }}>
-              <Icon name="people" />
-              <span className="flex-1">People</span>
-            </Link>
-            <Link to="/settings" className="nav-link" activeProps={{ "aria-current": "page" }}>
-              <Icon name="settings" />
-              <span className="flex-1">Settings</span>
-            </Link>
-          </>
+        {pages.money && (
+          <Link to="/money" className="nav-link" activeProps={{ "aria-current": "page" }}>
+            <Icon name="money" />
+            <span className="flex-1">Money</span>
+          </Link>
+        )}
+        {pages.people && (
+          <Link to="/people" className="nav-link" activeProps={{ "aria-current": "page" }}>
+            <Icon name="people" />
+            <span className="flex-1">People</span>
+          </Link>
+        )}
+        {pages.settings && (
+          <Link to="/settings" className="nav-link" activeProps={{ "aria-current": "page" }}>
+            <Icon name="settings" />
+            <span className="flex-1">Settings</span>
+          </Link>
         )}
         <div className="mt-auto flex items-center gap-2 px-3 pt-4">
           <span className="min-w-0 flex-1 truncate text-sm font-medium">{userName}</span>

@@ -54,11 +54,11 @@ export async function sendMagicLinkEmail({ email, url }: MagicLinkMail) {
   });
 }
 
-const ROLE_WORDS = {
-  admin: "an admin",
-  staff: "a member of staff",
-  client: "a client",
-} as const;
+/** "CEO", "CEO and CFO", "Developer, Designer and Editor". */
+const listed = (names: ReadonlyArray<string>) =>
+  names.length <= 1
+    ? (names[0] ?? "")
+    : `${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""}`;
 
 /**
  * The invite email (CONTEXT.md, Invite). Its link opens the invite page, which shows what the
@@ -67,13 +67,14 @@ const ROLE_WORDS = {
  */
 export async function sendInvitationEmail(mail: InvitationMail, instance: string) {
   const link = `${instance}/invite?token=${encodeURIComponent(mail.token)}`;
-  const as =
-    mail.role === "client" && mail.companyName
-      ? `to see ${mail.companyName}'s projects, invoices and conversations`
-      : `as ${ROLE_WORDS[mail.role]}`;
+  const as = mail.companyName
+    ? `to see ${mail.companyName}'s projects, invoices and conversations`
+    : mail.roles.length > 0
+      ? `as ${listed(mail.roles)}`
+      : "";
   const days = Math.max(1, Math.round((mail.expiresAt.getTime() - Date.now()) / 86_400_000));
   const heading = `Join ${mail.workspaceName}`;
-  const line = `${mail.invitedByName} invited you to ${mail.workspaceName} ${as}.`;
+  const line = `${mail.invitedByName} invited you to ${mail.workspaceName}${as ? ` ${as}` : ""}.`;
   await getTransport().sendMail({
     from: process.env.SMTP_FROM ?? "Basewyse <basewyse@localhost>",
     to: mail.email,

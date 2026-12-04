@@ -31,7 +31,7 @@ import type { Closing, Deal, OpenStage, Stage } from "#/components/deals.tsx";
 import { Icon } from "#/components/icons.tsx";
 import { SubmitButton } from "#/components/submit-button.tsx";
 import { client, orpc } from "#/lib/orpc.ts";
-import { leadsWorkspace } from "#/lib/session.ts";
+import { can } from "#/lib/session.ts";
 
 export const Route = createFileRoute("/_app/pipeline/")({
   loader: ({ context }) => context.queryClient.ensureQueryData(orpc.deal.list.queryOptions()),
@@ -43,8 +43,8 @@ export const Route = createFileRoute("/_app/pipeline/")({
 const DRAG_TYPE = "application/x-basewyse-deal";
 
 function PipelinePage() {
-  const { workspace } = Route.useRouteContext();
-  const lead = leadsWorkspace(workspace.role);
+  const { me } = Route.useRouteContext();
+  const mayAdd = can(me, "deal.manage.own");
   const deals = useQuery(orpc.deal.list.queryOptions());
   const [adding, setAdding] = useState(false);
   const [closing, setClosing] = useState<Closing>(null);
@@ -71,7 +71,7 @@ function PipelinePage() {
           {open.length} open{open.length > 0 ? ` · ${totalOf(open)}` : ""}
         </span>
         <LiveBadge />
-        {!adding && (
+        {mayAdd && !adding && (
           <button type="button" className="btn btn-accent" onClick={() => setAdding(true)}>
             <Icon name="plus" size={18} />
             New deal
@@ -79,7 +79,13 @@ function PipelinePage() {
         )}
       </header>
 
-      {adding && <NewDeal lead={lead} onDone={() => setAdding(false)} />}
+      {adding && (
+        <NewDeal
+          canAddCompany={can(me, "company.manage.all")}
+          canReassign={can(me, "deal.reassign")}
+          onDone={() => setAdding(false)}
+        />
+      )}
 
       {deals.isError ? (
         <p className="glass glass-card m-0 px-6 py-10 text-center text-[15px] text-muted">
@@ -150,7 +156,11 @@ function PipelinePage() {
         </p>
       )}
 
-      <CloseDealDialog closing={closing} onClose={() => setClosing(null)} canStartProject={lead} />
+      <CloseDealDialog
+        closing={closing}
+        onClose={() => setClosing(null)}
+        canStartProject={can(me, "project.create")}
+      />
     </>
   );
 }
@@ -253,10 +263,18 @@ const NEW_COMPANY = "new";
 const CURRENCIES = ["USD", "EUR", "GBP", "PKR", "AED", "CAD", "AUD", "INR"] as const;
 
 /** Adds a deal: what it is, for which company, worth how much, who owns it and when it should close. */
-function NewDeal({ lead, onDone }: { lead: boolean; onDone: () => void }) {
+function NewDeal({
+  canAddCompany,
+  canReassign,
+  onDone,
+}: {
+  canAddCompany: boolean;
+  canReassign: boolean;
+  onDone: () => void;
+}) {
   const queryClient = useQueryClient();
   const companies = useQuery(orpc.company.list.queryOptions());
-  const people = useQuery({ ...orpc.member.list.queryOptions(), enabled: lead });
+  const people = useQuery({ ...orpc.member.list.queryOptions(), enabled: canReassign });
   const me = useQuery(orpc.inbox.list.queryOptions()).data?.membershipId;
   const [title, setTitle] = useState("");
   const [companyChoice, setCompanyChoice] = useState<string>("");
@@ -333,7 +351,7 @@ function NewDeal({ lead, onDone }: { lead: boolean; onDone: () => void }) {
                     {one.name}
                   </MenuRadioItem>
                 ))}
-                {lead && (
+                {canAddCompany && (
                   <>
                     {companyList.length > 0 && (
                       <MenuSeparator className="mx-2 my-1 h-px bg-[var(--bw-line)]" />
@@ -344,9 +362,9 @@ function NewDeal({ lead, onDone }: { lead: boolean; onDone: () => void }) {
                     </MenuRadioItem>
                   </>
                 )}
-                {!lead && companyList.length === 0 && (
+                {!canAddCompany && companyList.length === 0 && (
                   <p className="m-0 px-3 py-2 text-[13px] text-muted">
-                    No companies yet. An owner or admin adds them.
+                    No companies yet. Someone who manages companies adds them.
                   </p>
                 )}
               </MenuRadioGroup>
@@ -416,7 +434,7 @@ function NewDeal({ lead, onDone }: { lead: boolean; onDone: () => void }) {
             className="control"
           />
         </Field>
-        {lead && (
+        {canReassign && (
           <div>
             <span className="label" id="deal-owner-label">
               Owner
@@ -506,7 +524,7 @@ function NewDeal({ lead, onDone }: { lead: boolean; onDone: () => void }) {
                   : { companyId: companyChoice }),
                 valueMinor,
                 currency,
-                ownerId: lead && owner ? owner : undefined,
+                ownerId: canReassign && owner ? owner : undefined,
                 expectedCloseOn: closeOn || null,
                 stage,
               });

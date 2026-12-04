@@ -77,7 +77,9 @@ function hubPeer(peer: Peer) {
     // A client member's socket hears only what is addressed to them (docs/api.md).
     client: peer.context.client === true,
     send: (data: string) => peer.send(data),
-    close: () => peer.close(POLICY_VIOLATION, "You were removed from this workspace."),
+    // A removed member, or one whose roles changed: they reconnect, if they still may, and are
+    // checked again.
+    close: () => peer.close(POLICY_VIOLATION, "Your access to this workspace changed."),
   };
 }
 

@@ -1,7 +1,7 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
 import { client } from "#/lib/orpc.ts";
-import { getMe, isClient } from "#/lib/session.ts";
+import { getMe } from "#/lib/session.ts";
 
 // Sends people where they belong: sign in, set up a first workspace, the inbox, or the portal.
 export const Route = createFileRoute("/")({
@@ -21,6 +21,6 @@ export const Route = createFileRoute("/")({
       await client.workspace.setActive({ workspaceId: first.id });
     }
     // Client members see the portal, everyone else their Inbox.
-    throw redirect({ to: isClient((active ?? first).role) ? "/portal" : "/inbox" });
+    throw redirect({ to: (active ?? first).client ? "/portal" : "/inbox" });
   },
 });
