@@ -1,0 +1,360 @@
+// Money on the double-entry ledger (ADR 0001): invoices, payments, voids and the figures.
+import { invoice, journalEntry, journalLine, ledgerAccount, payment } from "@basewyse/db/schema";
+import { eq, sql } from "drizzle-orm";
+import { afterAll, describe, expect, it } from "vite-plus/test";
+
+import { agency, closeAll, database, errorCode, events } from "./harness.ts";
+
+afterAll(closeAll);
+
+/** A calendar day `days` from today, as the API takes it. */
+const day = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+
+/** An agency with a company to invoice, and an admin, a staff member and a client. */
+async function books() {
+  const team = await agency();
+  const admin = await team.join("admin", "admin");
+  const staff = await team.join("staff", "staff");
+  const client = await team.join("client", "client");
+  const oro = await team.owner.company.create({ name: "Oro Coffee" });
+  return { ...team, admin, staff, client, oro };
+}
+
+const lines = [
+  { description: "Design, hours", quantity: 1.5, unitPriceMinor: 10_000 },
+  { description: "Hosting", quantity: 1, unitPriceMinor: 5000 },
+];
+
+/** The database's reason for refusing a write, as text. */
+async function refusal(promise: Promise<unknown>) {
+  try {
+    await promise;
+  } catch (error) {
+    const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
+    return cause instanceof Error ? cause.message : String(cause);
+  }
+  return "no error";
+}
+
+describe("the ledger", () => {
+  it("refuses an entry that does not balance, in the database itself", async () => {
+    const { ws, ownerId } = await agency();
+    const insertEntry = (amounts: Array<[string, number]>) =>
+      database.withWorkspace(ws.id, async (tx) => {
+        const [bank] = await tx
+          .insert(ledgerAccount)
+          .values({
+            workspaceId: ws.id,
+            code: `t-${crypto.randomUUID()}`,
+            name: "T",
+            kind: "asset",
+          })
+          .returning({ id: ledgerAccount.id });
+        const [entry] = await tx
+          .insert(journalEntry)
+          .values({ workspaceId: ws.id, postedOn: day(0), memo: "test", createdById: ownerId })
+          .returning({ id: journalEntry.id });
+        for (const [currency, amountMinor] of amounts) {
+          await tx.insert(journalLine).values({
+            workspaceId: ws.id,
+            entryId: entry.id,
+            accountId: bank.id,
+            currency,
+            amountMinor,
+          });
+        }
+        return entry.id;
+      });
+    expect(
+      await refusal(
+        insertEntry([
+          ["USD", 100],
+          ["USD", -99],
+        ]),
+      ),
+    ).toMatch(/does not balance/);
+    // Balanced in total but not per currency: still refused, since nothing is converted.
+    expect(
+      await refusal(
+        insertEntry([
+          ["USD", 100],
+          ["EUR", -100],
+        ]),
+      ),
+    ).toMatch(/does not balance/);
+    expect(await refusal(insertEntry([]))).toMatch(/at least two lines/);
+    expect(
+      await refusal(
+        insertEntry([
+          ["USD", 0],
+          ["USD", 0],
+        ]),
+      ),
+    ).toMatch(/amount_check/);
+    const id = await insertEntry([
+      ["USD", 100],
+      ["USD", -100],
+    ]);
+
+    // Never changed or deleted, not even by the tables' owner.
+    expect(
+      await refusal(
+        database.db.update(journalLine).set({ amountMinor: 5 }).where(eq(journalLine.entryId, id)),
+      ),
+    ).toMatch(/never changed/);
+    expect(await refusal(database.db.delete(journalEntry).where(eq(journalEntry.id, id)))).toMatch(
+      /never changed/,
+    );
+    // And the app role has no right to try.
+    expect(
+      await refusal(
+        database.withWorkspace(ws.id, (tx) =>
+          tx.delete(journalLine).where(eq(journalLine.entryId, id)),
+        ),
+      ),
+    ).toMatch(/permission denied/);
+  });
+});
+
+describe("invoices", () => {
+  it("drafts, sends with a number, and posts the receivable", async () => {
+    const { owner, oro, ws, ownerId, admin, staff } = await books();
+    const before = events.length;
+    const draft = await owner.invoice.create({ companyId: oro.id, lines, notes: "Thanks!" });
+    expect(draft).toMatchObject({
+      state: "draft",
+      number: null,
+      totalMinor: 20_000,
+      dueMinor: 0,
+      entries: [],
+    });
+    expect(draft.lines.map((one) => one.amountMinor)).toEqual([15_000, 5000]);
+    // Owners and admins hear about it; staff do not.
+    const heard = events.slice(before).find((one) => one.type === "invoice.changed");
+    expect(heard).toMatchObject({ workspaceId: ws.id, invoiceId: draft.id });
+    expect(heard && "to" in heard ? [...heard.to].sort() : []).toEqual([ownerId, admin.id].sort());
+    expect(heard && "to" in heard ? heard.to : []).not.toContain(staff.id);
+
+    const edited = await owner.invoice.update({ id: draft.id, lines: [lines[0]] });
+    expect(edited.totalMinor).toBe(15_000);
+    await owner.invoice.update({ id: draft.id, lines });
+
+    const sent = await owner.invoice.send({ id: draft.id });
+    expect(sent).toMatchObject({
+      state: "sent",
+      number: 1,
+      issuedOn: day(0),
+      dueOn: day(14),
+      dueMinor: 20_000,
+      paidMinor: 0,
+      overdue: false,
+    });
+    expect(sent.entries).toHaveLength(1);
+    expect(sent.entries[0].lines).toEqual([
+      { account: "Receivable · Oro Coffee", currency: "USD", amountMinor: 20_000 },
+      { account: "Sales", currency: "USD", amountMinor: -20_000 },
+    ]);
+
+    // Sent is final: no edits through the API or straight to the database, and no second send.
+    expect(await errorCode(owner.invoice.update({ id: draft.id, notes: "x" }))).toBe("CONFLICT");
+    expect(await errorCode(owner.invoice.send({ id: draft.id }))).toBe("CONFLICT");
+    expect(
+      await refusal(
+        database.db.update(invoice).set({ totalMinor: 1 }).where(eq(invoice.id, draft.id)),
+      ),
+    ).toMatch(/voided and cloned/);
+
+    const summary = await owner.money.summary();
+    expect(summary.invoicedThisMonth).toEqual([{ currency: "USD", minor: 20_000 }]);
+    expect(summary.owed).toEqual([{ currency: "USD", minor: 20_000 }]);
+    expect(summary.paidThisMonth).toEqual([]);
+  });
+
+  it("takes partial payments, never more than is owed, and ends paid", async () => {
+    const { owner, oro } = await books();
+    const { id } = await owner.invoice.create({ companyId: oro.id, lines });
+    expect(await errorCode(owner.payment.record({ invoiceId: id, amountMinor: 100 }))).toBe(
+      "CONFLICT",
+    );
+    await owner.invoice.send({ id });
+
+    const part = await owner.payment.record({
+      invoiceId: id,
+      amountMinor: 5000,
+      method: "bank_transfer",
+      reference: "TRX-1",
+    });
+    expect(part).toMatchObject({ state: "partly_paid", paidMinor: 5000, dueMinor: 15_000 });
+    expect(part.payments).toMatchObject([{ amountMinor: 5000, reference: "TRX-1" }]);
+    expect(part.entries[1].lines).toEqual([
+      { account: "Bank", currency: "USD", amountMinor: 5000 },
+      { account: "Receivable · Oro Coffee", currency: "USD", amountMinor: -5000 },
+    ]);
+    expect(await errorCode(owner.payment.record({ invoiceId: id, amountMinor: 15_001 }))).toBe(
+      "BAD_REQUEST",
+    );
+    const paid = await owner.payment.record({ invoiceId: id, amountMinor: 15_000, method: "cash" });
+    expect(paid).toMatchObject({ state: "paid", paidMinor: 20_000, dueMinor: 0 });
+    expect(await errorCode(owner.payment.record({ invoiceId: id, amountMinor: 1 }))).toBe(
+      "BAD_REQUEST",
+    );
+    // A paid invoice is not voided.
+    expect(await errorCode(owner.invoice.void({ id, reason: "Oops" }))).toBe("CONFLICT");
+
+    const summary = await owner.money.summary();
+    expect(summary.paidThisMonth).toEqual([{ currency: "USD", minor: 20_000 }]);
+    expect(summary.owed).toEqual([]);
+    expect(summary.invoicedThisMonth).toEqual([{ currency: "USD", minor: 20_000 }]);
+
+    // Payments are a record: never changed.
+    expect(
+      await refusal(
+        database.db.update(payment).set({ amountMinor: 1 }).where(eq(payment.invoiceId, id)),
+      ),
+    ).toMatch(/never changed/);
+  });
+
+  it("voids with a reversing entry, keeping its number", async () => {
+    const { owner, oro } = await books();
+    const draft = await owner.invoice.create({ companyId: oro.id, lines });
+    const voidDraft = await owner.invoice.void({ id: draft.id, reason: "Wrong client" });
+    expect(voidDraft).toMatchObject({ state: "void", number: null, entries: [] });
+
+    const { id } = await owner.invoice.create({ companyId: oro.id, lines });
+    const sent = await owner.invoice.send({ id });
+    const voided = await owner.invoice.void({ id, reason: "Wrong amount" });
+    expect(voided).toMatchObject({
+      state: "void",
+      number: sent.number,
+      dueMinor: 0,
+      voidReason: "Wrong amount",
+    });
+    expect(voided.entries).toHaveLength(2);
+    expect(voided.entries[1].reversesId).toBe(voided.entries[0].id);
+    expect(voided.entries[1].lines).toEqual([
+      { account: "Sales", currency: "USD", amountMinor: 20_000 },
+      { account: "Receivable · Oro Coffee", currency: "USD", amountMinor: -20_000 },
+    ]);
+    expect(await errorCode(owner.invoice.void({ id, reason: "Again" }))).toBe("CONFLICT");
+    expect(await errorCode(owner.payment.record({ invoiceId: id, amountMinor: 1 }))).toBe(
+      "CONFLICT",
+    );
+    const summary = await owner.money.summary();
+    expect(summary.owed).toEqual([]);
+    expect(summary.invoicedThisMonth).toEqual([]);
+    // The next one still gets the next number.
+    const next = await owner.invoice.create({ companyId: oro.id, lines });
+    expect((await owner.invoice.send({ id: next.id })).number).toBe((sent.number ?? 0) + 1);
+  });
+
+  it("numbers concurrent sends one apart with no gaps, and a failed send gives its number back", async () => {
+    const { owner, oro } = await books();
+    const drafts = await Promise.all(
+      Array.from({ length: 8 }, () => owner.invoice.create({ companyId: oro.id, lines })),
+    );
+    const empty = await owner.invoice.create({ companyId: oro.id });
+    const results = await Promise.all([
+      ...drafts.map((one) => owner.invoice.send({ id: one.id })),
+      errorCode(owner.invoice.send({ id: empty.id })),
+    ]);
+    expect(results.at(-1)).toBe("BAD_REQUEST");
+    const numbers = drafts
+      .map((_draft, index) => results[index])
+      .map((one) => (typeof one === "string" ? 0 : (one.number ?? 0)))
+      .sort((a, b) => a - b);
+    expect(numbers).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  });
+
+  it("keeps amounts in their own currency, never adding them up", async () => {
+    const { owner, oro } = await books();
+    const eur = await owner.invoice.create({ companyId: oro.id, currency: "eur", lines });
+    const usd = await owner.invoice.create({ companyId: oro.id, lines: [lines[1]] });
+    await owner.invoice.send({ id: eur.id });
+    await owner.invoice.send({ id: usd.id });
+    expect((await owner.money.summary()).owed).toEqual([
+      { currency: "EUR", minor: 20_000 },
+      { currency: "USD", minor: 5000 },
+    ]);
+  });
+
+  it("puts overdue invoices in owners' and admins' Needs you, highlighted in the figures", async () => {
+    const { owner, oro, admin, staff } = await books();
+    const late = await owner.invoice.create({ companyId: oro.id, lines });
+    await owner.invoice.send({ id: late.id, issuedOn: day(-30), dueOn: day(-10) });
+    const onTime = await owner.invoice.create({ companyId: oro.id, lines });
+    await owner.invoice.send({ id: onTime.id });
+    const paidLate = await owner.invoice.create({ companyId: oro.id, lines: [lines[1]] });
+    await owner.invoice.send({ id: paidLate.id, issuedOn: day(-30), dueOn: day(-10) });
+    await owner.payment.record({ invoiceId: paidLate.id, amountMinor: 5000 });
+
+    expect((await owner.inbox.list()).invoices.map((one) => one.id)).toEqual([late.id]);
+    expect((await admin.api.inbox.list()).invoices.map((one) => one.id)).toEqual([late.id]);
+    expect((await staff.api.inbox.list()).invoices).toEqual([]);
+    const summary = await owner.money.summary();
+    expect(summary.overdue).toEqual([{ currency: "USD", minor: 20_000 }]);
+    expect(summary.overdueCount).toBe(1);
+    expect((await owner.invoice.list({ state: "overdue" })).map((one) => one.id)).toEqual([
+      late.id,
+    ]);
+    expect((await owner.invoice.list({ state: "paid" })).map((one) => one.id)).toEqual([
+      paidLate.id,
+    ]);
+    expect((await owner.invoice.list({ state: "open" })).length).toBe(2);
+  });
+
+  it("links a project only of the invoice's own company", async () => {
+    const { owner, oro } = await books();
+    const other = await owner.company.create({ name: "Acme" });
+    const mine = await owner.project.create({ name: "Site", companyId: oro.id });
+    const theirs = await owner.project.create({ name: "App", companyId: other.id });
+    expect(await errorCode(owner.invoice.create({ companyId: oro.id, projectId: theirs.id }))).toBe(
+      "BAD_REQUEST",
+    );
+    const made = await owner.invoice.create({ companyId: oro.id, projectId: mine.id, lines });
+    expect(made.project).toEqual({ id: mine.id, name: "Site" });
+    expect((await owner.invoice.list({ projectId: mine.id })).map((one) => one.id)).toEqual([
+      made.id,
+    ]);
+  });
+});
+
+describe("who handles money", () => {
+  it("is owners and admins; staff and clients see none of it", async () => {
+    const { owner, oro, admin, staff, client } = await books();
+    const { id } = await owner.invoice.create({ companyId: oro.id, lines });
+    expect(await errorCode(admin.api.invoice.send({ id }))).toBe("no error");
+    for (const who of [staff, client]) {
+      expect(await errorCode(who.api.invoice.list())).toBe("FORBIDDEN");
+      expect(await errorCode(who.api.invoice.get({ id }))).toBe("FORBIDDEN");
+      expect(await errorCode(who.api.money.summary())).toBe("FORBIDDEN");
+      expect(await errorCode(who.api.invoice.create({ companyId: oro.id }))).toBe("FORBIDDEN");
+      expect(await errorCode(who.api.payment.record({ invoiceId: id, amountMinor: 1 }))).toBe(
+        "FORBIDDEN",
+      );
+    }
+  });
+
+  it("keeps each workspace's money to itself", async () => {
+    const one = await books();
+    const two = await books();
+    const { id } = await one.owner.invoice.create({ companyId: one.oro.id, lines });
+    await one.owner.invoice.send({ id });
+    expect(await errorCode(two.owner.invoice.get({ id }))).toBe("NOT_FOUND");
+    expect(await errorCode(two.owner.payment.record({ invoiceId: id, amountMinor: 1 }))).toBe(
+      "NOT_FOUND",
+    );
+    expect(await errorCode(two.owner.invoice.create({ companyId: one.oro.id }))).toBe(
+      "BAD_REQUEST",
+    );
+    expect((await two.owner.money.summary()).owed).toEqual([]);
+    // Row-level security: the other workspace's ledger is not there at all.
+    const seen = await database.withWorkspace(two.ws.id, (tx) =>
+      tx
+        .select({ n: sql<number>`count(*)::int` })
+        .from(journalLine)
+        .innerJoin(journalEntry, eq(journalEntry.id, journalLine.entryId))
+        .where(eq(journalEntry.invoiceId, id)),
+    );
+    expect(seen).toEqual([{ n: 0 }]);
+  });
+});

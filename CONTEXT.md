@@ -191,7 +191,15 @@ _Avoid_: note, message (messages live in channels), reply
 ### Money
 
 **Invoice**:
-A request for payment sent to a company. Numbered per workspace. Moves forward only: draft, sent, paid, or void.
+A request for payment sent to a company, optionally for one of its projects. Numbered per workspace when it is sent, with no gaps. Moves forward only: draft, sent, partly paid, paid, or void.
+
+**Partly paid**:
+A sent invoice with some payments against it and something still owed. Read from the ledger, never stored.
+_Avoid_: partial, part-paid
+
+**Overdue** (invoice):
+A sent invoice, not fully paid, past its due date. Puts it in Needs you for owners and admins.
+_Avoid_: late, past due
 _Avoid_: bill
 
 **Void**:
@@ -207,7 +215,7 @@ Money out to a vendor, optionally on a project.
 _Avoid_: cost, purchase, bill
 
 **Ledger**:
-The double-entry record under every invoice, payment, expense, and payout, kept in the workspace's base currency.
+The double-entry record under every invoice, payment, expense, and payout. Each line keeps its own currency, and every journal entry balances in each currency it touches.
 _Avoid_: books, accounting, general ledger
 
 **Account**:
@@ -231,7 +239,7 @@ A record that money left the workspace to a member, made outside the app.
 _Avoid_: payment (payments come in), transfer, payroll run
 
 **Base currency**:
-The one currency the ledger is kept in. Everything people see may be in another currency.
+The one currency the ledger will report in. Not built yet: until it is, nothing is converted, and figures show one amount per currency.
 
 ### Documents and files
 

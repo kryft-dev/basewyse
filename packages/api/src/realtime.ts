@@ -24,7 +24,18 @@ export type ChannelEvent = { workspaceId: string; channelId: string; to: Array<s
   | { type: "typing"; membershipId: string }
 );
 
-export type RealtimeEvent = WorkspaceEvent | ChannelEvent;
+/**
+ * Money events (docs/api.md) go only to owners and admins, the people who handle money: `to`
+ * lists their memberships, as with chat events.
+ */
+export type MoneyEvent = {
+  type: "invoice.changed";
+  workspaceId: string;
+  invoiceId: string;
+  to: Array<string>;
+};
+
+export type RealtimeEvent = WorkspaceEvent | ChannelEvent | MoneyEvent;
 
 /** The Valkey channel for one workspace. App instances fan events out to their sockets from here (ADR 0008). */
 export const workspaceChannel = (workspaceId: string) => `basewyse:workspace:${workspaceId}`;

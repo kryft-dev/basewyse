@@ -50,13 +50,13 @@ export const OPEN_STAGES = [
 const OpenStage = z.enum(OPEN_STAGES);
 
 /** Minor units (cents), so 1,234.50 is 123450. Up to a hundred billion in major units. */
-const ValueMinor = z.number().int().min(0).max(10_000_000_000_000);
-const Currency = z
+export const ValueMinor = z.number().int().min(0).max(10_000_000_000_000);
+export const Currency = z
   .string()
   .trim()
   .toUpperCase()
   .regex(/^[A-Z]{3}$/, "Use a three-letter currency code, such as USD.");
-const Day = z.iso.date();
+export const Day = z.iso.date();
 const Description = z.string().trim().max(5000);
 const Reason = z.string().trim().min(1).max(500);
 

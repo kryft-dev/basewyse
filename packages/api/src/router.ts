@@ -6,11 +6,19 @@ import { z } from "zod";
 import { createGeneralChannel } from "./channels.ts";
 import { channelProcedures, MentionItem, mentionsFor, messageProcedures } from "./chat.ts";
 import { removeMember } from "./members.ts";
+import {
+  InvoiceSummary,
+  invoiceProcedures,
+  moneyProcedures,
+  overdueInvoices,
+  paymentProcedures,
+} from "./money.ts";
 import { Deal, dealProcedures, loadDeals, overdueDealsOf } from "./pipeline.ts";
 import { activeMember, authed, findMembership, staffProcedure } from "./procedures.ts";
 import {
   companyProcedures,
   displayName,
+  leadsWorkspace,
   loadTaskItems,
   member,
   myWork,
@@ -138,6 +146,7 @@ export const router = {
           membershipId: z.uuid(),
           items: z.array(TaskItem),
           deals: z.array(Deal),
+          invoices: z.array(InvoiceSummary),
           mentions: z.array(MentionItem),
           waitingOnOthers: z.array(TaskItem),
         }),
@@ -147,6 +156,8 @@ export const router = {
           membershipId: context.membership.id,
           items: await loadTaskItems(tx, openTasksOn(context.membership.id)),
           deals: await loadDeals(tx, context, overdueDealsOf(context.membership.id)),
+          // Owners and admins handle money, so overdue invoices wait on them.
+          invoices: leadsWorkspace(context.membership.role) ? await overdueInvoices(tx) : [],
           mentions: await mentionsFor(tx, context),
           waitingOnOthers: await loadTaskItems(tx, waitingOnOthers(tx, context.membership.id)),
         })),
@@ -161,6 +172,9 @@ export const router = {
   deal: dealProcedures,
   channel: channelProcedures,
   message: messageProcedures,
+  money: moneyProcedures,
+  invoice: invoiceProcedures,
+  payment: paymentProcedures,
 };
 
 export type Router = typeof router;

@@ -1,0 +1,913 @@
+// Money (CONTEXT.md: Invoice, Void, Payment, Ledger, Account, Journal entry), on the double-entry
+// ledger of ADR 0001.
+//
+// Who sees what:
+// - Owners and admins handle money: every procedure here is a moneyProcedure.
+// - Staff see none of it. The glossary gives them the projects and tasks they are on and their own
+//   earnings, which come later with pay rules; invoices and what clients owe are not theirs.
+// - Client members see none of it yet. Their own invoices come with the portal (ADR 0003).
+//
+// How it posts (every amount in the invoice's currency, nothing converted):
+// - Sending an invoice gives it the next number and posts: debit the company's receivable, credit
+//   income, for its total, on its issue date.
+// - A payment posts: debit bank (or cash), credit the company's receivable.
+// - Voiding a sent invoice posts the exact reverse of its sending entry, pointing back at it.
+// Paid, partly paid, what is owed and every figure on the Money screen are read from the ledger.
+import type { Transaction } from "@basewyse/db";
+import {
+  company,
+  invoice,
+  invoiceLine,
+  invoiceSequence,
+  journalEntry,
+  journalLine,
+  ledgerAccount,
+  membership,
+  payment,
+  paymentMethod,
+  project,
+  user,
+  workspace,
+} from "@basewyse/db/schema";
+import { ORPCError } from "@orpc/server";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
+import { z } from "zod";
+
+import type { ApiContext } from "./context.ts";
+import { Currency, Day, ValueMinor } from "./pipeline.ts";
+import { activeMember, workspaceProcedure } from "./procedures.ts";
+import type { Caller } from "./work.ts";
+import { announce, CompanyRef, displayName, leadsWorkspace, Person } from "./work.ts";
+
+/** Procedures on the workspace's money: owners and admins only. */
+export const moneyProcedure = workspaceProcedure.use(({ context, next }) => {
+  if (!leadsWorkspace(context.membership.role)) {
+    throw new ORPCError("FORBIDDEN", { message: "Only owners and admins handle money." });
+  }
+  return next();
+});
+
+// ---------------------------------------------------------------------------------------------
+// Shapes
+
+/** Where an invoice is, as people see it. Paid and partly paid come from the ledger. */
+export const INVOICE_STATES = ["draft", "sent", "partly_paid", "paid", "void"] as const;
+const InvoiceState = z.enum(INVOICE_STATES);
+const Method = z.enum(paymentMethod.enumValues);
+
+/** An amount in one currency. Totals across currencies are lists of these, never one sum. */
+const Amount = z.object({ currency: z.string(), minor: z.number().int() });
+type Amount = z.infer<typeof Amount>;
+
+export const InvoiceSummary = z.object({
+  id: z.uuid(),
+  /** Given when it is sent, 1, 2, 3 per workspace. Null on a draft, or a draft that was voided. */
+  number: z.number().int().nullable(),
+  state: InvoiceState,
+  company: CompanyRef,
+  project: z.object({ id: z.uuid(), name: z.string() }).nullable(),
+  currency: z.string(),
+  totalMinor: z.number().int(),
+  /** Paid so far, from the ledger. */
+  paidMinor: z.number().int(),
+  /** Still owed, from the ledger. Zero on drafts and void invoices. */
+  dueMinor: z.number().int(),
+  /** Calendar days, `YYYY-MM-DD`. */
+  issuedOn: z.string().nullable(),
+  dueOn: z.string().nullable(),
+  /** Sent, not fully paid, and past its due date. */
+  overdue: z.boolean(),
+  sentAt: z.date().nullable(),
+  createdAt: z.date(),
+});
+export type InvoiceSummary = z.infer<typeof InvoiceSummary>;
+
+const LineInput = z.object({
+  description: z.string().trim().min(1).max(500),
+  /** Up to two decimals, such as 1.5 hours. */
+  quantity: z
+    .number()
+    .positive()
+    .max(1_000_000)
+    .refine((value) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-6, {
+      message: "Use at most two decimals for a quantity.",
+    }),
+  unitPriceMinor: ValueMinor,
+});
+
+const Line = LineInput.extend({ id: z.uuid(), amountMinor: z.number().int() });
+
+const Payment = z.object({
+  id: z.uuid(),
+  amountMinor: z.number().int(),
+  receivedOn: z.string(),
+  method: Method,
+  reference: z.string(),
+  recordedBy: Person,
+  createdAt: z.date(),
+});
+
+const Entry = z.object({
+  id: z.uuid(),
+  postedOn: z.string(),
+  memo: z.string(),
+  reversesId: z.uuid().nullable(),
+  lines: z.array(
+    z.object({ account: z.string(), currency: z.string(), amountMinor: z.number().int() }),
+  ),
+});
+
+const InvoicePage = InvoiceSummary.extend({
+  notes: z.string(),
+  lines: z.array(Line),
+  payments: z.array(Payment),
+  /** What it posted to the ledger, oldest first. */
+  entries: z.array(Entry),
+  createdBy: Person,
+  voidedAt: z.date().nullable(),
+  voidReason: z.string().nullable(),
+  /** The workspace sending it, for the printed invoice. */
+  from: z.string(),
+});
+export type InvoicePage = z.infer<typeof InvoicePage>;
+
+const Notes = z.string().trim().max(5000);
+
+// ---------------------------------------------------------------------------------------------
+// The chart of accounts and posting
+
+type AccountCode = "receivable" | "income" | "bank" | "cash";
+
+const ACCOUNTS = {
+  receivable: { name: "Receivable", kind: "asset" },
+  income: { name: "Sales", kind: "income" },
+  bank: { name: "Bank", kind: "asset" },
+  cash: { name: "Cash", kind: "asset" },
+} as const satisfies Record<AccountCode, { name: string; kind: "asset" | "income" }>;
+
+/** The workspace's account for `code`, opened the first time something posts to it. */
+async function accountFor(
+  tx: Transaction,
+  caller: Caller,
+  code: AccountCode,
+  forCompany?: { id: string; name: string },
+) {
+  const companyId = forCompany?.id ?? null;
+  const which = and(
+    eq(ledgerAccount.code, code),
+    companyId ? eq(ledgerAccount.companyId, companyId) : isNull(ledgerAccount.companyId),
+  );
+  const [found] = await tx.select({ id: ledgerAccount.id }).from(ledgerAccount).where(which);
+  if (found) {
+    return found.id;
+  }
+  const { name, kind } = ACCOUNTS[code];
+  await tx
+    .insert(ledgerAccount)
+    .values({
+      workspaceId: caller.workspaceId,
+      code,
+      name: forCompany ? `${name} · ${forCompany.name}` : name,
+      kind,
+      companyId,
+    })
+    // Someone else may open it at the same moment; theirs is as good as ours.
+    .onConflictDoNothing();
+  const [made] = await tx.select({ id: ledgerAccount.id }).from(ledgerAccount).where(which);
+  return made.id;
+}
+
+/**
+ * Posts one journal entry. The database refuses it at commit unless its lines sum to zero in
+ * each currency (migration 0009), so a bug here cannot unbalance the ledger.
+ */
+async function post(
+  tx: Transaction,
+  caller: Caller,
+  entry: {
+    postedOn: string;
+    memo: string;
+    invoiceId: string;
+    paymentId?: string;
+    reversesId?: string;
+    lines: Array<{ accountId: string; currency: string; amountMinor: number }>;
+  },
+) {
+  const [row] = await tx
+    .insert(journalEntry)
+    .values({
+      workspaceId: caller.workspaceId,
+      postedOn: entry.postedOn,
+      memo: entry.memo,
+      invoiceId: entry.invoiceId,
+      paymentId: entry.paymentId ?? null,
+      reversesId: entry.reversesId ?? null,
+      createdById: caller.membership.id,
+    })
+    .returning({ id: journalEntry.id });
+  await tx
+    .insert(journalLine)
+    .values(
+      entry.lines.map((line) => ({ ...line, workspaceId: caller.workspaceId, entryId: row.id })),
+    );
+  return row.id;
+}
+
+/** Today in the database's clock, so every app instance agrees on what is overdue. */
+async function today(tx: Transaction): Promise<string> {
+  const [row] = await tx.execute<{ today: string }>(sql`select current_date::text as today`);
+  return row.today;
+}
+
+const addDays = (day: string, days: number) =>
+  new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+export const invoiceLabel = (number: number) => `INV-${String(number).padStart(4, "0")}`;
+
+// ---------------------------------------------------------------------------------------------
+// Reading invoices
+
+const bigintSum = (expression: SQL) =>
+  sql<number>`coalesce(${expression}, 0)::bigint`.mapWith(Number);
+
+/** What the ledger says about each invoice: what is still owed, and what has been paid. */
+function ledgerByInvoice(tx: Transaction) {
+  return tx
+    .select({
+      invoiceId: sql<string>`${journalEntry.invoiceId}`.as("ledger_invoice_id"),
+      dueMinor: bigintSum(sql`sum(${journalLine.amountMinor})`).as("due_minor"),
+      paidMinor: bigintSum(
+        sql`-sum(${journalLine.amountMinor}) filter (where ${journalEntry.paymentId} is not null)`,
+      ).as("paid_minor"),
+    })
+    .from(journalLine)
+    .innerJoin(journalEntry, eq(journalEntry.id, journalLine.entryId))
+    .innerJoin(ledgerAccount, eq(ledgerAccount.id, journalLine.accountId))
+    .where(and(eq(ledgerAccount.code, "receivable"), isNotNull(journalEntry.invoiceId)))
+    .groupBy(journalEntry.invoiceId)
+    .as("ledger");
+}
+
+function stateOf(row: { status: string; paidMinor: number; dueMinor: number }) {
+  if (row.status === "draft" || row.status === "void") {
+    return row.status;
+  }
+  if (row.dueMinor <= 0) {
+    return "paid";
+  }
+  return row.paidMinor > 0 ? "partly_paid" : "sent";
+}
+
+/** Invoices matching `where`, with their company, project, and what the ledger says about them. */
+export async function loadInvoices(tx: Transaction, where?: SQL): Promise<Array<InvoiceSummary>> {
+  const ledger = ledgerByInvoice(tx);
+  const rows = await tx
+    .select({
+      id: invoice.id,
+      number: invoice.number,
+      status: invoice.status,
+      currency: invoice.currency,
+      totalMinor: invoice.totalMinor,
+      issuedOn: invoice.issuedOn,
+      dueOn: invoice.dueOn,
+      sentAt: invoice.sentAt,
+      createdAt: invoice.createdAt,
+      companyId: company.id,
+      companyName: company.name,
+      projectId: project.id,
+      projectName: project.name,
+      paidMinor: sql<number>`coalesce(${ledger.paidMinor}, 0)`.mapWith(Number),
+      dueMinor: sql<number>`coalesce(${ledger.dueMinor}, 0)`.mapWith(Number),
+      overdue: sql<boolean>`(${invoice.status} = 'sent' and ${invoice.dueOn} < current_date and coalesce(${ledger.dueMinor}, 0) > 0)`,
+    })
+    .from(invoice)
+    .innerJoin(company, eq(company.id, invoice.companyId))
+    .leftJoin(project, eq(project.id, invoice.projectId))
+    .leftJoin(ledger, eq(ledger.invoiceId, invoice.id))
+    .where(where)
+    // Drafts first, then the newest number first.
+    .orderBy(sql`${invoice.number} desc nulls first`, desc(invoice.createdAt));
+  return rows.map(({ companyId, companyName, projectId, projectName, status, ...row }) => ({
+    ...row,
+    state: stateOf({ status, paidMinor: row.paidMinor, dueMinor: row.dueMinor }),
+    company: { id: companyId, name: companyName },
+    project: projectId && projectName ? { id: projectId, name: projectName } : null,
+  }));
+}
+
+/** Sent invoices, not fully paid, past their due date: invoice items in owners' and admins' Needs you. */
+export async function overdueInvoices(tx: Transaction) {
+  const rows = await loadInvoices(
+    tx,
+    sql`${invoice.status} = 'sent' and ${invoice.dueOn} < current_date`,
+  );
+  // Oldest due first: the longest waiting needs you most.
+  return rows
+    .filter((one) => one.overdue)
+    .sort((a, b) => (a.dueOn ?? "").localeCompare(b.dueOn ?? ""));
+}
+
+async function loadPage(tx: Transaction, invoiceId: string): Promise<InvoicePage> {
+  const [summary] = await loadInvoices(tx, eq(invoice.id, invoiceId));
+  if (!summary) {
+    throw new ORPCError("NOT_FOUND", { message: "No such invoice in this workspace." });
+  }
+  const [row] = await tx
+    .select({
+      notes: invoice.notes,
+      voidedAt: invoice.voidedAt,
+      voidReason: invoice.voidReason,
+      createdById: invoice.createdById,
+      creatorName: user.name,
+      creatorEmail: user.email,
+      from: workspace.name,
+    })
+    .from(invoice)
+    .innerJoin(membership, eq(membership.id, invoice.createdById))
+    .innerJoin(user, eq(user.id, membership.userId))
+    .innerJoin(workspace, eq(workspace.id, invoice.workspaceId))
+    .where(eq(invoice.id, invoiceId));
+  const lines = await tx
+    .select({
+      id: invoiceLine.id,
+      description: invoiceLine.description,
+      quantity: invoiceLine.quantity,
+      unitPriceMinor: invoiceLine.unitPriceMinor,
+      amountMinor: invoiceLine.amountMinor,
+    })
+    .from(invoiceLine)
+    .where(eq(invoiceLine.invoiceId, invoiceId))
+    .orderBy(asc(invoiceLine.position));
+  const payments = await tx
+    .select({
+      id: payment.id,
+      amountMinor: payment.amountMinor,
+      receivedOn: payment.receivedOn,
+      method: payment.method,
+      reference: payment.reference,
+      createdAt: payment.createdAt,
+      byId: payment.createdById,
+      byName: user.name,
+      byEmail: user.email,
+    })
+    .from(payment)
+    .innerJoin(membership, eq(membership.id, payment.createdById))
+    .innerJoin(user, eq(user.id, membership.userId))
+    .where(eq(payment.invoiceId, invoiceId))
+    .orderBy(asc(payment.receivedOn), asc(payment.createdAt));
+  const entries = await tx
+    .select({
+      id: journalEntry.id,
+      postedOn: journalEntry.postedOn,
+      memo: journalEntry.memo,
+      reversesId: journalEntry.reversesId,
+    })
+    .from(journalEntry)
+    .where(eq(journalEntry.invoiceId, invoiceId))
+    .orderBy(asc(journalEntry.createdAt));
+  const entryLines =
+    entries.length === 0
+      ? []
+      : await tx
+          .select({
+            entryId: journalLine.entryId,
+            account: ledgerAccount.name,
+            currency: journalLine.currency,
+            amountMinor: journalLine.amountMinor,
+          })
+          .from(journalLine)
+          .innerJoin(ledgerAccount, eq(ledgerAccount.id, journalLine.accountId))
+          .where(
+            inArray(
+              journalLine.entryId,
+              entries.map((one) => one.id),
+            ),
+          )
+          // Debits first, as a ledger is read.
+          .orderBy(desc(journalLine.amountMinor));
+  return {
+    ...summary,
+    notes: row.notes,
+    voidedAt: row.voidedAt,
+    voidReason: row.voidReason,
+    from: row.from,
+    createdBy: { id: row.createdById, name: displayName(row.creatorName, row.creatorEmail) },
+    lines,
+    payments: payments.map(({ byId, byName, byEmail, ...one }) => ({
+      ...one,
+      recordedBy: { id: byId, name: displayName(byName, byEmail) },
+    })),
+    entries: entries.map((entry) => ({
+      ...entry,
+      lines: entryLines
+        .filter((line) => line.entryId === entry.id)
+        .map(({ entryId: _entry, ...line }) => line),
+    })),
+  };
+}
+
+/** Locks one invoice for a change, so two sends, payments or voids happen one after the other. */
+async function lockInvoice(tx: Transaction, invoiceId: string) {
+  const [row] = await tx.select().from(invoice).where(eq(invoice.id, invoiceId)).for("update");
+  if (!row) {
+    throw new ORPCError("NOT_FOUND", { message: "No such invoice in this workspace." });
+  }
+  return row;
+}
+
+/** What is still owed on an invoice, from the ledger. */
+async function dueOn(tx: Transaction, invoiceId: string) {
+  const [row] = await tx
+    .select({ due: bigintSum(sql`sum(${journalLine.amountMinor})`) })
+    .from(journalLine)
+    .innerJoin(journalEntry, eq(journalEntry.id, journalLine.entryId))
+    .innerJoin(ledgerAccount, eq(ledgerAccount.id, journalLine.accountId))
+    .where(and(eq(journalEntry.invoiceId, invoiceId), eq(ledgerAccount.code, "receivable")));
+  return row?.due ?? 0;
+}
+
+/** Checks the company exists and the project, if any, is one of its projects. */
+async function checkCompanyAndProject(
+  tx: Transaction,
+  companyId: string,
+  projectId: string | null,
+) {
+  const [found] = await tx
+    .select({ id: company.id, name: company.name })
+    .from(company)
+    .where(eq(company.id, companyId));
+  if (!found) {
+    throw new ORPCError("BAD_REQUEST", { message: "No such company in this workspace." });
+  }
+  if (projectId) {
+    const [linked] = await tx
+      .select({ companyId: project.companyId })
+      .from(project)
+      .where(eq(project.id, projectId));
+    if (!linked || linked.companyId !== companyId) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "An invoice's project is one of its own company's projects.",
+      });
+    }
+  }
+  return found;
+}
+
+/** Replaces a draft's lines and keeps its total. */
+async function setLines(
+  tx: Transaction,
+  caller: Caller,
+  invoiceId: string,
+  lines: ReadonlyArray<z.infer<typeof LineInput>>,
+) {
+  await tx.delete(invoiceLine).where(eq(invoiceLine.invoiceId, invoiceId));
+  const priced = lines.map((line, position) => ({
+    workspaceId: caller.workspaceId,
+    invoiceId,
+    position,
+    description: line.description,
+    quantity: line.quantity,
+    unitPriceMinor: line.unitPriceMinor,
+    // Two decimals at most, so in hundredths the product is exact before rounding.
+    amountMinor: Math.round((Math.round(line.quantity * 100) * line.unitPriceMinor) / 100),
+  }));
+  if (priced.length > 0) {
+    await tx.insert(invoiceLine).values(priced);
+  }
+  const total = priced.reduce((sum, line) => sum + line.amountMinor, 0);
+  await tx.update(invoice).set({ totalMinor: total }).where(eq(invoice.id, invoiceId));
+}
+
+/** The owners and admins, who alone hear about money (docs/api.md). */
+async function moneyReaders(tx: Transaction) {
+  const rows = await tx
+    .select({ id: membership.id, role: membership.role })
+    .from(membership)
+    .where(activeMember);
+  return rows.filter((one) => leadsWorkspace(one.role)).map((one) => one.id);
+}
+
+async function announceInvoice(context: ApiContext & Caller, invoiceId: string, to: Array<string>) {
+  await announce(context, {
+    type: "invoice.changed",
+    workspaceId: context.workspaceId,
+    invoiceId,
+    to,
+  });
+}
+
+/** Runs a change to one invoice, then tells the owners and admins it changed. */
+async function changeInvoice(
+  context: ApiContext &
+    Caller & { inWorkspace: <T>(fn: (tx: Transaction) => Promise<T>) => Promise<T> },
+  change: (tx: Transaction) => Promise<string>,
+) {
+  const { page, to } = await context.inWorkspace(async (tx) => {
+    const invoiceId = await change(tx);
+    return { page: await loadPage(tx, invoiceId), to: await moneyReaders(tx) };
+  });
+  await announceInvoice(context, page.id, to);
+  return page;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Figures
+
+const amounts = (rows: Array<{ currency: string; minor: number }>): Array<Amount> =>
+  rows.filter((row) => row.minor !== 0).sort((a, b) => a.currency.localeCompare(b.currency));
+
+/** The Money screen's figures, every one read from the ledger, one amount per currency. */
+async function figures(tx: Transaction) {
+  const byCurrency = (
+    code: AccountCode | Array<AccountCode>,
+    where: SQL | undefined,
+    sign: 1 | -1,
+  ) =>
+    tx
+      .select({
+        currency: journalLine.currency,
+        minor: bigintSum(sql`${sign} * sum(${journalLine.amountMinor})`),
+      })
+      .from(journalLine)
+      .innerJoin(journalEntry, eq(journalEntry.id, journalLine.entryId))
+      .innerJoin(ledgerAccount, eq(ledgerAccount.id, journalLine.accountId))
+      .where(
+        and(
+          Array.isArray(code) ? inArray(ledgerAccount.code, code) : eq(ledgerAccount.code, code),
+          where,
+        ),
+      )
+      .groupBy(journalLine.currency);
+  const thisMonth = sql`${journalEntry.postedOn} >= date_trunc('month', current_date)::date and ${journalEntry.postedOn} < (date_trunc('month', current_date) + interval '1 month')::date`;
+  const overdue = await overdueInvoices(tx);
+  const overdueSums = new Map<string, number>();
+  for (const one of overdue) {
+    overdueSums.set(one.currency, (overdueSums.get(one.currency) ?? 0) + one.dueMinor);
+  }
+  return {
+    /** Income credited this month: invoices sent, less those voided, this month. */
+    invoicedThisMonth: amounts(await byCurrency("income", thisMonth, -1)),
+    /** Money that came in this month. */
+    paidThisMonth: amounts(await byCurrency(["bank", "cash"], thisMonth, 1)),
+    /** Every receivable's balance: what clients owe, overdue or not. */
+    owed: amounts(await byCurrency("receivable", undefined, 1)),
+    /** The part of what is owed that is past due. */
+    overdue: amounts([...overdueSums].map(([currency, minor]) => ({ currency, minor }))),
+    overdueCount: overdue.length,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Procedures
+
+const ListFilter = z.object({
+  state: z.enum([...INVOICE_STATES, "overdue", "open"]).optional(),
+  companyId: z.uuid().optional(),
+  projectId: z.uuid().optional(),
+});
+
+export const moneyProcedures = {
+  /** Invoiced this month, paid this month, and owed to you with the overdue part. */
+  summary: moneyProcedure
+    .route({ method: "GET", path: "/money", summary: "The Money figures" })
+    .output(
+      z.object({
+        invoicedThisMonth: z.array(Amount),
+        paidThisMonth: z.array(Amount),
+        owed: z.array(Amount),
+        overdue: z.array(Amount),
+        overdueCount: z.number().int(),
+      }),
+    )
+    .handler(({ context }) => context.inWorkspace((tx) => figures(tx))),
+};
+
+export const invoiceProcedures = {
+  /**
+   * Invoices, drafts first then newest first. `state` filters by where they are (`open`: sent and
+   * not fully paid; `overdue`: open and past due), `companyId` and `projectId` by whose they are.
+   */
+  list: moneyProcedure
+    .route({ method: "GET", path: "/invoices", summary: "List invoices" })
+    .input(ListFilter.optional())
+    .output(z.array(InvoiceSummary))
+    .handler(async ({ input, context }) => {
+      const rows = await context.inWorkspace((tx) =>
+        loadInvoices(
+          tx,
+          and(
+            input?.companyId ? eq(invoice.companyId, input.companyId) : undefined,
+            input?.projectId ? eq(invoice.projectId, input.projectId) : undefined,
+          ),
+        ),
+      );
+      const state = input?.state;
+      if (!state) {
+        return rows;
+      }
+      return rows.filter((one) =>
+        state === "overdue"
+          ? one.overdue
+          : state === "open"
+            ? one.state === "sent" || one.state === "partly_paid"
+            : one.state === state,
+      );
+    }),
+
+  /** One invoice: its lines, payments and what it posted to the ledger. */
+  get: moneyProcedure
+    .route({ method: "GET", path: "/invoices/{id}", summary: "An invoice" })
+    .input(z.object({ id: z.uuid() }))
+    .output(InvoicePage)
+    .handler(({ input, context }) => context.inWorkspace((tx) => loadPage(tx, input.id))),
+
+  /** Starts a draft invoice for a company, optionally on one of its projects. */
+  create: moneyProcedure
+    .route({ method: "POST", path: "/invoices", summary: "Start a draft invoice" })
+    .input(
+      z.object({
+        companyId: z.uuid(),
+        projectId: z.uuid().nullable().optional(),
+        currency: Currency.default("USD"),
+        issuedOn: Day.nullable().optional(),
+        dueOn: Day.nullable().optional(),
+        notes: Notes.optional(),
+        lines: z.array(LineInput).max(200).default([]),
+      }),
+    )
+    .output(InvoicePage)
+    .handler(({ input, context }) =>
+      changeInvoice(context, async (tx) => {
+        await checkCompanyAndProject(tx, input.companyId, input.projectId ?? null);
+        const [row] = await tx
+          .insert(invoice)
+          .values({
+            workspaceId: context.workspaceId,
+            companyId: input.companyId,
+            projectId: input.projectId ?? null,
+            currency: input.currency,
+            issuedOn: input.issuedOn ?? null,
+            dueOn: input.dueOn ?? null,
+            notes: input.notes ?? "",
+            createdById: context.membership.id,
+          })
+          .returning({ id: invoice.id });
+        await setLines(tx, context, row.id, input.lines);
+        return row.id;
+      }),
+    ),
+
+  /** Changes a draft. A sent invoice is never edited: it is voided and cloned (CONTEXT.md, Void). */
+  update: moneyProcedure
+    .route({ method: "POST", path: "/invoices/{id}", summary: "Change a draft invoice" })
+    .input(
+      z.object({
+        id: z.uuid(),
+        companyId: z.uuid().optional(),
+        projectId: z.uuid().nullable().optional(),
+        currency: Currency.optional(),
+        issuedOn: Day.nullable().optional(),
+        dueOn: Day.nullable().optional(),
+        notes: Notes.optional(),
+        lines: z.array(LineInput).max(200).optional(),
+      }),
+    )
+    .output(InvoicePage)
+    .handler(({ input, context }) =>
+      changeInvoice(context, async (tx) => {
+        const row = await lockInvoice(tx, input.id);
+        if (row.status !== "draft") {
+          throw new ORPCError("CONFLICT", {
+            message: "Only a draft changes. Void a sent invoice and send a new one.",
+          });
+        }
+        const { id, lines, ...changes } = input;
+        const companyId = changes.companyId ?? row.companyId;
+        const projectId = changes.projectId === undefined ? row.projectId : changes.projectId;
+        await checkCompanyAndProject(tx, companyId, projectId);
+        await tx
+          .update(invoice)
+          .set({ ...changes, companyId, projectId, updatedAt: new Date() })
+          .where(eq(invoice.id, id));
+        if (lines) {
+          await setLines(tx, context, id, lines);
+        }
+        return id;
+      }),
+    ),
+
+  /**
+   * Sends a draft: it takes the workspace's next number and posts its receivable. `issuedOn`
+   * defaults to the draft's or today, `dueOn` to the draft's or fourteen days after issue.
+   */
+  send: moneyProcedure
+    .route({ method: "POST", path: "/invoices/{id}/send", summary: "Send an invoice" })
+    .input(z.object({ id: z.uuid(), issuedOn: Day.optional(), dueOn: Day.optional() }))
+    .output(InvoicePage)
+    .handler(({ input, context }) =>
+      changeInvoice(context, async (tx) => {
+        const row = await lockInvoice(tx, input.id);
+        if (row.status !== "draft") {
+          throw new ORPCError("CONFLICT", { message: "This invoice was already sent or voided." });
+        }
+        if (row.totalMinor <= 0) {
+          throw new ORPCError("BAD_REQUEST", {
+            message: "Add a line with an amount before sending it.",
+          });
+        }
+        const issuedOn = input.issuedOn ?? row.issuedOn ?? (await today(tx));
+        const due = input.dueOn ?? row.dueOn ?? addDays(issuedOn, 14);
+        if (due < issuedOn) {
+          throw new ORPCError("BAD_REQUEST", { message: "It cannot be due before it is issued." });
+        }
+        // The next number, under the sequence row's lock: concurrent sends wait their turn, and
+        // a send that fails after this gives the number back with its transaction.
+        const [next] = await tx
+          .insert(invoiceSequence)
+          .values({ workspaceId: context.workspaceId, lastNumber: 1 })
+          .onConflictDoUpdate({
+            target: invoiceSequence.workspaceId,
+            set: { lastNumber: sql`${invoiceSequence.lastNumber} + 1` },
+          })
+          .returning({ number: invoiceSequence.lastNumber });
+        const [who] = await tx
+          .select({ id: company.id, name: company.name })
+          .from(company)
+          .where(eq(company.id, row.companyId));
+        await tx
+          .update(invoice)
+          .set({
+            status: "sent",
+            number: next.number,
+            issuedOn,
+            dueOn: due,
+            sentAt: new Date(),
+            sentById: context.membership.id,
+          })
+          .where(eq(invoice.id, row.id));
+        await post(tx, context, {
+          postedOn: issuedOn,
+          memo: `${invoiceLabel(next.number)} sent to ${who.name}`,
+          invoiceId: row.id,
+          lines: [
+            {
+              accountId: await accountFor(tx, context, "receivable", who),
+              currency: row.currency,
+              amountMinor: row.totalMinor,
+            },
+            {
+              accountId: await accountFor(tx, context, "income"),
+              currency: row.currency,
+              amountMinor: -row.totalMinor,
+            },
+          ],
+        });
+        return row.id;
+      }),
+    ),
+
+  /**
+   * Voids a draft or a sent invoice that has no payments, with a reason. A sent one's entry is
+   * reversed by a new entry; its number stays used, so the numbers keep no gaps.
+   */
+  void: moneyProcedure
+    .route({ method: "POST", path: "/invoices/{id}/void", summary: "Void an invoice" })
+    .input(z.object({ id: z.uuid(), reason: z.string().trim().min(1).max(500) }))
+    .output(InvoicePage)
+    .handler(({ input, context }) =>
+      changeInvoice(context, async (tx) => {
+        const row = await lockInvoice(tx, input.id);
+        if (row.status === "void") {
+          throw new ORPCError("CONFLICT", { message: "This invoice is already void." });
+        }
+        if (row.status === "sent") {
+          const [paid] = await tx
+            .select({ id: payment.id })
+            .from(payment)
+            .where(eq(payment.invoiceId, row.id))
+            .limit(1);
+          if (paid) {
+            throw new ORPCError("CONFLICT", {
+              message: "Payments were recorded against this invoice, so it cannot be voided.",
+            });
+          }
+          const [sent] = await tx
+            .select({ id: journalEntry.id })
+            .from(journalEntry)
+            .where(
+              and(
+                eq(journalEntry.invoiceId, row.id),
+                isNull(journalEntry.paymentId),
+                isNull(journalEntry.reversesId),
+              ),
+            );
+          const lines = await tx
+            .select({
+              accountId: journalLine.accountId,
+              currency: journalLine.currency,
+              amountMinor: journalLine.amountMinor,
+            })
+            .from(journalLine)
+            .where(eq(journalLine.entryId, sent.id));
+          await post(tx, context, {
+            postedOn: await today(tx),
+            memo: `${invoiceLabel(row.number ?? 0)} voided: ${input.reason}`,
+            invoiceId: row.id,
+            reversesId: sent.id,
+            lines: lines.map((line) => ({ ...line, amountMinor: -line.amountMinor })),
+          });
+        }
+        await tx
+          .update(invoice)
+          .set({
+            status: "void",
+            voidedAt: new Date(),
+            voidedById: context.membership.id,
+            voidReason: input.reason,
+          })
+          .where(eq(invoice.id, row.id));
+        return row.id;
+      }),
+    ),
+};
+
+export const paymentProcedures = {
+  /**
+   * Records money in against a sent invoice: all of what is owed, or part of it, never more.
+   * `receivedOn` defaults to today. Cash goes to the cash account, everything else to the bank.
+   */
+  record: moneyProcedure
+    .route({
+      method: "POST",
+      path: "/invoices/{invoiceId}/payments",
+      summary: "Record a payment against an invoice",
+    })
+    .input(
+      z.object({
+        invoiceId: z.uuid(),
+        amountMinor: ValueMinor.refine((value) => value > 0, "A payment is more than zero."),
+        receivedOn: Day.optional(),
+        method: Method.default("bank_transfer"),
+        reference: z.string().trim().max(200).optional(),
+      }),
+    )
+    .output(InvoicePage)
+    .handler(({ input, context }) =>
+      changeInvoice(context, async (tx) => {
+        const row = await lockInvoice(tx, input.invoiceId);
+        if (row.status !== "sent") {
+          throw new ORPCError("CONFLICT", {
+            message:
+              row.status === "draft"
+                ? "Send the invoice before recording a payment against it."
+                : "This invoice is void.",
+          });
+        }
+        const owed = await dueOn(tx, row.id);
+        if (input.amountMinor > owed) {
+          throw new ORPCError("BAD_REQUEST", {
+            message:
+              owed <= 0 ? "This invoice is already paid." : "That is more than is owed on it.",
+          });
+        }
+        const receivedOn = input.receivedOn ?? (await today(tx));
+        const [made] = await tx
+          .insert(payment)
+          .values({
+            workspaceId: context.workspaceId,
+            invoiceId: row.id,
+            currency: row.currency,
+            amountMinor: input.amountMinor,
+            receivedOn,
+            method: input.method,
+            reference: input.reference ?? "",
+            createdById: context.membership.id,
+          })
+          .returning({ id: payment.id });
+        const [who] = await tx
+          .select({ id: company.id, name: company.name })
+          .from(company)
+          .where(eq(company.id, row.companyId));
+        await post(tx, context, {
+          postedOn: receivedOn,
+          memo: `Payment for ${invoiceLabel(row.number ?? 0)} from ${who.name}`,
+          invoiceId: row.id,
+          paymentId: made.id,
+          lines: [
+            {
+              accountId: await accountFor(tx, context, input.method === "cash" ? "cash" : "bank"),
+              currency: row.currency,
+              amountMinor: input.amountMinor,
+            },
+            {
+              accountId: await accountFor(tx, context, "receivable", who),
+              currency: row.currency,
+              amountMinor: -input.amountMinor,
+            },
+          ],
+        });
+        return row.id;
+      }),
+    ),
+};
