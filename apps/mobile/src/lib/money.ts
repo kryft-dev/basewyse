@@ -2,7 +2,7 @@
 // Amounts are integer minor units with their currency beside them, never converted (ADR 0001).
 import type { ApiClient } from "./api";
 
-export type Invoice = Awaited<ReturnType<ApiClient["invoice"]["list"]>>[number];
+export type Invoice = Awaited<ReturnType<ApiClient["invoice"]["list"]>>["invoices"][number];
 export type InvoicePage = Awaited<ReturnType<ApiClient["invoice"]["get"]>>;
 export type MoneySummary = Awaited<ReturnType<ApiClient["money"]["summary"]>>;
 export type InvoiceState = Invoice["state"];

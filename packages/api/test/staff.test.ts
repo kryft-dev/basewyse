@@ -212,7 +212,7 @@ describe("row-level security for staff", () => {
     }));
     expect(everything.projects).toHaveLength(2);
     expect(everything.invoices).toHaveLength(1);
-    expect(await admin.api.invoice.list({})).toHaveLength(1);
+    expect((await admin.api.invoice.list({})).invoices).toHaveLength(1);
 
     // Staff hand a task of theirs to someone else, and make a private channel.
     const handed = await sana.api.task.setAssignees({

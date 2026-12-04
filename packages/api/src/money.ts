@@ -31,7 +31,7 @@ import {
   workspace,
 } from "@basewyse/db/schema";
 import { ORPCError } from "@orpc/server";
-import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 
@@ -232,11 +232,14 @@ export const invoiceLabel = (number: number) => `INV-${String(number).padStart(4
 const bigintSum = (expression: SQL) =>
   sql<number>`coalesce(${expression}, 0)::bigint`.mapWith(Number);
 
-/** What the ledger says about each invoice: what is still owed, and what has been paid. */
-function ledgerByInvoice(tx: Transaction) {
+/**
+ * What the ledger says about the invoice in the row beside it, joined laterally so it adds up
+ * only that invoice's lines (by `journal_entry_invoice_idx`), never the whole ledger: what is
+ * still owed, and what has been paid.
+ */
+function ledgerOfInvoice(tx: Transaction) {
   return tx
     .select({
-      invoiceId: sql<string>`${journalEntry.invoiceId}`.as("ledger_invoice_id"),
       dueMinor: bigintSum(sql`sum(${journalLine.amountMinor})`).as("due_minor"),
       paidMinor: bigintSum(
         sql`-sum(${journalLine.amountMinor}) filter (where ${journalEntry.paymentId} is not null)`,
@@ -245,9 +248,53 @@ function ledgerByInvoice(tx: Transaction) {
     .from(journalLine)
     .innerJoin(journalEntry, eq(journalEntry.id, journalLine.entryId))
     .innerJoin(ledgerAccount, eq(ledgerAccount.id, journalLine.accountId))
-    .where(and(eq(ledgerAccount.code, "receivable"), isNotNull(journalEntry.invoiceId)))
-    .groupBy(journalEntry.invoiceId)
+    .where(
+      and(
+        eq(ledgerAccount.code, "receivable"),
+        eq(journalEntry.workspaceId, invoice.workspaceId),
+        eq(journalEntry.invoiceId, invoice.id),
+      ),
+    )
     .as("ledger");
+}
+
+/** Which invoices `invoice.list` filters to, by state (docs/api.md). */
+export type InvoiceFilter = (typeof INVOICE_STATES)[number] | "open" | "overdue";
+
+/** `filter` as a condition on an invoice and its ledger, so it can page in the database. */
+function stateIs(filter: InvoiceFilter, ledger: ReturnType<typeof ledgerOfInvoice>): SQL {
+  const due = sql`coalesce(${ledger.dueMinor}, 0)`;
+  const paid = sql`coalesce(${ledger.paidMinor}, 0)`;
+  switch (filter) {
+    case "draft":
+    case "void":
+      return eq(invoice.status, filter);
+    case "sent":
+      return sql`(${invoice.status} = 'sent' and ${due} > 0 and ${paid} <= 0)`;
+    case "partly_paid":
+      return sql`(${invoice.status} = 'sent' and ${due} > 0 and ${paid} > 0)`;
+    case "paid":
+      return sql`(${invoice.status} = 'sent' and ${due} <= 0)`;
+    case "open":
+      return sql`(${invoice.status} = 'sent' and ${due} > 0)`;
+    case "overdue":
+      return sql`(${invoice.status} = 'sent' and ${due} > 0 and ${invoice.dueOn} < current_date)`;
+  }
+}
+
+/**
+ * The invoices after `afterId` in the list's order (drafts first, newest first, then the newest
+ * number first), compared in the database so timestamps keep their full precision.
+ */
+function after(afterId: string): SQL {
+  const at = (column: SQL) =>
+    sql`(select ${column} from ${invoice} where ${invoice.id} = ${afterId})`;
+  const number = at(sql`${invoice.number}`);
+  const created = at(sql`${invoice.createdAt}`);
+  const olderTie = sql`(${invoice.createdAt}, ${invoice.id}) < (${created}, ${afterId}::uuid)`;
+  return sql`(case when ${number} is null
+    then (${invoice.number} is not null or (${invoice.number} is null and ${olderTie}))
+    else (${invoice.number} < ${number} or (${invoice.number} = ${number} and ${olderTie})) end)`;
 }
 
 function stateOf(row: { status: string; paidMinor: number; dueMinor: number }) {
@@ -260,9 +307,16 @@ function stateOf(row: { status: string; paidMinor: number; dueMinor: number }) {
   return row.paidMinor > 0 ? "partly_paid" : "sent";
 }
 
-/** Invoices matching `where`, with their company, project, and what the ledger says about them. */
-export async function loadInvoices(tx: Transaction, where?: SQL): Promise<Array<InvoiceSummary>> {
-  const ledger = ledgerByInvoice(tx);
+/**
+ * Invoices matching `where`, with their company, project, and what the ledger says about them.
+ * `state` filters by where they are, `afterId` and `limit` take one page.
+ */
+export async function loadInvoices(
+  tx: Transaction,
+  where?: SQL,
+  page: { state?: InvoiceFilter; afterId?: string; limit?: number } = {},
+): Promise<Array<InvoiceSummary>> {
+  const ledger = ledgerOfInvoice(tx);
   const rows = await tx
     .select({
       id: invoice.id,
@@ -285,10 +339,17 @@ export async function loadInvoices(tx: Transaction, where?: SQL): Promise<Array<
     .from(invoice)
     .innerJoin(company, eq(company.id, invoice.companyId))
     .leftJoin(project, eq(project.id, invoice.projectId))
-    .leftJoin(ledger, eq(ledger.invoiceId, invoice.id))
-    .where(where)
+    .leftJoinLateral(ledger, sql`true`)
+    .where(
+      and(
+        where,
+        page.state ? stateIs(page.state, ledger) : undefined,
+        page.afterId ? after(page.afterId) : undefined,
+      ),
+    )
     // Drafts first, then the newest number first.
-    .orderBy(sql`${invoice.number} desc nulls first`, desc(invoice.createdAt));
+    .orderBy(sql`${invoice.number} desc nulls first`, desc(invoice.createdAt), desc(invoice.id))
+    .limit(page.limit ?? Number.MAX_SAFE_INTEGER);
   return rows.map(({ companyId, companyName, projectId, projectName, status, ...row }) => ({
     ...row,
     state: stateOf({ status, paidMinor: row.paidMinor, dueMinor: row.dueMinor }),
@@ -299,14 +360,9 @@ export async function loadInvoices(tx: Transaction, where?: SQL): Promise<Array<
 
 /** Sent invoices, not fully paid, past their due date: invoice items in owners' and admins' Needs you. */
 export async function overdueInvoices(tx: Transaction) {
-  const rows = await loadInvoices(
-    tx,
-    sql`${invoice.status} = 'sent' and ${invoice.dueOn} < current_date`,
-  );
+  const rows = await loadInvoices(tx, undefined, { state: "overdue" });
   // Oldest due first: the longest waiting needs you most.
-  return rows
-    .filter((one) => one.overdue)
-    .sort((a, b) => (a.dueOn ?? "").localeCompare(b.dueOn ?? ""));
+  return rows.sort((a, b) => (a.dueOn ?? "").localeCompare(b.dueOn ?? ""));
 }
 
 export async function loadPage(tx: Transaction, invoiceId: string): Promise<InvoicePage> {
@@ -587,6 +643,10 @@ const ListFilter = z.object({
   state: z.enum([...INVOICE_STATES, "overdue", "open"]).optional(),
   companyId: z.uuid().optional(),
   projectId: z.uuid().optional(),
+  /** How many to give: 50 unless asked, at most 100. */
+  limit: z.number().int().min(1).max(100).default(50),
+  /** The `nextCursor` of the page before: the last invoice on it. */
+  after: z.uuid().optional(),
 });
 
 export const moneyProcedures = {
@@ -613,28 +673,34 @@ export const invoiceProcedures = {
   list: moneyProcedure
     .route({ method: "GET", path: "/invoices", summary: "List invoices" })
     .input(ListFilter.optional())
-    .output(z.array(InvoiceSummary))
+    .output(z.object({ invoices: z.array(InvoiceSummary), nextCursor: z.uuid().nullable() }))
     .handler(async ({ input, context }) => {
-      const rows = await context.inWorkspace((tx) =>
-        loadInvoices(
+      const limit = input?.limit ?? 50;
+      const afterId = input?.after;
+      const rows = await context.inWorkspace(async (tx) => {
+        if (afterId) {
+          const [known] = await tx
+            .select({ id: invoice.id })
+            .from(invoice)
+            .where(eq(invoice.id, afterId));
+          if (!known) {
+            throw new ORPCError("BAD_REQUEST", {
+              message: "That cursor is not one of the list's.",
+            });
+          }
+        }
+        return loadInvoices(
           tx,
           and(
             input?.companyId ? eq(invoice.companyId, input.companyId) : undefined,
             input?.projectId ? eq(invoice.projectId, input.projectId) : undefined,
           ),
-        ),
-      );
-      const state = input?.state;
-      if (!state) {
-        return rows;
-      }
-      return rows.filter((one) =>
-        state === "overdue"
-          ? one.overdue
-          : state === "open"
-            ? one.state === "sent" || one.state === "partly_paid"
-            : one.state === state,
-      );
+          { state: input?.state, afterId, limit: limit + 1 },
+        );
+      });
+      const more = rows.length > limit;
+      const invoices = more ? rows.slice(0, limit) : rows;
+      return { invoices, nextCursor: more ? (invoices.at(-1)?.id ?? null) : null };
     }),
 
   /** One invoice: its lines, payments and what it posted to the ledger. */

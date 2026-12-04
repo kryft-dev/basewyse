@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { Glass } from "@/components/glass";
@@ -57,14 +57,19 @@ export default function Money() {
   return <MoneyForLeads />;
 }
 
-const loadMoney = async (api: ApiClient) => ({
-  summary: await api.money.summary(),
-  invoices: await api.invoice.list({}),
-});
-
 function MoneyForLeads() {
-  const money = useLiveQuery(loadMoney);
   const [filter, setFilter] = useState<Filter>("all");
+  // The newest hundred the filter shows, filtered on the server (docs/api.md, `invoice.list`).
+  const loadMoney = useCallback(
+    async (api: ApiClient) => ({
+      summary: await api.money.summary(),
+      invoices: (
+        await api.invoice.list({ limit: 100, state: filter === "all" ? undefined : filter })
+      ).invoices,
+    }),
+    [filter],
+  );
+  const money = useLiveQuery(loadMoney);
   const summary = money.data?.summary;
   const invoices = money.data?.invoices ?? [];
   const shown = invoices.filter((one) => matches(one, filter));
@@ -132,10 +137,10 @@ function MoneyForLeads() {
           {shown.length === 0 ? (
             <Glass radius={28} style={styles.empty}>
               <Text style={styles.emptyTitle}>
-                {invoices.length === 0 ? "No invoices yet" : "None here"}
+                {filter === "all" ? "No invoices yet" : "None here"}
               </Text>
               <Text style={styles.emptyText}>
-                {invoices.length === 0
+                {filter === "all"
                   ? "Start invoices on the web. Record payments and follow them from here."
                   : "Try another filter."}
               </Text>

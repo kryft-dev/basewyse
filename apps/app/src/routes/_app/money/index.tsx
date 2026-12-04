@@ -1,7 +1,7 @@
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { Textarea } from "@ui-sdk/react/textarea";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
@@ -26,7 +26,7 @@ export const Route = createFileRoute("/_app/money/")({
   loader: ({ context }) =>
     Promise.all([
       context.queryClient.ensureQueryData(orpc.money.summary.queryOptions()),
-      context.queryClient.ensureQueryData(orpc.invoice.list.queryOptions({ input: {} })),
+      context.queryClient.ensureInfiniteQueryData(invoicePages("all")),
     ]),
   head: () => ({ meta: [{ title: "Money · Basewyse" }] }),
   component: MoneyPage,
@@ -42,6 +42,19 @@ const FILTERS = [
   { value: "void", label: "Void" },
 ] as const;
 type Filter = (typeof FILTERS)[number]["value"];
+
+/** The invoices one filter shows, fifty at a time (docs/api.md, `invoice.list`). */
+function invoicePages(filter: Filter) {
+  return orpc.invoice.list.infiniteOptions({
+    input: (after: string | undefined) => ({
+      after,
+      limit: 50,
+      state: filter === "all" ? undefined : filter,
+    }),
+    initialPageParam: undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+  });
+}
 
 function matches(invoice: Invoice, filter: Filter) {
   switch (filter) {
@@ -62,11 +75,12 @@ function matches(invoice: Invoice, filter: Filter) {
 
 function MoneyPage() {
   const summary = useQuery(orpc.money.summary.queryOptions());
-  const invoices = useQuery(orpc.invoice.list.queryOptions({ input: {} }));
   const [filter, setFilter] = useState<Filter>("all");
+  const invoices = useInfiniteQuery(invoicePages(filter));
   const [adding, setAdding] = useState(false);
-  const list = invoices.data ?? [];
-  const shown = list.filter((one) => matches(one, filter));
+  const shown = (invoices.data?.pages ?? [])
+    .flatMap((page) => page.invoices)
+    .filter((one) => matches(one, filter));
   const figures = summary.data;
 
   return (
@@ -132,11 +146,6 @@ function MoneyPage() {
                 className={`inline-flex h-8 flex-none cursor-pointer items-center rounded-[16px] border-0 px-3.5 font-[inherit] text-sm font-semibold text-ink ${filter === one.value ? "bg-white shadow-[0_2px_8px_rgb(20_20_22/0.1)]" : "bg-transparent text-muted hover:text-ink"}`}
               >
                 {one.label}
-                {one.value !== "all" && (
-                  <span className="ml-1.5 text-xs text-muted">
-                    {list.filter((invoice) => matches(invoice, one.value)).length}
-                  </span>
-                )}
               </button>
             ))}
           </div>
@@ -148,10 +157,10 @@ function MoneyPage() {
         ) : shown.length === 0 ? (
           <div className="glass glass-card px-6 py-12 text-center">
             <p className="m-0 text-[17px] font-semibold">
-              {list.length === 0 ? "No invoices yet" : "None here"}
+              {filter === "all" ? "No invoices yet" : "None here"}
             </p>
             <p className="mt-1.5 mb-0 text-[15px] text-muted">
-              {list.length === 0
+              {filter === "all"
                 ? "Start one for a company. It stays a draft until you send it."
                 : "Try another filter."}
             </p>
@@ -162,6 +171,16 @@ function MoneyPage() {
               <InvoiceRow key={invoice.id} invoice={invoice} first={index === 0} />
             ))}
           </ul>
+        )}
+        {invoices.hasNextPage && (
+          <button
+            type="button"
+            className="btn self-center"
+            disabled={invoices.isFetchingNextPage}
+            onClick={() => void invoices.fetchNextPage()}
+          >
+            {invoices.isFetchingNextPage ? "Loading…" : "Show more"}
+          </button>
         )}
       </section>
     </>

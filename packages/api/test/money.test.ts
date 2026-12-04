@@ -307,13 +307,53 @@ describe("invoices", () => {
     const summary = await owner.money.summary();
     expect(summary.overdue).toEqual([{ currency: "USD", minor: 20_000 }]);
     expect(summary.overdueCount).toBe(1);
-    expect((await owner.invoice.list({ state: "overdue" })).map((one) => one.id)).toEqual([
+    expect((await owner.invoice.list({ state: "overdue" })).invoices.map((one) => one.id)).toEqual([
       late.id,
     ]);
-    expect((await owner.invoice.list({ state: "paid" })).map((one) => one.id)).toEqual([
+    expect((await owner.invoice.list({ state: "paid" })).invoices.map((one) => one.id)).toEqual([
       paidLate.id,
     ]);
-    expect((await owner.invoice.list({ state: "open" })).length).toBe(2);
+    expect((await owner.invoice.list({ state: "open" })).invoices.length).toBe(2);
+  });
+
+  it("lists invoices a page at a time, drafts first then newest number first", async () => {
+    const { owner, oro } = await books();
+    const made: Array<string> = [];
+    for (let i = 0; i < 5; i++) {
+      const draft = await owner.invoice.create({ companyId: oro.id, lines });
+      if (i < 3) {
+        await owner.invoice.send({ id: draft.id });
+      }
+      made.push(draft.id);
+    }
+    await owner.payment.record({ invoiceId: made[0], amountMinor: 20_000 });
+    const all = (await owner.invoice.list({})).invoices.map((one) => one.id);
+    // The two drafts, newest first, then the sent ones by number, newest first.
+    expect(all).toEqual([made[4], made[3], made[2], made[1], made[0]]);
+
+    const paged: Array<string> = [];
+    let after: string | undefined;
+    for (let pages = 0; pages < 10; pages++) {
+      const page = await owner.invoice.list({ limit: 2, after });
+      paged.push(...page.invoices.map((one) => one.id));
+      expect(page.invoices.length).toBeLessThanOrEqual(2);
+      if (!page.nextCursor) {
+        break;
+      }
+      after = page.nextCursor;
+    }
+    expect(paged).toEqual(all);
+
+    // A state filter pages too, and works from the ledger.
+    const open = await owner.invoice.list({ state: "open", limit: 1 });
+    expect(open.invoices.map((one) => one.id)).toEqual([made[2]]);
+    const rest = await owner.invoice.list({ state: "open", limit: 1, after: open.nextCursor! });
+    expect(rest.invoices.map((one) => one.id)).toEqual([made[1]]);
+    expect(rest.nextCursor).toBeNull();
+    expect((await owner.invoice.list({ state: "paid" })).invoices.map((one) => one.id)).toEqual([
+      made[0],
+    ]);
+    expect(await errorCode(owner.invoice.list({ after: crypto.randomUUID() }))).toBe("BAD_REQUEST");
   });
 
   it("refuses amounts too big to add up exactly, rather than rounding them", async () => {
@@ -365,9 +405,9 @@ describe("invoices", () => {
     );
     const made = await owner.invoice.create({ companyId: oro.id, projectId: mine.id, lines });
     expect(made.project).toEqual({ id: mine.id, name: "Site" });
-    expect((await owner.invoice.list({ projectId: mine.id })).map((one) => one.id)).toEqual([
-      made.id,
-    ]);
+    expect(
+      (await owner.invoice.list({ projectId: mine.id })).invoices.map((one) => one.id),
+    ).toEqual([made.id]);
   });
 });
 

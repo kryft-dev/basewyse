@@ -24,7 +24,7 @@ import { formatDay, formatMoney, minorDigits, toMajorText, toMinor } from "./dea
 import { Icon } from "./icons.tsx";
 import { SubmitButton } from "./submit-button.tsx";
 
-export type Invoice = Awaited<ReturnType<ApiClient["invoice"]["list"]>>[number];
+export type Invoice = Awaited<ReturnType<ApiClient["invoice"]["list"]>>["invoices"][number];
 export type InvoicePage = Awaited<ReturnType<ApiClient["invoice"]["get"]>>;
 export type InvoiceState = Invoice["state"];
 export type Amount = { currency: string; minor: number };
