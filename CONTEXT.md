@@ -17,6 +17,10 @@ _Avoid_: account, profile, login
 **Membership**:
 A user inside a workspace, with a role. Every "who did it" in the app points at a membership.
 
+**Remove** (a member):
+Ending someone's membership. They lose all access at once, but the membership stays, so everything they did keeps their name.
+_Avoid_: delete (a member), kick, deactivate
+
 **Member**:
 Anyone with a membership, whichever role they hold. Clients are members too.
 _Avoid_: user (on screen), teammate, seat

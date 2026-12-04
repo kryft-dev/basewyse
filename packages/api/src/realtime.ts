@@ -8,7 +8,9 @@ export type WorkspaceEvent =
   | { type: "task.changed"; workspaceId: string; taskId: string }
   | { type: "project.changed"; workspaceId: string; projectId: string }
   | { type: "company.changed"; workspaceId: string; companyId: string }
-  | { type: "deal.changed"; workspaceId: string; dealId: string };
+  | { type: "deal.changed"; workspaceId: string; dealId: string }
+  /** The hub also closes the removed member's own sockets when it delivers this. */
+  | { type: "member.removed"; workspaceId: string; membershipId: string };
 
 /**
  * Chat events (docs/api.md). They name a channel, so they go only to the people who may read it:

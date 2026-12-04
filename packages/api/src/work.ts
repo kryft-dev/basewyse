@@ -40,7 +40,7 @@ import { z } from "zod";
 
 import type { ApiContext } from "./context.ts";
 import { createProjectChannels } from "./channels.ts";
-import { doesTheWork, staffProcedure } from "./procedures.ts";
+import { activeMember, doesTheWork, staffProcedure } from "./procedures.ts";
 import type { RealtimeEvent } from "./realtime.ts";
 
 /** A person's name on screen, falling back to their email until they set one. */
@@ -320,7 +320,7 @@ async function checkAssignees(
   const found = await tx
     .select({ id: membership.id, role: membership.role })
     .from(membership)
-    .where(inArray(membership.id, unique));
+    .where(and(activeMember, inArray(membership.id, unique)));
   if (found.length !== unique.length || !found.every((one) => doesTheWork(one.role))) {
     throw new ORPCError("BAD_REQUEST", {
       message: "A task can go only on members of this workspace who are not clients.",
@@ -437,6 +437,7 @@ export const member = {
           .select({ id: membership.id, role: membership.role, name: user.name, email: user.email })
           .from(membership)
           .innerJoin(user, eq(user.id, membership.userId))
+          .where(activeMember)
           .orderBy(asc(membership.createdAt)),
       );
       return rows
@@ -642,7 +643,7 @@ export const projectProcedures = {
         const [who] = await tx
           .select({ role: membership.role })
           .from(membership)
-          .where(eq(membership.id, input.membershipId));
+          .where(and(activeMember, eq(membership.id, input.membershipId)));
         if (!who || !doesTheWork(who.role)) {
           throw new ORPCError("BAD_REQUEST", {
             message:

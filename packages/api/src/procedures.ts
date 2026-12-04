@@ -1,12 +1,18 @@
 import { membership, user } from "@basewyse/db/schema";
 import { ORPCError, os } from "@orpc/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 
 import type { ApiContext } from "./context.ts";
 
 export const base = os.$context<ApiContext>();
 
-/** The user's membership in a workspace, or undefined if they are not a member. */
+/**
+ * Memberships that have not been removed. Removal is soft (ADR 0002): a removed member's row stays
+ * for history, so anything that picks people, or lets someone in, must leave removed ones out.
+ */
+export const activeMember = isNull(membership.removedAt);
+
+/** The user's membership in a workspace, or undefined if they are not a member or were removed. */
 export async function findMembership(
   database: ApiContext["database"],
   workspaceId: string,
@@ -16,7 +22,9 @@ export async function findMembership(
     .select({ id: membership.id, role: membership.role, name: user.name })
     .from(membership)
     .innerJoin(user, eq(user.id, membership.userId))
-    .where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, userId)));
+    .where(
+      and(eq(membership.workspaceId, workspaceId), eq(membership.userId, userId), activeMember),
+    );
   return row;
 }
 

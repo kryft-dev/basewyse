@@ -25,7 +25,7 @@ import { z } from "zod";
 
 import { createProjectChannels } from "./channels.ts";
 import type { ApiContext } from "./context.ts";
-import { doesTheWork, staffProcedure } from "./procedures.ts";
+import { activeMember, doesTheWork, staffProcedure } from "./procedures.ts";
 import type { Caller } from "./work.ts";
 import {
   announce,
@@ -206,7 +206,7 @@ async function checkOwner(tx: Transaction, caller: Caller, ownerId: string) {
   const [who] = await tx
     .select({ role: membership.role })
     .from(membership)
-    .where(eq(membership.id, ownerId));
+    .where(and(activeMember, eq(membership.id, ownerId)));
   if (!who || !doesTheWork(who.role)) {
     throw new ORPCError("BAD_REQUEST", {
       message: "A deal's owner is a member of this workspace who is not a client.",
@@ -245,7 +245,7 @@ async function projectForWonDeal(
   const [owner] = await tx
     .select({ role: membership.role })
     .from(membership)
-    .where(eq(membership.id, row.ownerId));
+    .where(and(activeMember, eq(membership.id, row.ownerId)));
   const ownerWorks = owner !== undefined && doesTheWork(owner.role);
   if (choice.mode === "link") {
     const [found] = await tx
@@ -283,7 +283,7 @@ async function projectForWonDeal(
     const found = await tx
       .select({ id: membership.id, role: membership.role })
       .from(membership)
-      .where(inArray(membership.id, others));
+      .where(and(activeMember, inArray(membership.id, others)));
     if (found.length !== others.length || !found.every((one) => doesTheWork(one.role))) {
       // Thrown after the project was inserted: the transaction takes it back with everything else.
       throw new ORPCError("BAD_REQUEST", {

@@ -70,7 +70,13 @@ function hubPeer(peer: Peer) {
   if (!workspaceId || typeof membershipId !== "string") {
     return undefined;
   }
-  return { id: peer.id, workspaceId, membershipId, send: (data: string) => peer.send(data) };
+  return {
+    id: peer.id,
+    workspaceId,
+    membershipId,
+    send: (data: string) => peer.send(data),
+    close: () => peer.close(POLICY_VIOLATION, "You were removed from this workspace."),
+  };
 }
 
 function check(headers: Headers, workspaceId?: string) {

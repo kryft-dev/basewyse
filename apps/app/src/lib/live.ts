@@ -86,7 +86,7 @@ export function useLive(): LiveState {
         for (const listener of listeners) {
           listener(event);
         }
-        if (/^(task|project|company|deal)\.changed$/.test(event.type)) {
+        if (/^((task|project|company|deal|invoice)\.changed|member\.removed)$/.test(event.type)) {
           void queryClient.invalidateQueries();
         } else if (event.type.startsWith("message.") || event.type.startsWith("channel.")) {
           // Chat moves fast: refetch only what it touches.

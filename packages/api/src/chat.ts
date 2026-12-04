@@ -30,7 +30,7 @@ import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 
 import type { ApiContext } from "./context.ts";
-import { doesTheWork, staffProcedure, workspaceProcedure } from "./procedures.ts";
+import { activeMember, doesTheWork, staffProcedure, workspaceProcedure } from "./procedures.ts";
 import type { ChannelEvent } from "./realtime.ts";
 import type { Caller } from "./work.ts";
 import { announce, CompanyRef, displayName, leadsWorkspace, Person } from "./work.ts";
@@ -174,6 +174,7 @@ export async function channelReaders(
     })
     .from(membership)
     .innerJoin(user, eq(user.id, membership.userId))
+    .where(activeMember)
     .orderBy(asc(membership.createdAt));
   return rows
     .filter((one) => {
@@ -493,7 +494,7 @@ export const channelProcedures = {
         const found = await tx
           .select({ id: membership.id, role: membership.role })
           .from(membership)
-          .where(inArray(membership.id, ids));
+          .where(and(activeMember, inArray(membership.id, ids)));
         if (found.length !== ids.length || !found.every((one) => doesTheWork(one.role))) {
           throw new ORPCError("BAD_REQUEST", {
             message: "Only members of this workspace who are not clients go in a channel.",
@@ -599,7 +600,7 @@ export const channelProcedures = {
         const [who] = await tx
           .select({ role: membership.role })
           .from(membership)
-          .where(eq(membership.id, input.membershipId));
+          .where(and(activeMember, eq(membership.id, input.membershipId)));
         if (!who || !doesTheWork(who.role)) {
           throw new ORPCError("BAD_REQUEST", {
             message: "Only members of this workspace who are not clients go in a channel.",
@@ -794,7 +795,7 @@ export async function typingEvent(
     const [me] = await tx
       .select({ id: membership.id, role: membership.role })
       .from(membership)
-      .where(eq(membership.id, membershipId));
+      .where(and(activeMember, eq(membership.id, membershipId)));
     if (!me) {
       return null;
     }

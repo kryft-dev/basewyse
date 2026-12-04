@@ -2,9 +2,11 @@ import { expo } from "@better-auth/expo";
 import { APIError, betterAuth } from "better-auth";
 import type { BetterAuthPlugin } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { createAuthMiddleware } from "better-auth/api";
 import { bearer, magicLink, organization } from "better-auth/plugins";
 import type { Database } from "@basewyse/db";
-import { schema } from "@basewyse/db/schema";
+import { membership, schema } from "@basewyse/db/schema";
+import { and, eq, isNotNull } from "drizzle-orm";
 import type { Redis } from "ioredis";
 
 import { ac, roles } from "./roles.ts";
@@ -54,8 +56,38 @@ async function allowAnotherLink(redis: Redis, email: string) {
   return Number(result?.[1]?.[1] ?? 1) <= MAX_LINKS_PER_ADDRESS;
 }
 
+/**
+ * Better Auth would delete a membership row, which the messages, tasks and deals a member made
+ * point at. Removal is soft instead (ADR 0002), through the API's `member.remove`.
+ */
+const HARD_REMOVAL = new Set(["/organization/remove-member", "/organization/leave"]);
+
+/** Whether the user was removed from the workspace: their row stays, but they are no member. */
+async function wasRemoved(db: Database, workspaceId: string, userId: string) {
+  const [row] = await db
+    .select({ id: membership.id })
+    .from(membership)
+    .where(
+      and(
+        eq(membership.workspaceId, workspaceId),
+        eq(membership.userId, userId),
+        isNotNull(membership.removedAt),
+      ),
+    );
+  return row !== undefined;
+}
+
+const text = (value: unknown) => (typeof value === "string" && value ? value : undefined);
+
+/** The `organizationId` a request names in its body or query, if any. */
+function workspaceIn(source: unknown) {
+  return typeof source === "object" && source !== null && "organizationId" in source
+    ? text(source.organizationId)
+    : undefined;
+}
+
 export function createAuth(deps: AuthDeps) {
-  return betterAuth({
+  const auth = betterAuth({
     appName: "Basewyse",
     baseURL: deps.baseURL,
     basePath: "/api/auth",
@@ -71,6 +103,32 @@ export function createAuth(deps: AuthDeps) {
     advanced: {
       database: { generateId: "uuid" },
       ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] },
+    },
+    hooks: {
+      // Better Auth's workspace endpoints still find a removed member's row, so they are refused
+      // here: a removed member cannot invite, change roles or switch into the workspace.
+      before: createAuthMiddleware(async (ctx) => {
+        if (!ctx.path.startsWith("/organization/")) {
+          return;
+        }
+        if (HARD_REMOVAL.has(ctx.path)) {
+          throw new APIError("FORBIDDEN", {
+            message: "Remove members through the API's member.remove, which keeps their history.",
+          });
+        }
+        // Through the API, not the hook's context, so bearer tokens count as they do everywhere.
+        const session = ctx.headers ? await auth.api.getSession({ headers: ctx.headers }) : null;
+        if (!session) {
+          return;
+        }
+        const body: unknown = ctx.body;
+        const query: unknown = ctx.query;
+        const workspaceId =
+          workspaceIn(body) ?? workspaceIn(query) ?? text(session.session.activeOrganizationId);
+        if (workspaceId && (await wasRemoved(deps.db, workspaceId, session.user.id))) {
+          throw new APIError("FORBIDDEN", { message: "You are no longer in this workspace." });
+        }
+      }),
     },
     plugins: [
       magicLink({
@@ -104,6 +162,7 @@ export function createAuth(deps: AuthDeps) {
       ...(deps.plugins ?? []),
     ],
   });
+  return auth;
 }
 
 export type Auth = ReturnType<typeof createAuth>;

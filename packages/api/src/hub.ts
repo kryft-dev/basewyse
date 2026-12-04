@@ -12,6 +12,8 @@ export interface HubPeer {
   workspaceId: string;
   membershipId: string;
   send: (data: string) => void;
+  /** Ends the socket, for a member who was removed from the workspace. */
+  close?: () => void;
 }
 
 /** A published event, as far as delivering it needs. */
@@ -98,6 +100,18 @@ export function createHub(options: {
         }
         for (const peer of peers.values()) {
           sendTo(peer, raw);
+        }
+        // A removed member loses the socket at once, not at its next recheck (ADR 0002).
+        if (event.type === "member.removed" && event.membershipId) {
+          for (const peer of peers.values()) {
+            if (peer.membershipId === event.membershipId) {
+              try {
+                peer.close?.();
+              } catch (error) {
+                console.error("Realtime: could not close a socket", error);
+              }
+            }
+          }
         }
         return;
       }

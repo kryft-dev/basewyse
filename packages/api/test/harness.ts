@@ -82,7 +82,8 @@ export async function errorCode(promise: Promise<unknown>): Promise<string> {
 
 /** An owner's new workspace, and a way to bring more people into it with a role. */
 export async function agency(name = "Agency") {
-  const owner = await signIn("owner");
+  const ownerSession = await newSession("owner");
+  const owner = clientFor(ownerSession.headers);
   const ws = await owner.workspace.create({ name });
   const ownerId = (await owner.inbox.list()).membershipId;
   async function join(label: string, role: "admin" | "staff" | "client") {
@@ -95,7 +96,7 @@ export async function agency(name = "Agency") {
       body: { organizationId: ws.id },
       headers: session.headers,
     });
-    return { api: clientFor(session.headers), id: row.id };
+    return { api: clientFor(session.headers), id: row.id, headers: session.headers };
   }
-  return { owner, ownerId, ws, join };
+  return { owner, ownerId, ownerHeaders: ownerSession.headers, ws, join };
 }

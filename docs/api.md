@@ -46,6 +46,7 @@ A user can be in several workspaces. The session has one active workspace, and w
 | `inbox.list`           | `GET /api/v1/inbox`                                          | Needs you (`items`: open tasks on the caller; `deals`: their open deals past the expected close date; `mentions`: unread messages that mention them) and `waitingOnOthers` (open tasks they made for others) |
 | `myWork.list`          | `GET /api/v1/my-work`                                        | My work: the caller's open tasks, grouped by project, tasks on no project last                                                                                                                               |
 | `member.list`          | `GET /api/v1/members`                                        | The members who do the work (no clients), to put on projects and tasks                                                                                                                                       |
+| `member.remove`        | `DELETE /api/v1/members/{id}`                                | Removes a member (owners and admins; only owners remove owners; not yourself). Soft: see "Removing a member" below                                                                                           |
 | `company.list`         | `GET /api/v1/companies`                                      | Every company, with its number of projects                                                                                                                                                                   |
 | `company.create`       | `POST /api/v1/companies`                                     | Adds a company (owners and admins)                                                                                                                                                                           |
 | `project.list`         | `GET /api/v1/projects`                                       | The projects the caller can see, with company, status and open task count                                                                                                                                    |
@@ -98,6 +99,14 @@ Who talks where (CONTEXT.md, Conversation):
 - People are put in a general channel, or mentioned, only if they are members who are not clients. A mention of someone who cannot read the channel, or of the author, is dropped. A mention waits in Needs you until the person reads the channel past it (`channel.markRead`, which sending a message also does).
 - Unread counts leave out the caller's own messages and deleted ones, and start no earlier than when the caller joined the channel or the project.
 
+Removing a member (ADR 0002, actors are memberships):
+
+- Removal is soft. The membership stays, with `removed_at` set, so the messages, tasks, deals and journal entries the person made keep pointing at them and show their name.
+- From that moment they reach nothing in the workspace: every workspace procedure answers `FORBIDDEN`, `workspace.list` leaves the workspace out, `workspace.setActive` refuses it, the socket refuses them, and the sockets they have open close (code 1008) when `member.removed` arrives.
+- They come off every project and general channel, and off the tasks still to do (which may leave a task open to anyone). Done tasks and the deals they own keep them; owners and admins give those deals to someone else.
+- Nobody can put a removed member on anything again: tasks, projects, channels, deals and mentions refuse them, and `member.list` leaves them out.
+- Better Auth's own `/api/auth/organization/remove-member` and `/leave` answer 403: they would delete the row history points at. Its other workspace endpoints answer 403 to a removed member. Bringing a removed member back is not built yet.
+
 Errors use oRPC's codes: `UNAUTHORIZED` (no session), `PRECONDITION_FAILED` (no active workspace), `FORBIDDEN`, `NOT_FOUND`, `BAD_REQUEST`.
 
 ## Realtime
@@ -111,6 +120,7 @@ The server sends JSON text messages:
 - `{ "type": "project.changed", "workspaceId": "…", "projectId": "…" }` when a project is started or changed, or someone is put on or taken off it.
 - `{ "type": "company.changed", "workspaceId": "…", "companyId": "…" }` when a company is added.
 - `{ "type": "deal.changed", "workspaceId": "…", "dealId": "…" }` when a deal is added, changed, moved, won or lost. Winning one into a project also sends `project.changed`.
+- `{ "type": "member.removed", "workspaceId": "…", "membershipId": "…" }` when a member is removed. Everyone else refetches; the removed member's own sockets are closed.
 
 Chat events go only to the sockets of people who may read the channel, worked out on the server for each event:
 

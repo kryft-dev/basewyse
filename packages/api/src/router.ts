@@ -1,12 +1,13 @@
 import { membership, workspace } from "@basewyse/db/schema";
 import { ORPCError } from "@orpc/server";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { createGeneralChannel } from "./channels.ts";
 import { channelProcedures, MentionItem, mentionsFor, messageProcedures } from "./chat.ts";
+import { removeMember } from "./members.ts";
 import { Deal, dealProcedures, loadDeals, overdueDealsOf } from "./pipeline.ts";
-import { authed, findMembership, staffProcedure } from "./procedures.ts";
+import { activeMember, authed, findMembership, staffProcedure } from "./procedures.ts";
 import {
   companyProcedures,
   displayName,
@@ -102,7 +103,7 @@ export const router = {
           })
           .from(membership)
           .innerJoin(workspace, eq(workspace.id, membership.workspaceId))
-          .where(eq(membership.userId, context.user.id))
+          .where(and(eq(membership.userId, context.user.id), activeMember))
           .orderBy(workspace.createdAt),
       ),
 
@@ -112,6 +113,9 @@ export const router = {
       .input(z.object({ workspaceId: z.uuid() }))
       .output(z.object({ workspaceId: z.uuid() }))
       .handler(async ({ input, context }) => {
+        if (!(await findMembership(context.database, input.workspaceId, context.user.id))) {
+          throw new ORPCError("FORBIDDEN", { message: "You are not a member of that workspace." });
+        }
         await context.auth.api.setActiveOrganization({
           body: { organizationId: input.workspaceId },
           headers: context.headers,
@@ -150,7 +154,7 @@ export const router = {
   },
 
   myWork,
-  member,
+  member: { ...member, remove: removeMember },
   company: companyProcedures,
   project: projectProcedures,
   task: taskProcedures,

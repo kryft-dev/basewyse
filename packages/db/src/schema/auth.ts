@@ -102,6 +102,12 @@ export const membership = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     role: text("role").default("staff").notNull(),
     createdAt: createdAt(),
+    /**
+     * When the member was removed from the workspace. Removal is soft (ADR 0002): the row stays so
+     * the messages, tasks and deals they made keep pointing at them and show their name, but a
+     * removed member reaches nothing in the workspace any more.
+     */
+    removedAt: timestamp("removed_at", { withTimezone: true }),
   },
   (t) => [
     index("membership_user_id_idx").on(t.userId),
