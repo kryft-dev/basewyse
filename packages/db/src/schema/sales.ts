@@ -3,6 +3,7 @@
 import { sql } from "drizzle-orm";
 import {
   check,
+  foreignKey,
   index,
   integer,
   pgTable,
@@ -10,9 +11,11 @@ import {
   timestamp,
   unique,
   uniqueIndex,
+  uuid,
 } from "drizzle-orm/pg-core";
 
 import { createdAt, id, workspaceId } from "./columns.ts";
+import { company } from "./project.ts";
 import { inWorkspace, notForClients } from "./rls.ts";
 
 /**
@@ -69,5 +72,51 @@ export const lostReason = pgTable(
     check("lost_reason_name_check", sql`length(${t.name}) between 1 and 80`),
     inWorkspace("lost_reason_in_workspace", t.workspaceId),
     notForClients("lost_reason_client"),
+  ],
+);
+
+/** What kind of channel a source is (CONTEXT.md, Source). */
+export const SOURCE_KINDS = [
+  "platform",
+  "outreach",
+  "warm",
+  "referral",
+  "partner",
+  "other",
+] as const;
+export type SourceKind = (typeof SOURCE_KINDS)[number];
+
+/**
+ * Where leads and deals come from (CONTEXT.md, Source): a platform such as Upwork, hand-written
+ * outreach, the warm network, a referral, or an agency partner, which names its agency's company.
+ */
+export const salesSource = pgTable(
+  "sales_source",
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    name: text("name").notNull(),
+    kind: text("kind").$type<SourceKind>().notNull(),
+    /** For an agency partner: the agency, whose jobs are each a deal under its company. */
+    companyId: uuid("company_id"),
+    position: integer("position").default(0).notNull(),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("sales_source_workspace_id_key").on(t.workspaceId, t.id),
+    check(
+      "sales_source_kind_check",
+      sql`${t.kind} in ('platform', 'outreach', 'warm', 'referral', 'partner', 'other')`,
+    ),
+    check("sales_source_name_check", sql`length(${t.name}) between 1 and 80`),
+    check("sales_source_partner_check", sql`${t.companyId} is null or ${t.kind} = 'partner'`),
+    foreignKey({
+      name: "sales_source_company_fk",
+      columns: [t.workspaceId, t.companyId],
+      foreignColumns: [company.workspaceId, company.id],
+    }),
+    inWorkspace("sales_source_in_workspace", t.workspaceId),
+    notForClients("sales_source_client"),
   ],
 );

@@ -451,3 +451,44 @@ describe("the board's stages", () => {
     expect((await owner.pipeline.get()).stages).toHaveLength(8);
   });
 });
+
+describe("sources", () => {
+  it("starts with the default channels, edits them, and puts an agency partner's jobs under it", async () => {
+    const { owner, join } = await agency();
+    const rep = await join("rep", ["sales_rep"]);
+    const { sources } = await owner.source.list();
+    expect(sources.map((one) => [one.name, one.kind])).toEqual([
+      ["Upwork", "platform"],
+      ["Other platform", "platform"],
+      ["Hand-written outreach", "outreach"],
+      ["Warm network", "warm"],
+      ["Referral", "referral"],
+    ]);
+    const studio = await owner.company.create({ name: "Partner Studio" });
+    const saved = await owner.source.save({
+      sources: [
+        ...sources.map(({ id, name, kind }) => ({ id, name, kind })),
+        { name: "Partner Studio", kind: "partner", companyId: studio.id },
+      ],
+    });
+    const partner = saved.sources.find((one) => one.kind === "partner")!;
+    expect(partner.company).toEqual({ id: studio.id, name: "Partner Studio" });
+    expect(await errorCode(rep.api.source.save({ sources: [] }))).toBe("FORBIDDEN");
+    expect((await rep.api.source.list()).canConfigure).toBe(false);
+
+    // Each job the partner sends is its own deal under the agency.
+    const first = await owner.deal.create({ title: "Job: shop", sourceId: partner.id });
+    const second = await owner.deal.create({ title: "Job: app", sourceId: partner.id });
+    expect([first.company, second.company]).toEqual([
+      { id: studio.id, name: "Partner Studio" },
+      { id: studio.id, name: "Partner Studio" },
+    ]);
+    expect(first.source).toEqual({ id: partner.id, name: "Partner Studio", kind: "partner" });
+    // A source that names no company does not stand in for one.
+    expect(await errorCode(owner.deal.create({ title: "x", sourceId: sources[0].id }))).toBe(
+      "BAD_REQUEST",
+    );
+    const changed = await owner.deal.update({ id: first.id, sourceId: sources[3].id });
+    expect(changed.source?.name).toBe("Warm network");
+  });
+});

@@ -69,7 +69,7 @@ import {
   resolution,
   resolutionLink,
 } from "./records.ts";
-import { lostReason, pipelineStage } from "./sales.ts";
+import { lostReason, pipelineStage, salesSource } from "./sales.ts";
 import { task, taskAssignee, taskStatus } from "./task.ts";
 import { template, templateFile, templateKind, templateVersion } from "./templates.ts";
 
@@ -112,6 +112,7 @@ export const schema = {
   deal,
   pipelineStage,
   lostReason,
+  salesSource,
   channel,
   channelKind,
   channelMember,

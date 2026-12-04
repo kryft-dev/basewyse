@@ -14,7 +14,7 @@ import {
 
 import { membership, workspace } from "./auth.ts";
 import { company, project } from "./project.ts";
-import { lostReason, pipelineStage } from "./sales.ts";
+import { lostReason, pipelineStage, salesSource } from "./sales.ts";
 import type { StageKind } from "./sales.ts";
 import { currentMembershipId, forStaff, inWorkspace, notForClients, scopeOf } from "./rls.ts";
 
@@ -41,6 +41,8 @@ export const deal = pgTable(
     outcome: text("outcome").$type<StageKind>().default("open").notNull(),
     /** One of the workspace's lost reasons, besides the words in `closedReason`. */
     lostReasonId: uuid("lost_reason_id"),
+    /** Where it came from (sales_source). */
+    sourceId: uuid("source_id"),
     expectedCloseOn: date("expected_close_on", { mode: "string" }),
     description: text("description").default("").notNull(),
     /** Why it was won or lost. A lost deal always has one. */
@@ -69,6 +71,11 @@ export const deal = pgTable(
       name: "deal_stage_fk",
       columns: [t.workspaceId, t.stageId, t.outcome],
       foreignColumns: [pipelineStage.workspaceId, pipelineStage.id, pipelineStage.kind],
+    }),
+    foreignKey({
+      name: "deal_source_fk",
+      columns: [t.workspaceId, t.sourceId],
+      foreignColumns: [salesSource.workspaceId, salesSource.id],
     }),
     foreignKey({
       name: "deal_lost_reason_fk",

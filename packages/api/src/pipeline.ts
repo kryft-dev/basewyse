@@ -17,6 +17,7 @@ import {
   membership,
   pipelineStage,
   project,
+  salesSource,
   projectMember,
   user,
 } from "@basewyse/db/schema";
@@ -28,7 +29,7 @@ import { z } from "zod";
 
 import { createProjectChannels } from "./channels.ts";
 import type { ApiContext } from "./context.ts";
-import { activeMember, can, requirePermission, teamProcedure } from "./procedures.ts";
+import { activeMember, can, requireAny, requirePermission, teamProcedure } from "./procedures.ts";
 import type { Caller } from "./work.ts";
 import { announce, CompanyRef, displayName, Name, Person } from "./work.ts";
 
@@ -48,6 +49,13 @@ export type StageRef = z.infer<typeof StageRef>;
 const Stage = StageRef.extend({ position: z.number().int(), dealCount: z.number().int() });
 
 const ReasonRef = z.object({ id: z.uuid(), name: z.string() });
+
+/** Where a deal or lead came from (CONTEXT.md, Source). */
+export const SourceRef = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  kind: z.enum(["platform", "outreach", "warm", "referral", "partner", "other"]),
+});
 
 /** Minor units (cents), so 1,234.50 is 123450. Up to a hundred billion in major units. */
 export const ValueMinor = z.number().int().min(0).max(10_000_000_000_000);
@@ -75,6 +83,8 @@ export const Deal = z.object({
   closedReason: z.string().nullable(),
   /** Which of the workspace's lost reasons, for a lost deal that gave one. */
   lostReason: ReasonRef.nullable(),
+  /** Where it came from. An agency partner's jobs are each a deal under the agency's company. */
+  source: SourceRef.nullable(),
   closedAt: z.date().nullable(),
   company: CompanyRef,
   owner: Person,
@@ -152,6 +162,9 @@ export async function loadDeals(
       stageProbability: pipelineStage.probability,
       lostReasonId: lostReason.id,
       lostReasonName: lostReason.name,
+      sourceId: salesSource.id,
+      sourceName: salesSource.name,
+      sourceKind: salesSource.kind,
       valueMinor: deal.valueMinor,
       currency: deal.currency,
       expectedCloseOn: deal.expectedCloseOn,
@@ -175,6 +188,7 @@ export async function loadDeals(
     .innerJoin(user, eq(user.id, membership.userId))
     .innerJoin(pipelineStage, eq(pipelineStage.id, deal.stageId))
     .leftJoin(lostReason, eq(lostReason.id, deal.lostReasonId))
+    .leftJoin(salesSource, eq(salesSource.id, deal.sourceId))
     .leftJoin(project, eq(project.id, deal.projectId))
     .where(and(visibleTo(caller), where))
     // By stage along the board; soonest to close first, undated last; then oldest first.
@@ -198,9 +212,16 @@ export async function loadDeals(
       stageProbability,
       lostReasonId,
       lostReasonName,
+      sourceId,
+      sourceName,
+      sourceKind,
       ...row
     }) => ({
       ...row,
+      source:
+        sourceId && sourceName && sourceKind
+          ? { id: sourceId, name: sourceName, kind: sourceKind }
+          : null,
       stage: { id: stageId, name: stageName, kind: stageKind, probability: stageProbability },
       lostReason:
         lostReasonId && lostReasonName ? { id: lostReasonId, name: lostReasonName } : null,
@@ -351,6 +372,18 @@ async function projectForWonDeal(
   return projectId;
 }
 
+/** One of the workspace's current sources, or BAD_REQUEST. */
+export async function sourceFor(tx: Transaction, sourceId: string) {
+  const [found] = await tx
+    .select({ id: salesSource.id, companyId: salesSource.companyId, kind: salesSource.kind })
+    .from(salesSource)
+    .where(and(eq(salesSource.id, sourceId), isNull(salesSource.archivedAt)));
+  if (!found) {
+    throw new ORPCError("BAD_REQUEST", { message: "No such source in this workspace." });
+  }
+  return found;
+}
+
 /** The workspace's won or lost stage. Every workspace has one of each (migration 0025). */
 export async function endStage(tx: Transaction, kind: Exclude<StageKind, "open">) {
   const [row] = await tx
@@ -453,10 +486,12 @@ export const dealProcedures = {
           ownerId: z.uuid().optional(),
           /** An open stage; the board's first when not given. */
           stageId: z.uuid().optional(),
+          /** Where it came from. An agency partner's source gives the company when none is. */
+          sourceId: z.uuid().optional(),
           expectedCloseOn: Day.nullable().optional(),
           description: Description.optional(),
         })
-        .refine((value) => (value.companyId === undefined) !== (value.companyName === undefined), {
+        .refine((value) => value.companyId === undefined || value.companyName === undefined, {
           message: "Give either companyId or companyName.",
         }),
     )
@@ -467,8 +502,16 @@ export const dealProcedures = {
       const created = await context.inWorkspace(async (tx) => {
         const ownerId = input.ownerId ?? context.membership.id;
         await checkOwner(tx, context, ownerId);
+        const source = input.sourceId ? await sourceFor(tx, input.sourceId) : null;
         let companyId: string;
-        if (input.companyName !== undefined) {
+        if (input.companyName === undefined && input.companyId === undefined) {
+          if (!source?.companyId) {
+            throw new ORPCError("BAD_REQUEST", {
+              message: "Give either companyId or companyName, or an agency partner's source.",
+            });
+          }
+          companyId = source.companyId;
+        } else if (input.companyName !== undefined) {
           requirePermission(context, "company.manage.all");
           const [row] = await tx
             .insert(company)
@@ -502,6 +545,7 @@ export const dealProcedures = {
             ownerId,
             stageId: await openStage(tx, input.stageId),
             outcome: "open",
+            sourceId: source?.id ?? null,
             expectedCloseOn: input.expectedCloseOn ?? null,
             description: input.description ?? "",
             createdById: context.membership.id,
@@ -530,6 +574,7 @@ export const dealProcedures = {
         valueMinor: ValueMinor.optional(),
         currency: Currency.optional(),
         ownerId: z.uuid().optional(),
+        sourceId: z.uuid().nullable().optional(),
         expectedCloseOn: Day.nullable().optional(),
         description: Description.optional(),
       }),
@@ -539,6 +584,9 @@ export const dealProcedures = {
       const { id, ...changes } = input;
       const changed = await context.inWorkspace(async (tx) => {
         const row = await dealForWork(tx, context, id);
+        if (changes.sourceId) {
+          await sourceFor(tx, changes.sourceId);
+        }
         if (changes.ownerId !== undefined && changes.ownerId !== row.ownerId) {
           await checkOwner(tx, context, changes.ownerId);
         }
@@ -870,5 +918,110 @@ export const pipelineProcedures = {
       });
       await announcePipeline(context);
       return { ...saved, canConfigure: true };
+    }),
+};
+
+// ---------------------------------------------------------------------------------------------
+// Sources (pipeline.configure)
+
+const Source = SourceRef.extend({ company: CompanyRef.nullable() });
+
+async function sourcesOf(tx: Transaction) {
+  const rows = await tx
+    .select({
+      id: salesSource.id,
+      name: salesSource.name,
+      kind: salesSource.kind,
+      companyId: company.id,
+      companyName: company.name,
+    })
+    .from(salesSource)
+    .leftJoin(company, eq(company.id, salesSource.companyId))
+    .where(isNull(salesSource.archivedAt))
+    .orderBy(asc(salesSource.position), asc(salesSource.createdAt));
+  return rows.map(({ companyId, companyName, ...row }) => ({
+    ...row,
+    company: companyId && companyName ? { id: companyId, name: companyName } : null,
+  }));
+}
+
+const Sources = z.object({ sources: z.array(Source), canConfigure: z.boolean() });
+
+export const sourceProcedures = {
+  /** The workspace's sources, in order. */
+  list: teamProcedure
+    .route({ method: "GET", path: "/sources", summary: "Where leads and deals come from" })
+    .output(Sources)
+    .handler(async ({ context }) => {
+      requireAny(context, ["deal.view.own", "lead.view.own"]);
+      return {
+        sources: await context.inWorkspace(sourcesOf),
+        canConfigure: can(context, "pipeline.configure"),
+      };
+    }),
+
+  /**
+   * Sets the sources, in order: each kept one by `id`, a new one without. An agency partner names
+   * its agency's company. One left out is archived; deals and leads keep it. Needs
+   * pipeline.configure.
+   */
+  save: teamProcedure
+    .route({ method: "POST", path: "/sources", summary: "Edit the sources" })
+    .input(
+      z.object({
+        sources: z
+          .array(
+            z.object({
+              id: z.uuid().optional(),
+              name: z.string().trim().min(1).max(80),
+              kind: SourceRef.shape.kind,
+              companyId: z.uuid().nullable().optional(),
+            }),
+          )
+          .max(60),
+      }),
+    )
+    .output(Sources)
+    .handler(async ({ input, context }) => {
+      const saved = await configuring(context, async (tx) => {
+        const kept = input.sources.flatMap((one) => (one.id ? [one.id] : []));
+        await tx
+          .update(salesSource)
+          .set({ archivedAt: new Date() })
+          .where(
+            and(
+              isNull(salesSource.archivedAt),
+              kept.length > 0 ? notInArray(salesSource.id, kept) : undefined,
+            ),
+          );
+        for (const [position, one] of input.sources.entries()) {
+          const companyId = one.kind === "partner" ? (one.companyId ?? null) : null;
+          if (companyId) {
+            const [found] = await tx
+              .select({ id: company.id })
+              .from(company)
+              .where(eq(company.id, companyId));
+            if (!found) {
+              throw new ORPCError("BAD_REQUEST", { message: "No such company in this workspace." });
+            }
+          }
+          const values = { name: one.name, kind: one.kind, companyId, position };
+          if (one.id) {
+            const changed = await tx
+              .update(salesSource)
+              .set({ ...values, archivedAt: null })
+              .where(eq(salesSource.id, one.id))
+              .returning({ id: salesSource.id });
+            if (changed.length === 0) {
+              throw new ORPCError("BAD_REQUEST", { message: "No such source." });
+            }
+          } else {
+            await tx.insert(salesSource).values({ workspaceId: context.workspaceId, ...values });
+          }
+        }
+        return sourcesOf(tx);
+      });
+      await announcePipeline(context);
+      return { sources: saved, canConfigure: true };
     }),
 };

@@ -280,6 +280,9 @@ function NewDeal({
   const [ownerId, setOwnerId] = useState<string>("");
   const [closeOn, setCloseOn] = useState("");
   const openStages = (usePipeline().data?.stages ?? []).filter((one) => one.kind === "open");
+  const sources = useQuery(orpc.source.list.queryOptions()).data?.sources ?? [];
+  const [sourceId, setSourceId] = useState<string>("");
+  const chosenSource = sources.find((one) => one.id === sourceId);
   const [stageChoice, setStage] = useState<string | null>(null);
   const stage = stageChoice ?? openStages[0]?.id ?? null;
   const [error, setError] = useState<string | null>(null);
@@ -469,6 +472,46 @@ function NewDeal({
           </div>
         )}
         <div>
+          <span className="label" id="deal-source-label">
+            Source
+          </span>
+          <Menu>
+            <MenuTrigger
+              className="control flex cursor-pointer items-center justify-between text-left"
+              aria-labelledby="deal-source-label"
+            >
+              <span className={`truncate ${chosenSource ? "" : "text-muted"}`}>
+                {chosenSource?.name ?? "Where did it come from?"}
+              </span>
+              <Icon name="chevron" size={16} />
+            </MenuTrigger>
+            <MenuContent
+              side="bottom"
+              align="start"
+              sideOffset={8}
+              collisionPadding={16}
+              className="glass glass-card z-20 max-h-[320px] min-w-[240px] overflow-y-auto !bg-[var(--bw-glass-solid)] p-1.5"
+            >
+              <MenuRadioGroup
+                value={sourceId}
+                onValueChange={(next: string) => {
+                  setSourceId(next);
+                  const partner = sources.find((one) => one.id === next)?.company;
+                  if (partner && !companyChoice) {
+                    setCompanyChoice(partner.id);
+                  }
+                }}
+              >
+                {sources.map((one) => (
+                  <MenuRadioItem closeOnSelect key={one.id} value={one.id} className="menu-item">
+                    {one.name}
+                  </MenuRadioItem>
+                ))}
+              </MenuRadioGroup>
+            </MenuContent>
+          </Menu>
+        </div>
+        <div>
           <span className="label" id="deal-stage-label">
             Stage
           </span>
@@ -525,6 +568,7 @@ function NewDeal({
                 ownerId: canReassign && owner ? owner : undefined,
                 expectedCloseOn: closeOn || null,
                 stageId: stage ?? undefined,
+                sourceId: sourceId || undefined,
               });
               await queryClient.invalidateQueries();
               onDone();

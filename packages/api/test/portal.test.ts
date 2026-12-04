@@ -833,6 +833,8 @@ describe("the access matrix for client members", () => {
         () => errorCode(api.pipeline.saveStages({ open: [{ name: "Mine", probability: 1 }] })),
       ],
       ["pipeline.saveLostReasons", () => errorCode(api.pipeline.saveLostReasons({ reasons: [] }))],
+      ["source.list", () => errorCode(api.source.list())],
+      ["source.save", () => errorCode(api.source.save({ sources: [] }))],
       // SALES-MATRIX-END
       // Last: signing up switches the active workspace to the new one.
       ["workspace.create", () => errorCode(api.workspace.create({ name: "Mia's own" }))],
