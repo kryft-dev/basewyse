@@ -357,14 +357,16 @@ export const invitationProcedures = {
 };
 
 /**
- * Everyone who has been a member, for owners and admins: clients with their company, and removed
- * members, who can be invited again. With email addresses, which only owners and admins see.
+ * Everyone who has been a member, with email addresses, for owners and admins: clients with their
+ * company, and removed members, who can be invited again. It is for running the workspace's
+ * people, not for hiding addresses: staff may see members' email addresses too (Better Auth's
+ * `/organization/list-members` gives them), and only client members never see the agency's.
  */
 export const listPeople = workspaceProcedure
   .route({ method: "GET", path: "/people", summary: "Every member, with clients and removed ones" })
   .output(z.array(MemberRow))
   .handler(async ({ context }) => {
-    leadsOnly(context, "see everyone's email address");
+    leadsOnly(context, "see everyone who has been a member");
     const rows = await context.database.db
       .select({
         id: membership.id,
