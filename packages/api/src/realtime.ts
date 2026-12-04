@@ -61,6 +61,17 @@ export type ChannelEvent = { workspaceId: string; channelId: string; to: Array<s
  * an invoice is sent, to the client members of its company: `to` lists their memberships, as with
  * chat events.
  */
+/**
+ * An approval was asked for, decided or withdrawn: to the approver it names and whoever asked,
+ * team member or client, addressed by `to`.
+ */
+export type ApprovalEvent = {
+  type: "approval.changed";
+  workspaceId: string;
+  approvalId: string;
+  to: Array<string>;
+};
+
 export type MoneyEvent = {
   type: "invoice.changed";
   workspaceId: string;
@@ -68,7 +79,12 @@ export type MoneyEvent = {
   to: Array<string>;
 };
 
-export type RealtimeEvent = WorkspaceEvent | ChannelEvent | MoneyEvent | PortalEvent;
+export type RealtimeEvent =
+  | WorkspaceEvent
+  | ChannelEvent
+  | MoneyEvent
+  | ApprovalEvent
+  | PortalEvent;
 
 /** The Valkey channel for one workspace. App instances fan events out to their sockets from here (ADR 0008). */
 export const workspaceChannel = (workspaceId: string) => `basewyse:workspace:${workspaceId}`;

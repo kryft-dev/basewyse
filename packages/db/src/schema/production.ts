@@ -23,7 +23,14 @@ import { membership } from "./auth.ts";
 import { createdAt, id, updatedAt, workspaceId } from "./columns.ts";
 import { journalEntry } from "./money.ts";
 import { company, project } from "./project.ts";
-import { clientCompanyId, forClients, forStaff, inWorkspace, notForClients } from "./rls.ts";
+import {
+  clientCompanyId,
+  currentMembershipId,
+  forClients,
+  forStaff,
+  inWorkspace,
+  notForClients,
+} from "./rls.ts";
 
 /** What kind of piece a production makes. */
 export const PRODUCTION_FORMATS = [
@@ -317,7 +324,11 @@ export const renderRun = pgTable(
     logUrl: text("log_url").default("").notNull(),
     outputs: jsonb("outputs").$type<Array<RenderOutput>>().default([]).notNull(),
     notes: text("notes").default("").notNull(),
-    /** The approval a final render went ahead on. */
+    /**
+     * The approval a final render went ahead on. Its foreign key, `render_run_approval_fk`, is
+     * written by hand in migration 0037: declaring it here would make the two tables' types
+     * depend on each other.
+     */
     approvalId: uuid("approval_id"),
     /** The agent that reported it, from the Basewyse-Agent header, or empty for a person. */
     agent: text("agent").default("").notNull(),
@@ -406,5 +417,86 @@ export const projectCost = pgTable(
     inWorkspace("project_cost_in_workspace", t.workspaceId),
     notForClients("project_cost_client"),
     forStaff("project_cost_staff", followsProject(t.projectId)),
+  ],
+);
+
+/**
+ * What an approval is for: a client approving a preview before the final render, an internal
+ * step of a production, or anything else that needs a named person's yes.
+ */
+export const approvalKind = pgEnum("approval_kind", ["preview", "step", "other"]);
+export const APPROVAL_STATES = ["pending", "approved", "rejected", "withdrawn"] as const;
+export const approvalStatus = pgEnum("approval_status", APPROVAL_STATES);
+
+/**
+ * A request for one named member's yes or no (CONTEXT.md, Approval). A record, never inferred
+ * from chat: only the approver it names decides it, a person and never an AI agent. A final
+ * render waits for an approved preview.
+ */
+export const approval = pgTable(
+  "approval",
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    /** The production it is on, if any. */
+    projectId: uuid("project_id"),
+    kind: approvalKind("kind").default("step").notNull(),
+    title: text("title").notNull(),
+    details: text("details").default("").notNull(),
+    /** What to look at: an asset, a render run's output, or a link. */
+    assetId: uuid("asset_id"),
+    renderRunId: uuid("render_run_id"),
+    linkUrl: text("link_url").default("").notNull(),
+    /** The member who decides: a client member for a preview, or a team member. */
+    approverId: uuid("approver_id").notNull(),
+    requestedById: uuid("requested_by_id").notNull(),
+    status: approvalStatus("status").default("pending").notNull(),
+    /** What the approver said with their decision. */
+    note: text("note").default("").notNull(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("approval_workspace_id_key").on(t.workspaceId, t.id),
+    index("approval_project_idx").on(t.workspaceId, t.projectId, t.status),
+    index("approval_approver_idx").on(t.workspaceId, t.approverId, t.status),
+    check(
+      "approval_decided_check",
+      sql`(${t.status} in ('approved', 'rejected')) = (${t.decidedAt} is not null)`,
+    ),
+    check("approval_not_own_check", sql`${t.approverId} <> ${t.requestedById}`),
+    foreignKey({
+      name: "approval_project_fk",
+      columns: [t.workspaceId, t.projectId],
+      foreignColumns: [project.workspaceId, project.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "approval_asset_fk",
+      columns: [t.workspaceId, t.assetId],
+      foreignColumns: [asset.workspaceId, asset.id],
+    }),
+    foreignKey({
+      name: "approval_render_run_fk",
+      columns: [t.workspaceId, t.renderRunId],
+      foreignColumns: [renderRun.workspaceId, renderRun.id],
+    }),
+    foreignKey({
+      name: "approval_approver_fk",
+      columns: [t.workspaceId, t.approverId],
+      foreignColumns: [membership.workspaceId, membership.id],
+    }),
+    foreignKey({
+      name: "approval_requested_by_fk",
+      columns: [t.workspaceId, t.requestedById],
+      foreignColumns: [membership.workspaceId, membership.id],
+    }),
+    inWorkspace("approval_in_workspace", t.workspaceId),
+    // A client sees only the approvals that name them.
+    forClients("approval_client", sql`${t.approverId} = ${currentMembershipId}`),
+    // A team member: those on projects they see, those with no project they asked or answer.
+    forStaff(
+      "approval_staff",
+      sql`${t.approverId} = ${currentMembershipId} or ${t.requestedById} = ${currentMembershipId} or (${t.projectId} is not null and ${followsProject(t.projectId)})`,
+    ),
   ],
 );

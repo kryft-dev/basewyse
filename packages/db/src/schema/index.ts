@@ -71,6 +71,9 @@ import {
   resolutionLink,
 } from "./records.ts";
 import {
+  approval,
+  approvalKind,
+  approvalStatus,
   asset,
   assetKind,
   brandKit,
@@ -135,6 +138,9 @@ export const schema = {
   renderKind,
   renderStatus,
   projectCost,
+  approval,
+  approvalKind,
+  approvalStatus,
   task,
   taskAssignee,
   taskSequence,

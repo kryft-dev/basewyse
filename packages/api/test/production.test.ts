@@ -1,7 +1,7 @@
 // Production (docs/adr/0018-production.md): productions, deliverables and stages; brand kits;
 // assets and the NDA flag; render runs and their costs; approvals; tasks shown to clients.
 import { SEES_EVERYTHING } from "@basewyse/db/permissions";
-import { asset } from "@basewyse/db/schema";
+import { asset, renderRun } from "@basewyse/db/schema";
 import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
@@ -308,5 +308,133 @@ describe("render runs", () => {
     expect(await errorCode(pm.api.renderRun.report({ projectId, kind: "preview" }))).toBe(
       "FORBIDDEN",
     );
+  });
+});
+
+describe("approvals", () => {
+  it("hold the final render until the client approves a preview in the portal", async () => {
+    const { pm, editor, acme, client, join, ws } = await studio();
+    const { projectId } = await pm.api.production.create({ name: "Launch", companyId: acme.id });
+    await pm.api.project.addMember({ projectId, membershipId: editor.id, role: "contributor" });
+    const runner = asRunner(editor.headers);
+    // Refused before any approval: by the API, the stage move, and the database itself.
+    expect(await errorCode(runner.renderRun.report({ projectId, kind: "final" }))).toBe("CONFLICT");
+    expect(await errorCode(pm.api.production.setStage({ projectId, stage: "final_render" }))).toBe(
+      "CONFLICT",
+    );
+    const refused = await database
+      .withWorkspace(ws.id, (tx) =>
+        tx.insert(renderRun).values({
+          workspaceId: ws.id,
+          projectId,
+          kind: "final",
+          reportedById: editor.id,
+        }),
+      )
+      .then(
+        () => "no error",
+        (error: unknown) => String(error instanceof Error && error.cause ? error.cause : error),
+      );
+    expect(refused).toContain("a final render needs an approved preview");
+    // The editor uploads the preview; the PM asks the client to approve it.
+    const preview = await editor.api.asset.upload({ projectId, file: file("preview.mp4") });
+    const asked = await pm.api.approval.request({
+      projectId,
+      kind: "preview",
+      title: "Approve the preview",
+      assetId: preview.id,
+      approverId: client.id,
+    });
+    expect(asked).toMatchObject({ status: "pending", approver: { id: client.id, client: true } });
+    // Another client of the same company sees nothing of it.
+    const colleague = await join("cole", ["client_contributor"], acme.id);
+    expect(await colleague.api.portal.approvals.list()).toEqual([]);
+    expect(
+      await errorCode(
+        colleague.api.portal.approvals.decide({ id: asked.id, decision: "approved" }),
+      ),
+    ).toBe("NOT_FOUND");
+    // The client sees it, with its file, and approves it. An agent acting for them may not.
+    const mine = await client.api.portal.approvals.list();
+    expect(mine.map((one) => one.title)).toEqual(["Approve the preview"]);
+    expect(await (await client.api.portal.approvals.file({ id: asked.id })).text()).toBe(
+      "bytes of preview.mp4",
+    );
+    const clientAgent = new Headers(client.headers);
+    clientAgent.set(AGENT_HEADER, "inbox-helper");
+    expect(
+      await errorCode(
+        clientFor(clientAgent).portal.approvals.decide({ id: asked.id, decision: "approved" }),
+      ),
+    ).toBe("FORBIDDEN");
+    const approved = await client.api.portal.approvals.decide({
+      id: asked.id,
+      decision: "approved",
+      note: "Looks great",
+    });
+    expect(approved).toMatchObject({ status: "approved", note: "Looks great" });
+    // Decided once.
+    expect(
+      await errorCode(client.api.portal.approvals.decide({ id: asked.id, decision: "rejected" })),
+    ).toBe("CONFLICT");
+    // Now the final render goes ahead, on that approval.
+    const final = await runner.renderRun.report({ projectId, kind: "final" });
+    expect(final.approvalId).toBe(asked.id);
+    await pm.api.production.setStage({ projectId, stage: "delivered" });
+  });
+
+  it("are decided only by the member named, never by an agent, and never one's own", async () => {
+    const { owner, ownerId, pm, editor, developer, acme, client, join } = await studio();
+    const { projectId } = await pm.api.production.create({ name: "Edit", companyId: acme.id });
+    expect(
+      await errorCode(pm.api.approval.request({ projectId, title: "Self", approverId: pm.id })),
+    ).toBe("BAD_REQUEST");
+    // A developer cannot approve, so cannot be asked; nor can the editor ask anyone.
+    expect(
+      await errorCode(
+        pm.api.approval.request({ projectId, title: "Dev", approverId: developer.id }),
+      ),
+    ).toBe("BAD_REQUEST");
+    expect(
+      await errorCode(editor.api.approval.request({ projectId, title: "x", approverId: ownerId })),
+    ).toBe("FORBIDDEN");
+    // A client of another company cannot be asked about this one.
+    const other = await owner.company.create({ name: "Other Co" });
+    const stranger = await join("stan", ["client_admin"], other.id);
+    expect(
+      await errorCode(
+        pm.api.approval.request({
+          projectId,
+          kind: "preview",
+          title: "x",
+          approverId: stranger.id,
+        }),
+      ),
+    ).toBe("BAD_REQUEST");
+    const asked = await pm.api.approval.request({
+      projectId,
+      kind: "step",
+      title: "Storyboard signed off",
+      approverId: ownerId,
+    });
+    expect((await owner.inbox.list()).approvals.map((one) => one.title)).toEqual([
+      "Storyboard signed off",
+    ]);
+    // The runner's agent token reports runs but cannot approve.
+    const runnerAgent = asRunner(editor.headers);
+    expect(
+      await errorCode(runnerAgent.approval.decide({ id: asked.id, decision: "approved" })),
+    ).toBe("FORBIDDEN");
+    // Someone else, even the PM who asked, cannot decide it.
+    expect(await errorCode(pm.api.approval.decide({ id: asked.id, decision: "approved" }))).toBe(
+      "FORBIDDEN",
+    );
+    // An internal step approval is not a client's preview: the final render still waits.
+    await owner.approval.decide({ id: asked.id, decision: "approved" });
+    expect(await errorCode(pm.api.production.setStage({ projectId, stage: "final_render" }))).toBe(
+      "CONFLICT",
+    );
+    // The client is not shown approvals asked of others.
+    expect(await client.api.portal.approvals.list()).toEqual([]);
   });
 });

@@ -31,7 +31,7 @@ import { agentBehind } from "./extensions.ts";
 import { accountFor, post, settingsOf } from "./ledger.ts";
 import { Currency } from "./pipeline.ts";
 import { requirePermission, teamProcedure } from "./procedures.ts";
-import { announceProduction, productionAccess } from "./production.ts";
+import { announceProduction, productionAccess, requireApprovedPreview } from "./production.ts";
 import type { Caller } from "./work.ts";
 
 const RenderStatus = z.enum(RENDER_STATUSES);
@@ -299,7 +299,9 @@ export const renderRunProcedures = {
             });
           }
         }
-        const approvalId = null;
+        // A final render goes ahead only on an approved preview, which it records.
+        const approvalId =
+          input.kind === "final" ? await requireApprovedPreview(tx, input.projectId) : null;
         const startedAt = input.startedAt ?? new Date();
         const [row] = await tx
           .insert(renderRun)

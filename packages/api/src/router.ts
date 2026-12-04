@@ -7,6 +7,13 @@ import { z } from "zod";
 import { createGeneralChannel } from "./channels.ts";
 import { channelProcedures, MentionItem, mentionsFor, messageProcedures } from "./chat.ts";
 import { brandProcedures } from "./brand.ts";
+import {
+  Approval,
+  approvalProcedures,
+  loadApprovals,
+  pendingFor,
+  portalApprovalProcedures,
+} from "./approvals.ts";
 import { assetProcedures } from "./assets.ts";
 import { brandKitProcedures } from "./brand-kits.ts";
 import { projectCostProcedures, renderRunProcedures } from "./render-runs.ts";
@@ -265,6 +272,8 @@ export const router = {
           mentions: z.array(MentionItem),
           /** AI lead briefs for the caller, not yet marked done. */
           briefs: z.array(Brief),
+          /** Approvals that name the caller and wait on their decision. */
+          approvals: z.array(Approval),
           waitingOnOthers: z.array(TaskItem),
         }),
       )
@@ -280,6 +289,7 @@ export const router = {
           briefs: can(context, "lead.view.own")
             ? await loadBriefs(tx, openBriefsFor(context.membership.id))
             : [],
+          approvals: await loadApprovals(tx, pendingFor(context.membership.id)),
           waitingOnOthers: await loadTaskItems(tx, waitingOnOthers(tx, context.membership.id)),
         })),
       ),
@@ -293,12 +303,14 @@ export const router = {
     ...portalProcedures,
     printLink: portalPrintLink,
     documents: { ...portalDocumentProcedures, ...portalDocumentLinkProcedures },
+    approvals: portalApprovalProcedures,
   },
   print: printProcedures,
   company: companyProcedures,
   project: projectProcedures,
   production: { ...productionCoreProcedures, ...projectCostProcedures },
   renderRun: renderRunProcedures,
+  approval: approvalProcedures,
   brandKit: brandKitProcedures,
   asset: assetProcedures,
   task: taskProcedures,

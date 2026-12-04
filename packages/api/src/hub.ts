@@ -30,7 +30,7 @@ const Published = z
   .loose();
 
 /** Events about a channel or money, which must carry `to`. */
-const ADDRESSED_EVENT = /^(message\.|channel\.|typing$|invoice\.)/;
+const ADDRESSED_EVENT = /^(message\.|channel\.|typing$|invoice\.|approval\.)/;
 
 /** What a client may send on the socket besides `ping`. */
 const ClientMessage = z.object({ type: z.literal("typing"), channelId: z.uuid() });

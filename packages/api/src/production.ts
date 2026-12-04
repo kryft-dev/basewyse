@@ -9,6 +9,7 @@
 // Clients never come through here: the portal shows them their own productions (portal.ts).
 import type { Transaction } from "@basewyse/db";
 import {
+  approval,
   company,
   deliverable,
   PRODUCTION_FORMATS,
@@ -17,8 +18,9 @@ import {
   project,
   projectMember,
 } from "@basewyse/db/schema";
+import type { ProductionStage } from "@basewyse/db/schema";
 import { ORPCError } from "@orpc/server";
-import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 
@@ -268,6 +270,35 @@ export async function productionPage(tx: Transaction, caller: Caller, projectId:
   };
 }
 
+/**
+ * The approved preview a final render goes ahead on, newest first. CONFLICT without one: the
+ * client (or, internally, someone who may approve) must approve a preview first.
+ */
+export async function requireApprovedPreview(tx: Transaction, projectId: string) {
+  const [found] = await tx
+    .select({ id: approval.id })
+    .from(approval)
+    .where(
+      and(
+        eq(approval.projectId, projectId),
+        eq(approval.kind, "preview"),
+        eq(approval.status, "approved"),
+      ),
+    )
+    .orderBy(desc(approval.decidedAt))
+    .limit(1);
+  if (!found) {
+    throw new ORPCError("CONFLICT", {
+      message: "A final render waits for an approved preview: ask for the approval first.",
+      data: { needs: "approval" },
+    });
+  }
+  return found.id;
+}
+
+/** Stages from the final render on wait for an approved preview. */
+const GATED: ReadonlySet<ProductionStage> = new Set(["final_render", "delivered"]);
+
 export const productionCoreProcedures = {
   /** The productions the caller sees: every one with production.view.all, else the ones they are on. */
   list: teamProcedure
@@ -398,7 +429,7 @@ export const productionCoreProcedures = {
       context.inWorkspace((tx) => productionPage(tx, context, input.projectId)),
     ),
 
-  /** Moves a production to a stage, forwards or back. */
+  /** Moves a production to a stage, forwards or back; the final render waits for an approved preview. */
   setStage: teamProcedure
     .route({
       method: "POST",
@@ -411,6 +442,9 @@ export const productionCoreProcedures = {
       const companyId = await context.inWorkspace(async (tx) => {
         const access = await productionAccess(tx, context, input.projectId);
         requireManage(access);
+        if (GATED.has(input.stage)) {
+          await requireApprovedPreview(tx, input.projectId);
+        }
         await tx
           .update(production)
           .set({ stage: input.stage })
