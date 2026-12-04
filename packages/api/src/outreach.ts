@@ -17,6 +17,7 @@ import {
   company,
   deal,
   lead,
+  leadBrief,
   membership,
   outreachTouch,
   salesSettings,
@@ -26,7 +27,7 @@ import {
 } from "@basewyse/db/schema";
 import type { QualificationCheck } from "@basewyse/db/schema";
 import { ORPCError } from "@orpc/server";
-import { and, desc, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 
@@ -335,10 +336,60 @@ const LeadFields = {
   companyId: z.uuid().nullable().optional(),
 };
 
+export const Brief = z.object({
+  id: z.uuid(),
+  lead: z.object({ id: z.uuid(), name: z.string() }),
+  /** The rep it is for. */
+  forMember: Person,
+  summary: z.string(),
+  /** Markdown. */
+  body: z.string(),
+  writtenBy: Person,
+  /** The AI agent that wrote it, or null for a person. */
+  byAgent: z.string().nullable(),
+  doneAt: z.date().nullable(),
+  createdAt: z.date(),
+});
+export type Brief = z.infer<typeof Brief>;
+
+/** Briefs matching `where` that the caller may see (whoever sees the lead), newest first. */
+const nameOf = (column: typeof leadBrief.forMemberId | typeof leadBrief.writtenById) =>
+  sql<string>`(select coalesce(nullif(trim(u.name), ''), split_part(u.email, '@', 1)) from ${membership} m join ${user} u on u.id = m.user_id where m.id = ${column})`;
+
+export async function loadBriefs(tx: Transaction, where?: SQL): Promise<Array<Brief>> {
+  const rows = await tx
+    .select({
+      row: leadBrief,
+      leadName: lead.name,
+      forName: nameOf(leadBrief.forMemberId),
+      writerName: nameOf(leadBrief.writtenById),
+    })
+    .from(leadBrief)
+    .innerJoin(lead, eq(lead.id, leadBrief.leadId))
+    .where(where)
+    .orderBy(desc(leadBrief.createdAt));
+  return rows.map(({ row, leadName, forName, writerName }) => ({
+    id: row.id,
+    lead: { id: row.leadId, name: leadName },
+    forMember: { id: row.forMemberId, name: forName },
+    summary: row.summary,
+    body: row.body,
+    writtenBy: { id: row.writtenById, name: writerName },
+    byAgent: row.byAgent,
+    doneAt: row.doneAt,
+    createdAt: row.createdAt,
+  }));
+}
+
+/** The caller's briefs still waiting: Needs you in the Inbox. */
+export const openBriefsFor = (membershipId: string) =>
+  and(eq(leadBrief.forMemberId, membershipId), isNull(leadBrief.doneAt));
+
 const LeadPage = Lead.extend({
   /** The workspace's qualification checks, in order. */
   qualificationChecks: z.array(z.object({ key: z.string(), label: z.string() })),
   touches: z.array(Touch),
+  briefs: z.array(Brief),
   canWork: z.boolean(),
   canAssign: z.boolean(),
   canLog: z.boolean(),
@@ -389,6 +440,7 @@ export const leadProcedures = {
           ...found,
           qualificationChecks: settings.qualificationChecks,
           touches: await loadTouches(tx, eq(outreachTouch.leadId, input.id)),
+          briefs: await loadBriefs(tx, eq(leadBrief.leadId, input.id)),
           canWork,
           canAssign: can(context, "lead.assign"),
           canLog: canWork && can(context, "outreach.log.own"),
@@ -902,5 +954,120 @@ export const salesSettingsProcedures = {
         what: "pipeline",
       });
       return { ...saved, canConfigure: true };
+    }),
+};
+
+// ---------------------------------------------------------------------------------------------
+// Lead briefs
+
+export const briefProcedures = {
+  /**
+   * Files a brief on a lead for its rep's Inbox: a one-line summary and the brief in Markdown.
+   * Written by an AI agent working outside Basewyse through the API, acting for a member who works
+   * the lead (lead.manage.own on it, or lead.manage.all), with the Basewyse-Agent header; a person
+   * may write one too. The workspace takes at most `briefDailyCap` a day (UTC), so reps are never
+   * flooded: past it the call answers 429 and the agent tries tomorrow. The lead must have a rep.
+   */
+  create: teamProcedure
+    .route({ method: "POST", path: "/leads/{leadId}/briefs", summary: "File a lead brief" })
+    .input(
+      z.object({
+        leadId: z.uuid(),
+        summary: z.string().trim().min(1).max(300),
+        body: z.string().trim().min(1).max(50_000),
+      }),
+    )
+    .output(Brief)
+    .handler(async ({ input, context }) => {
+      requirePermission(context, "lead.manage.own");
+      const agent = await agentBehind(context.headers);
+      const id = await context.inWorkspace(async (tx) => {
+        const row = await leadFor(tx, context, input.leadId);
+        if (!row.ownerId) {
+          throw new ORPCError("PRECONDITION_FAILED", {
+            message: "Give the lead to a rep first: a brief goes to their Inbox.",
+          });
+        }
+        if (row.status !== "open") {
+          throw new ORPCError("CONFLICT", { message: "Briefs are for open leads." });
+        }
+        // The cap counts every brief today, so it is read under the settings row's lock: two
+        // agents filing at once cannot both take the last place.
+        const settings = await settingsOf(tx, context.workspaceId);
+        await tx
+          .select({ one: salesSettings.workspaceId })
+          .from(salesSettings)
+          .where(eq(salesSettings.workspaceId, context.workspaceId))
+          .for("update");
+        const [today] = await asServer(context, (server) =>
+          server
+            .select({ n: sql<number>`count(*)::int` })
+            .from(leadBrief)
+            .where(
+              sql`${leadBrief.createdAt} >= date_trunc('day', now() at time zone 'utc') at time zone 'utc'`,
+            ),
+        );
+        if (today.n >= settings.briefDailyCap) {
+          throw new ORPCError("TOO_MANY_REQUESTS", {
+            message: `This workspace takes ${settings.briefDailyCap} lead briefs a day, and has them. Try again tomorrow.`,
+            data: { cap: settings.briefDailyCap },
+          });
+        }
+        const [made] = await tx
+          .insert(leadBrief)
+          .values({
+            workspaceId: context.workspaceId,
+            leadId: row.id,
+            forMemberId: row.ownerId,
+            summary: input.summary,
+            body: input.body,
+            writtenById: context.membership.id,
+            byAgent: agent,
+          })
+          .returning({ id: leadBrief.id });
+        return made.id;
+      });
+      await announceLead(context, input.leadId);
+      const [made] = await context.inWorkspace((tx) => loadBriefs(tx, eq(leadBrief.id, id)));
+      return made;
+    }),
+
+  /** The caller's briefs: those still waiting, or with `done` those they finished too. */
+  list: teamProcedure
+    .route({ method: "GET", path: "/briefs", summary: "Your lead briefs" })
+    .input(z.object({ done: z.boolean().default(false) }).optional())
+    .output(z.array(Brief))
+    .handler(({ input, context }) => {
+      requirePermission(context, "lead.view.own");
+      return context.inWorkspace((tx) =>
+        loadBriefs(
+          tx,
+          input?.done
+            ? eq(leadBrief.forMemberId, context.membership.id)
+            : openBriefsFor(context.membership.id),
+        ),
+      );
+    }),
+
+  /** Marks a brief done: it leaves the Inbox. Only the rep it is for. */
+  done: teamProcedure
+    .route({ method: "POST", path: "/briefs/{id}/done", summary: "Mark a lead brief done" })
+    .input(z.object({ id: z.uuid() }))
+    .output(Brief)
+    .handler(async ({ input, context }) => {
+      const done = await context.inWorkspace(async (tx) => {
+        const changed = await tx
+          .update(leadBrief)
+          .set({ doneAt: sql`coalesce(${leadBrief.doneAt}, now())` })
+          .where(and(eq(leadBrief.id, input.id), eq(leadBrief.forMemberId, context.membership.id)))
+          .returning({ id: leadBrief.id, leadId: leadBrief.leadId });
+        if (changed.length === 0) {
+          throw new ORPCError("NOT_FOUND", { message: "No such brief of yours." });
+        }
+        return changed[0];
+      });
+      await announceLead(context, done.leadId);
+      const [found] = await context.inWorkspace((tx) => loadBriefs(tx, eq(leadBrief.id, input.id)));
+      return found;
     }),
 };

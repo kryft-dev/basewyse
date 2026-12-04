@@ -35,6 +35,7 @@ import { Route as AppPipelineIndexRouteImport } from './routes/_app/pipeline/ind
 import { Route as AppPipelineDealIdRouteImport } from './routes/_app/pipeline/$dealId'
 import { Route as AppProjectsIndexRouteImport } from './routes/_app/projects/index'
 import { Route as AppProjectsProjectIdRouteImport } from './routes/_app/projects/$projectId'
+import { Route as AppSalesIndexRouteImport } from './routes/_app/sales/index'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiRpcSplatRouteImport } from './routes/api/rpc/$'
 import { Route as ApiV1SplatRouteImport } from './routes/api/v1/$'
@@ -44,6 +45,7 @@ import { Route as PortalProjectsProjectIdRouteImport } from './routes/portal/pro
 import { Route as PrintInvoicesInvoiceIdRouteImport } from './routes/print/invoices/$invoiceId'
 import { Route as PrintLinkTokenRouteImport } from './routes/print/link/$token'
 import { Route as PrintPortalInvoiceIdRouteImport } from './routes/print/portal/$invoiceId'
+import { Route as AppSalesLeadsLeadIdRouteImport } from './routes/_app/sales/leads/$leadId'
 import { Route as ApiDocumentsFileTokenRouteImport } from './routes/api/documents/file/$token'
 
 const IndexRoute = IndexRouteImport.update({
@@ -175,6 +177,11 @@ const AppProjectsProjectIdRoute = AppProjectsProjectIdRouteImport.update({
   path: '/projects/$projectId',
   getParentRoute: () => AppRoute,
 } as any)
+const AppSalesIndexRoute = AppSalesIndexRouteImport.update({
+  id: '/sales/',
+  path: '/sales/',
+  getParentRoute: () => AppRoute,
+} as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
@@ -221,6 +228,11 @@ const PrintPortalInvoiceIdRoute = PrintPortalInvoiceIdRouteImport.update({
   path: '/print/portal/$invoiceId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AppSalesLeadsLeadIdRoute = AppSalesLeadsLeadIdRouteImport.update({
+  id: '/sales/leads/$leadId',
+  path: '/sales/leads/$leadId',
+  getParentRoute: () => AppRoute,
+} as any)
 const ApiDocumentsFileTokenRoute = ApiDocumentsFileTokenRouteImport.update({
   id: '/api/documents/file/$token',
   path: '/api/documents/file/$token',
@@ -262,6 +274,8 @@ export interface FileRoutesByFullPath {
   '/money/': typeof AppMoneyIndexRoute
   '/pipeline/': typeof AppPipelineIndexRoute
   '/projects/': typeof AppProjectsIndexRoute
+  '/sales/': typeof AppSalesIndexRoute
+  '/sales/leads/$leadId': typeof AppSalesLeadsLeadIdRoute
   '/api/documents/file/$token': typeof ApiDocumentsFileTokenRoute
 }
 export interface FileRoutesByTo {
@@ -297,6 +311,8 @@ export interface FileRoutesByTo {
   '/money': typeof AppMoneyIndexRoute
   '/pipeline': typeof AppPipelineIndexRoute
   '/projects': typeof AppProjectsIndexRoute
+  '/sales': typeof AppSalesIndexRoute
+  '/sales/leads/$leadId': typeof AppSalesLeadsLeadIdRoute
   '/api/documents/file/$token': typeof ApiDocumentsFileTokenRoute
 }
 export interface FileRoutesById {
@@ -336,6 +352,8 @@ export interface FileRoutesById {
   '/_app/money/': typeof AppMoneyIndexRoute
   '/_app/pipeline/': typeof AppPipelineIndexRoute
   '/_app/projects/': typeof AppProjectsIndexRoute
+  '/_app/sales/': typeof AppSalesIndexRoute
+  '/_app/sales/leads/$leadId': typeof AppSalesLeadsLeadIdRoute
   '/api/documents/file/$token': typeof ApiDocumentsFileTokenRoute
 }
 export interface FileRouteTypes {
@@ -375,6 +393,8 @@ export interface FileRouteTypes {
     | '/money/'
     | '/pipeline/'
     | '/projects/'
+    | '/sales/'
+    | '/sales/leads/$leadId'
     | '/api/documents/file/$token'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -410,6 +430,8 @@ export interface FileRouteTypes {
     | '/money'
     | '/pipeline'
     | '/projects'
+    | '/sales'
+    | '/sales/leads/$leadId'
     | '/api/documents/file/$token'
   id:
     | '__root__'
@@ -448,6 +470,8 @@ export interface FileRouteTypes {
     | '/_app/money/'
     | '/_app/pipeline/'
     | '/_app/projects/'
+    | '/_app/sales/'
+    | '/_app/sales/leads/$leadId'
     | '/api/documents/file/$token'
   fileRoutesById: FileRoutesById
 }
@@ -653,6 +677,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppProjectsProjectIdRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/sales/': {
+      id: '/_app/sales/'
+      path: '/sales'
+      fullPath: '/sales/'
+      preLoaderRoute: typeof AppSalesIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/api/auth/$': {
       id: '/api/auth/$'
       path: '/api/auth/$'
@@ -716,6 +747,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PrintPortalInvoiceIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_app/sales/leads/$leadId': {
+      id: '/_app/sales/leads/$leadId'
+      path: '/sales/leads/$leadId'
+      fullPath: '/sales/leads/$leadId'
+      preLoaderRoute: typeof AppSalesLeadsLeadIdRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/api/documents/file/$token': {
       id: '/api/documents/file/$token'
       path: '/api/documents/file/$token'
@@ -756,6 +794,8 @@ interface AppRouteChildren {
   AppMoneyIndexRoute: typeof AppMoneyIndexRoute
   AppPipelineIndexRoute: typeof AppPipelineIndexRoute
   AppProjectsIndexRoute: typeof AppProjectsIndexRoute
+  AppSalesIndexRoute: typeof AppSalesIndexRoute
+  AppSalesLeadsLeadIdRoute: typeof AppSalesLeadsLeadIdRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -774,6 +814,8 @@ const AppRouteChildren: AppRouteChildren = {
   AppMoneyIndexRoute: AppMoneyIndexRoute,
   AppPipelineIndexRoute: AppPipelineIndexRoute,
   AppProjectsIndexRoute: AppProjectsIndexRoute,
+  AppSalesIndexRoute: AppSalesIndexRoute,
+  AppSalesLeadsLeadIdRoute: AppSalesLeadsLeadIdRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

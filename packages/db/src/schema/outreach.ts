@@ -222,3 +222,56 @@ export const outreachTouch = pgTable(
     ),
   ],
 );
+
+/**
+ * A lead brief (CONTEXT.md, Lead brief): what an AI agent found out about a lead, and drafts for
+ * the rep to write from, landing in the rep's Inbox. Capped per day per workspace
+ * (`sales_settings.brief_daily_cap`). The rep writes and sends; the brief never does.
+ */
+export const leadBrief = pgTable(
+  "lead_brief",
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    leadId: uuid("lead_id").notNull(),
+    /** The rep it is for: the lead's owner when it was written. */
+    forMemberId: uuid("for_member_id").notNull(),
+    /** One line for the Inbox. */
+    summary: text("summary").notNull(),
+    /** The brief itself, in Markdown. */
+    body: text("body").notNull(),
+    /** The member whose session wrote it. */
+    writtenById: uuid("written_by_id").notNull(),
+    /** The AI agent that wrote it, or null for a person. */
+    byAgent: text("by_agent"),
+    /** When the rep marked it done; until then it waits in their Inbox. */
+    doneAt: timestamp("done_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("lead_brief_workspace_id_key").on(t.workspaceId, t.id),
+    index("lead_brief_member_idx").on(t.workspaceId, t.forMemberId, t.doneAt),
+    index("lead_brief_created_idx").on(t.workspaceId, t.createdAt),
+    check("lead_brief_summary_check", sql`length(${t.summary}) between 1 and 300`),
+    check("lead_brief_body_check", sql`length(${t.body}) between 1 and 50000`),
+    foreignKey({
+      name: "lead_brief_lead_fk",
+      columns: [t.workspaceId, t.leadId],
+      foreignColumns: [lead.workspaceId, lead.id],
+    }),
+    foreignKey({
+      name: "lead_brief_for_member_fk",
+      columns: [t.workspaceId, t.forMemberId],
+      foreignColumns: [membership.workspaceId, membership.id],
+    }),
+    foreignKey({
+      name: "lead_brief_written_by_fk",
+      columns: [t.workspaceId, t.writtenById],
+      foreignColumns: [membership.workspaceId, membership.id],
+    }),
+    inWorkspace("lead_brief_in_workspace", t.workspaceId),
+    notForClients("lead_brief_client"),
+    // Whoever sees the lead sees its briefs.
+    forStaff("lead_brief_staff", sql`exists (select 1 from "lead" l where l."id" = ${t.leadId})`),
+  ],
+);

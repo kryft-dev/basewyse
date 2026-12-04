@@ -5,6 +5,7 @@ import { useState } from "react";
 import { LiveBadge } from "#/components/app-shell.tsx";
 import { Mentions } from "#/components/chat.tsx";
 import { OverdueDeals } from "#/components/deals.tsx";
+import { LeadBriefs } from "#/components/leads.tsx";
 import { OverdueInvoices } from "#/components/money.tsx";
 import { AddTask, TaskList } from "#/components/tasks.tsx";
 import { orpc } from "#/lib/orpc.ts";
@@ -24,6 +25,7 @@ function InboxPage() {
   const deals = inbox.data?.deals ?? [];
   const mentions = inbox.data?.mentions ?? [];
   const invoices = inbox.data?.invoices ?? [];
+  const briefs = inbox.data?.briefs ?? [];
   const waiting = inbox.data?.waitingOnOthers ?? [];
 
   return (
@@ -34,7 +36,7 @@ function InboxPage() {
           <Segment
             selected={view === "needs-you"}
             onSelect={() => setView("needs-you")}
-            label={`Needs you · ${needsYou.length + deals.length + mentions.length + invoices.length}`}
+            label={`Needs you · ${needsYou.length + deals.length + mentions.length + invoices.length + briefs.length}`}
           />
           <Segment
             selected={view === "waiting"}
@@ -53,6 +55,8 @@ function InboxPage() {
 
       {view === "needs-you" && <OverdueDeals deals={deals} />}
 
+      {view === "needs-you" && <LeadBriefs briefs={briefs} />}
+
       {view === "needs-you" ? (
         <TaskList
           label="Needs you"
@@ -60,7 +64,7 @@ function InboxPage() {
           error={inbox.isError}
           empty={{
             title:
-              deals.length + mentions.length + invoices.length > 0
+              deals.length + mentions.length + invoices.length + briefs.length > 0
                 ? "No tasks need you"
                 : "Nothing needs you",
             text: "Add a task above, and it will show up here.",

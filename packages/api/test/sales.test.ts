@@ -214,3 +214,60 @@ describe("AI agents", () => {
     expect(Object.keys(router.outreach).toSorted()).toEqual(["list", "log", "proof"]);
   });
 });
+
+describe("lead briefs", () => {
+  it("land in the rep's Inbox, capped per day per workspace", async () => {
+    const { rep, other, lead } = await salesTeam();
+    await lead.api.sales.updateSettings({ briefDailyCap: 2 });
+    expect(await errorCode(rep.api.sales.updateSettings({ briefDailyCap: 50 }))).toBe("FORBIDDEN");
+    const oro = await rep.api.lead.create({ name: "Oro Coffee" });
+    const acme = await rep.api.lead.create({ name: "Acme" });
+    const pooled = await lead.api.lead.create({ name: "Nobody's", ownerId: null });
+
+    // The agent works for the sales lead, who may work every lead.
+    const agent = asAgent(lead.headers, "brief-writer");
+    expect(
+      await errorCode(agent.brief.create({ leadId: pooled.id, summary: "x", body: "x" })),
+    ).toBe("PRECONDITION_FAILED");
+    const brief = await agent.brief.create({
+      leadId: oro.id,
+      summary: "Checkout breaks on phones",
+      body: "## What we found\n\nTheir shop's checkout fails on small screens.",
+    });
+    expect(brief).toMatchObject({
+      forMember: { id: rep.id },
+      byAgent: "brief-writer",
+      writtenBy: { id: lead.id },
+      doneAt: null,
+    });
+    await agent.brief.create({ leadId: acme.id, summary: "Second", body: "Second" });
+    expect(
+      await errorCode(agent.brief.create({ leadId: acme.id, summary: "Third", body: "Third" })),
+    ).toBe("TOO_MANY_REQUESTS");
+
+    const inbox = await rep.api.inbox.list();
+    expect(inbox.briefs.map((one) => one.summary).toSorted()).toEqual([
+      "Checkout breaks on phones",
+      "Second",
+    ]);
+    expect((await other.api.inbox.list()).briefs).toEqual([]);
+    expect(await errorCode(other.api.brief.done({ id: brief.id }))).toBe("NOT_FOUND");
+    await rep.api.brief.done({ id: brief.id });
+    expect((await rep.api.inbox.list()).briefs.map((one) => one.summary)).toEqual(["Second"]);
+    expect((await rep.api.lead.get({ id: oro.id })).briefs[0].doneAt).toBeInstanceOf(Date);
+  });
+
+  it("holds the cap when agents file at the same moment", async () => {
+    const { rep, lead } = await salesTeam();
+    await lead.api.sales.updateSettings({ briefDailyCap: 3 });
+    const oro = await rep.api.lead.create({ name: "Oro Coffee" });
+    const agent = asAgent(lead.headers);
+    const results = await Promise.all(
+      Array.from({ length: 8 }, (_, index) =>
+        errorCode(agent.brief.create({ leadId: oro.id, summary: `B${index}`, body: "x" })),
+      ),
+    );
+    expect(results.filter((one) => one === "no error")).toHaveLength(3);
+    expect(results.filter((one) => one === "TOO_MANY_REQUESTS")).toHaveLength(5);
+  });
+});

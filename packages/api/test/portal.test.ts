@@ -852,6 +852,12 @@ describe("the access matrix for client members", () => {
       ["outreach.proof", () => errorCode(api.outreach.proof({ id: deal }))],
       ["sales.settings", () => errorCode(api.sales.settings())],
       ["sales.updateSettings", () => errorCode(api.sales.updateSettings({ briefDailyCap: 1 }))],
+      [
+        "brief.create",
+        () => errorCode(api.brief.create({ leadId: deal, summary: "Mine", body: "Mine" })),
+      ],
+      ["brief.list", () => errorCode(api.brief.list())],
+      ["brief.done", () => errorCode(api.brief.done({ id: deal }))],
       // SALES-MATRIX-END
       // Last: signing up switches the active workspace to the new one.
       ["workspace.create", () => errorCode(api.workspace.create({ name: "Mia's own" }))],

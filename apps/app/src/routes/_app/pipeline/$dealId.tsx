@@ -54,11 +54,12 @@ function DealPage() {
   return (
     <>
       <Link
-        to="/pipeline"
+        to="/sales"
+        search={{ tab: "board" }}
         className="btn btn-glass btn-small w-fit gap-1.5 pr-4 pl-3 text-ink no-underline"
       >
         <Icon name="back" size={16} />
-        Pipeline
+        Sales
       </Link>
 
       <header className="flex flex-wrap items-center gap-3">
@@ -396,7 +397,11 @@ function DealMissing() {
       <p className="mt-1.5 mb-4 text-[15px] text-muted">
         It may be in another workspace, or someone else owns it.
       </p>
-      <Link to="/pipeline" className="btn btn-glass btn-small text-ink no-underline">
+      <Link
+        to="/sales"
+        search={{ tab: "board" }}
+        className="btn btn-glass btn-small text-ink no-underline"
+      >
         The pipeline
       </Link>
     </div>

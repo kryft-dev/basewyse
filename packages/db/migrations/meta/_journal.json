@@ -204,6 +204,13 @@
       "when": 1796397249526,
       "tag": "0028_leads_and_outreach",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796397617276,
+      "tag": "0029_lead_briefs",
+      "breakpoints": true
     }
   ]
 }

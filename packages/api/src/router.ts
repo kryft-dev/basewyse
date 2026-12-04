@@ -41,7 +41,15 @@ import {
   teamProcedure,
 } from "./procedures.ts";
 import { memberAccessProcedures, roleProcedures } from "./roles.ts";
-import { leadProcedures, outreachProcedures, salesSettingsProcedures } from "./outreach.ts";
+import {
+  Brief,
+  briefProcedures,
+  leadProcedures,
+  loadBriefs,
+  openBriefsFor,
+  outreachProcedures,
+  salesSettingsProcedures,
+} from "./outreach.ts";
 import { templateProcedures } from "./templates.ts";
 import { auditProcedures, partyProcedures } from "./parties.ts";
 import { documentProcedures } from "./documents.ts";
@@ -232,7 +240,8 @@ export const router = {
     /**
      * The caller's inbox in the active workspace. Needs you is `items`, open tasks on the caller,
      * newest first, `deals`, the caller's open deals past their expected close date, and
-     * `mentions`, messages naming the caller in channels they have not read since.
+     * `mentions`, messages naming the caller in channels they have not read since, and `briefs`,
+     * AI lead briefs for the caller's leads.
      * `waitingOnOthers`: open tasks the caller made that are on other people.
      */
     list: teamProcedure
@@ -244,6 +253,8 @@ export const router = {
           deals: z.array(Deal),
           invoices: z.array(InvoiceSummary),
           mentions: z.array(MentionItem),
+          /** AI lead briefs for the caller, not yet marked done. */
+          briefs: z.array(Brief),
           waitingOnOthers: z.array(TaskItem),
         }),
       )
@@ -255,6 +266,9 @@ export const router = {
           // Overdue invoices wait on the people who see every invoice.
           invoices: can(context, "invoice.view.all") ? await overdueInvoices(tx) : [],
           mentions: await mentionsFor(tx, context),
+          briefs: can(context, "lead.view.own")
+            ? await loadBriefs(tx, openBriefsFor(context.membership.id))
+            : [],
           waitingOnOthers: await loadTaskItems(tx, waitingOnOthers(tx, context.membership.id)),
         })),
       ),
@@ -277,6 +291,7 @@ export const router = {
   pipeline: pipelineProcedures,
   source: sourceProcedures,
   lead: leadProcedures,
+  brief: briefProcedures,
   outreach: outreachProcedures,
   sales: salesSettingsProcedures,
   channel: channelProcedures,

@@ -62,7 +62,7 @@ export function AppShell({
   const has = (...wanted: Array<string>) => wanted.some((one) => permissions.includes(one));
   const pages = {
     projects: has("project.view.project"),
-    pipeline: has("deal.view.own"),
+    sales: has("deal.view.own", "lead.view.own"),
     finance: has(
       "invoice.view.project",
       "reports.financial.view",
@@ -114,7 +114,7 @@ export function AppShell({
             { to: "/inbox", label: "Inbox", show: true },
             { to: "/my-work", label: "My work", show: true },
             { to: "/projects", label: "Projects", show: pages.projects },
-            { to: "/pipeline", label: "Pipeline", show: pages.pipeline },
+            { to: "/sales", label: "Sales", show: pages.sales },
             { to: "/channels", label: "Channels", show: true },
             { to: "/finance", label: "Finance", show: pages.finance },
             { to: "/documents", label: "Documents", show: pages.documents },
@@ -164,10 +164,15 @@ export function AppShell({
             <span className="flex-1">Projects</span>
           </Link>
         )}
-        {pages.pipeline && (
-          <Link to="/pipeline" className="nav-link" activeProps={{ "aria-current": "page" }}>
+        {pages.sales && (
+          <Link
+            to="/sales"
+            className="nav-link"
+            activeProps={{ "aria-current": "page" }}
+            activeOptions={{ includeSearch: false }}
+          >
             <Icon name="pipeline" />
-            <span className="flex-1">Pipeline</span>
+            <span className="flex-1">Sales</span>
           </Link>
         )}
         <Link to="/channels" className="nav-link" activeProps={{ "aria-current": "page" }}>
