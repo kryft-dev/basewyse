@@ -85,7 +85,10 @@ export const scopeOf = (
     | "party_tax"
     | "party_identity"
     | "audit"
-    | "expenses",
+    | "expenses"
+    | "leads"
+    | "outreach"
+    | "commission",
 ) => sql.raw(`coalesce(current_setting('app.scope.${area}', true), '')`);
 
 /**

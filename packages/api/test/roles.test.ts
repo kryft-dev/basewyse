@@ -130,8 +130,23 @@ describe("the permission catalogue", () => {
       audit: "none",
       // A developer claims expenses, so sees their own.
       expenses: "own",
+      leads: "none",
+      outreach: "none",
+      // Everyone who does the work sees their own commission.
+      commission: "own",
     });
-    expect(visibilityOf(holding("sales_rep"))).toMatchObject({ deals: "own", tasks: "own" });
+    expect(visibilityOf(holding("sales_rep"))).toMatchObject({
+      deals: "own",
+      tasks: "own",
+      leads: "own",
+      outreach: "own",
+      commission: "own",
+    });
+    expect(visibilityOf(holding("sales_lead"))).toMatchObject({
+      leads: "all",
+      outreach: "all",
+      commission: "all",
+    });
     expect(visibilityOf(holding("bookkeeper"))).toMatchObject({
       money: "all",
       ledger: "all",

@@ -28,7 +28,7 @@ export const AREAS = [
   { key: "expenses", label: "Expenses" },
   { key: "earnings", label: "Pay and commission", soon: true },
   { key: "documents", label: "Contracts and records" },
-  { key: "outreach", label: "Outreach", soon: true },
+  { key: "outreach", label: "Outreach" },
   { key: "production", label: "Production", soon: true },
   { key: "portal", label: "Client portal" },
 ] as const;
@@ -229,14 +229,14 @@ const DEFINITIONS = {
   "records.manage": { area: "documents", label: "Change the company records" },
 
   // Outreach
-  "lead.view.own": { area: "outreach", label: "See their own leads", reserved: true },
-  "lead.view.all": { area: "outreach", label: "See every lead", reserved: true },
-  "lead.manage.own": { area: "outreach", label: "Work their own leads", reserved: true },
-  "lead.manage.all": { area: "outreach", label: "Work every lead", reserved: true },
-  "lead.assign": { area: "outreach", label: "Hand leads out", reserved: true },
-  "outreach.log.own": { area: "outreach", label: "Log their own touches", reserved: true },
-  "outreach.view.own": { area: "outreach", label: "See their own touches", reserved: true },
-  "outreach.view.all": { area: "outreach", label: "See everyone's touches", reserved: true },
+  "lead.view.own": { area: "outreach", label: "See their own leads" },
+  "lead.view.all": { area: "outreach", label: "See every lead" },
+  "lead.manage.own": { area: "outreach", label: "Work their own leads" },
+  "lead.manage.all": { area: "outreach", label: "Work every lead" },
+  "lead.assign": { area: "outreach", label: "Hand leads out" },
+  "outreach.log.own": { area: "outreach", label: "Log their own touches" },
+  "outreach.view.own": { area: "outreach", label: "See their own touches" },
+  "outreach.view.all": { area: "outreach", label: "See everyone's touches" },
 
   // Production
   "production.view.project": {
@@ -381,6 +381,12 @@ export interface Visibility {
   audit: "none" | "all";
   /** Expense claims: none, their own, also their projects', or every one; bills and subscriptions with all. */
   expenses: "none" | "own" | "project" | "all";
+  /** Leads: none, the ones they are given, or every one. */
+  leads: "none" | "own" | "all";
+  /** Outreach touches: none, their own and those on their leads and deals, or every one. */
+  outreach: "none" | "own" | "all";
+  /** Commission: none, their own, or everyone's. */
+  commission: "none" | "own" | "all";
 }
 
 /** What a transaction run by the server itself sees: everything in the workspace. */
@@ -397,6 +403,9 @@ export const SEES_EVERYTHING: Visibility = {
   partyIdentity: "all",
   audit: "all",
   expenses: "all",
+  leads: "all",
+  outreach: "all",
+  commission: "all",
 };
 
 /** What a transaction sees with no permission at all. */
@@ -413,6 +422,9 @@ export const SEES_NOTHING: Visibility = {
   partyIdentity: "none",
   audit: "none",
   expenses: "none",
+  leads: "none",
+  outreach: "none",
+  commission: "none",
 };
 
 /** The visibility a member's permissions give them. Clients get none: their own policies apply instead. */
@@ -452,6 +464,9 @@ export function visibilityOf(access: Access): Visibility {
         : has("expense.view.own") || has("expense.submit.own")
           ? "own"
           : "none",
+    leads: has("lead.view.all") ? "all" : has("lead.view.own") ? "own" : "none",
+    outreach: has("outreach.view.all") ? "all" : has("outreach.view.own") ? "own" : "none",
+    commission: has("commission.view.all") ? "all" : has("commission.view.own") ? "own" : "none",
   };
 }
 

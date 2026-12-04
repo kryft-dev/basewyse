@@ -41,6 +41,7 @@ import {
   teamProcedure,
 } from "./procedures.ts";
 import { memberAccessProcedures, roleProcedures } from "./roles.ts";
+import { leadProcedures, outreachProcedures, salesSettingsProcedures } from "./outreach.ts";
 import { templateProcedures } from "./templates.ts";
 import { auditProcedures, partyProcedures } from "./parties.ts";
 import { documentProcedures } from "./documents.ts";
@@ -275,6 +276,9 @@ export const router = {
   deal: dealProcedures,
   pipeline: pipelineProcedures,
   source: sourceProcedures,
+  lead: leadProcedures,
+  outreach: outreachProcedures,
+  sales: salesSettingsProcedures,
   channel: channelProcedures,
   message: messageProcedures,
   money: moneyProcedures,

@@ -399,7 +399,7 @@ export async function endStage(tx: Transaction, kind: Exclude<StageKind, "open">
 }
 
 /** An open, current stage of this workspace, or the first one when `stageId` is not given. */
-async function openStage(tx: Transaction, stageId?: string) {
+export async function openStage(tx: Transaction, stageId?: string) {
   const [row] = await tx
     .select({ id: pipelineStage.id })
     .from(pipelineStage)

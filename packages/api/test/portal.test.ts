@@ -835,6 +835,23 @@ describe("the access matrix for client members", () => {
       ["pipeline.saveLostReasons", () => errorCode(api.pipeline.saveLostReasons({ reasons: [] }))],
       ["source.list", () => errorCode(api.source.list())],
       ["source.save", () => errorCode(api.source.save({ sources: [] }))],
+      ["lead.list", () => errorCode(api.lead.list())],
+      ["lead.get", () => errorCode(api.lead.get({ id: deal }))],
+      ["lead.create", () => errorCode(api.lead.create({ name: "Mine" }))],
+      ["lead.update", () => errorCode(api.lead.update({ id: deal, name: "Mine" }))],
+      ["lead.assign", () => errorCode(api.lead.assign({ id: deal, ownerId: null }))],
+      ["lead.check", () => errorCode(api.lead.check({ id: deal, checks: {} }))],
+      ["lead.disqualify", () => errorCode(api.lead.disqualify({ id: deal, reason: "Mine" }))],
+      ["lead.reopen", () => errorCode(api.lead.reopen({ id: deal }))],
+      ["lead.convert", () => errorCode(api.lead.convert({ id: deal }))],
+      [
+        "outreach.log",
+        () => errorCode(api.outreach.log({ dealId: deal, channel: "email", direction: "in" })),
+      ],
+      ["outreach.list", () => errorCode(api.outreach.list())],
+      ["outreach.proof", () => errorCode(api.outreach.proof({ id: deal }))],
+      ["sales.settings", () => errorCode(api.sales.settings())],
+      ["sales.updateSettings", () => errorCode(api.sales.updateSettings({ briefDailyCap: 1 }))],
       // SALES-MATRIX-END
       // Last: signing up switches the active workspace to the new one.
       ["workspace.create", () => errorCode(api.workspace.create({ name: "Mia's own" }))],
