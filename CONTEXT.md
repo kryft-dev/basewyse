@@ -155,6 +155,10 @@ _Avoid_: timesheet, timer (a timer is only the control that creates one), log
 A place people talk. Every project has two: internal, and with the client. General channels anyone can join. Directs between any set of people.
 _Avoid_: room, thread (a thread is inside a channel), chat (as a noun for one channel)
 
+**General channel**:
+A channel of the workspace with no project. Public ones anyone who does the work can read and join; private ones only their members see.
+_Avoid_: team channel, room
+
 **Client channel**:
 The project channel the client's people are in. Marked on screen so nobody forgets who is reading.
 _Avoid_: shared channel, external channel
@@ -166,11 +170,14 @@ _Avoid_: DM, private message, group chat
 **Message**:
 One post in a channel.
 
+**Unread**:
+Messages in a channel someone reads that came after the last time they read it, not counting their own.
+
 **Thread**:
 Replies under one message.
 
 **Mention**:
-Naming a member in a message or comment. Puts an inbox item in front of them.
+Naming a member in a message or comment. Puts an inbox item in front of them, which waits in Needs you until they read past it.
 _Avoid_: tag, ping
 
 **Comment**:
