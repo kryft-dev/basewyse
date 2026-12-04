@@ -329,7 +329,7 @@ function NewDeal({ lead, onDone }: { lead: boolean; onDone: () => void }) {
             >
               <MenuRadioGroup value={companyChoice} onValueChange={setCompanyChoice}>
                 {companyList.map((one) => (
-                  <MenuRadioItem key={one.id} value={one.id} className="menu-item">
+                  <MenuRadioItem closeOnSelect key={one.id} value={one.id} className="menu-item">
                     {one.name}
                   </MenuRadioItem>
                 ))}
@@ -338,7 +338,7 @@ function NewDeal({ lead, onDone }: { lead: boolean; onDone: () => void }) {
                     {companyList.length > 0 && (
                       <MenuSeparator className="mx-2 my-1 h-px bg-[var(--bw-line)]" />
                     )}
-                    <MenuRadioItem value={NEW_COMPANY} className="menu-item">
+                    <MenuRadioItem closeOnSelect value={NEW_COMPANY} className="menu-item">
                       <Icon name="plus" size={15} />
                       New company…
                     </MenuRadioItem>
@@ -398,7 +398,7 @@ function NewDeal({ lead, onDone }: { lead: boolean; onDone: () => void }) {
               >
                 <MenuRadioGroup value={currency} onValueChange={setCurrency}>
                   {CURRENCIES.map((code) => (
-                    <MenuRadioItem key={code} value={code} className="menu-item">
+                    <MenuRadioItem closeOnSelect key={code} value={code} className="menu-item">
                       {code}
                     </MenuRadioItem>
                   ))}
@@ -438,7 +438,12 @@ function NewDeal({ lead, onDone }: { lead: boolean; onDone: () => void }) {
               >
                 <MenuRadioGroup value={owner} onValueChange={setOwnerId}>
                   {(people.data ?? []).map((person) => (
-                    <MenuRadioItem key={person.id} value={person.id} className="menu-item">
+                    <MenuRadioItem
+                      closeOnSelect
+                      key={person.id}
+                      value={person.id}
+                      className="menu-item"
+                    >
                       {person.name}
                     </MenuRadioItem>
                   ))}

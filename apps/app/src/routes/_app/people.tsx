@@ -316,13 +316,13 @@ function InviteForm({ initialEmail }: { initialEmail: string }) {
               className="glass glass-card z-20 min-w-[240px] !bg-[var(--bw-glass-solid)] p-1.5"
             >
               <MenuRadioGroup value={role} onValueChange={(value) => setRole(value)}>
-                <MenuRadioItem value="staff" className="menu-item">
+                <MenuRadioItem closeOnSelect value="staff" className="menu-item">
                   Staff: does the work on their projects
                 </MenuRadioItem>
-                <MenuRadioItem value="admin" className="menu-item">
+                <MenuRadioItem closeOnSelect value="admin" className="menu-item">
                   Admin: runs the whole workspace
                 </MenuRadioItem>
-                <MenuRadioItem value="client" className="menu-item">
+                <MenuRadioItem closeOnSelect value="client" className="menu-item">
                   Client: sees their company’s portal
                 </MenuRadioItem>
               </MenuRadioGroup>
@@ -351,11 +351,11 @@ function InviteForm({ initialEmail }: { initialEmail: string }) {
               >
                 <MenuRadioGroup value={chosen} onValueChange={setCompanyId}>
                   {list.map((one) => (
-                    <MenuRadioItem key={one.id} value={one.id} className="menu-item">
+                    <MenuRadioItem closeOnSelect key={one.id} value={one.id} className="menu-item">
                       {one.name}
                     </MenuRadioItem>
                   ))}
-                  <MenuRadioItem value={NEW_COMPANY} className="menu-item">
+                  <MenuRadioItem closeOnSelect value={NEW_COMPANY} className="menu-item">
                     <Icon name="plus" size={15} />
                     New company…
                   </MenuRadioItem>

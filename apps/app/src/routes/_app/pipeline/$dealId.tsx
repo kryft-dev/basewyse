@@ -278,7 +278,12 @@ function Details({ deal, canReassign }: { deal: Deal; canReassign: boolean }) {
               >
                 <MenuRadioGroup value={ownerId} onValueChange={setOwnerId}>
                   {(people.data ?? []).map((person) => (
-                    <MenuRadioItem key={person.id} value={person.id} className="menu-item">
+                    <MenuRadioItem
+                      closeOnSelect
+                      key={person.id}
+                      value={person.id}
+                      className="menu-item"
+                    >
                       {person.name}
                     </MenuRadioItem>
                   ))}

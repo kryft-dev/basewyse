@@ -303,7 +303,7 @@ export function Choice({
         >
           <MenuRadioGroup value={value} onValueChange={(next: string) => onChange(next)}>
             {options.map((one) => (
-              <MenuRadioItem key={one.value} value={one.value} className="menu-item">
+              <MenuRadioItem closeOnSelect key={one.value} value={one.value} className="menu-item">
                 {one.label}
               </MenuRadioItem>
             ))}

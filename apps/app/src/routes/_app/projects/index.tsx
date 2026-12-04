@@ -174,16 +174,16 @@ function NewProject({ onDone }: { onDone: () => void }) {
               className="glass glass-card z-20 max-h-[320px] min-w-[260px] overflow-y-auto !bg-[var(--bw-glass-solid)] p-1.5"
             >
               <MenuRadioGroup value={companyChoice} onValueChange={setCompanyChoice}>
-                <MenuRadioItem value={INTERNAL} className="menu-item">
+                <MenuRadioItem closeOnSelect value={INTERNAL} className="menu-item">
                   Internal project
                 </MenuRadioItem>
                 {(companies.data ?? []).map((one) => (
-                  <MenuRadioItem key={one.id} value={one.id} className="menu-item">
+                  <MenuRadioItem closeOnSelect key={one.id} value={one.id} className="menu-item">
                     {one.name}
                   </MenuRadioItem>
                 ))}
                 <MenuSeparator className="mx-2 my-1 h-px bg-[var(--bw-line)]" />
-                <MenuRadioItem value={NEW_COMPANY} className="menu-item">
+                <MenuRadioItem closeOnSelect value={NEW_COMPANY} className="menu-item">
                   <Icon name="plus" size={15} />
                   New company…
                 </MenuRadioItem>

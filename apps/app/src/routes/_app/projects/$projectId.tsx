@@ -95,7 +95,7 @@ function ProjectPage() {
                   onValueChange={(value) => setStatus.mutate(value)}
                 >
                   {(["active", "on_hold", "done"] as const).map((status) => (
-                    <MenuRadioItem key={status} value={status} className="menu-item">
+                    <MenuRadioItem closeOnSelect key={status} value={status} className="menu-item">
                       {statusWords[status]}
                     </MenuRadioItem>
                   ))}
