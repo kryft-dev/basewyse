@@ -113,6 +113,20 @@ describe("the ledger", () => {
         ),
       ),
     ).toMatch(/permission denied/);
+    // Nor can lines be added to an entry once it is posted, even lines that balance.
+    const [line] = await database.db.select().from(journalLine).where(eq(journalLine.entryId, id));
+    expect(
+      await refusal(
+        database.withWorkspace(ws.id, (tx) =>
+          tx.insert(journalLine).values([
+            { ...line, id: undefined, amountMinor: 500 },
+            { ...line, id: undefined, amountMinor: -500 },
+          ]),
+        ),
+      ),
+    ).toMatch(/already posted/);
+    const after = await database.db.select().from(journalLine).where(eq(journalLine.entryId, id));
+    expect(after).toHaveLength(2);
   });
 });
 
