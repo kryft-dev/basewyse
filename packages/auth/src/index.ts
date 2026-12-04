@@ -15,9 +15,11 @@ import type { MemberJoined } from "./invitations.ts";
 import { ac, roles } from "./roles.ts";
 import { PHONE_SCHEME } from "./sign-in-link.ts";
 import { valkeyStorage } from "./storage.ts";
+import { seedPresetRoles } from "./workspace-roles.ts";
 
-export { ac, roles, type Role } from "./roles.ts";
+export { ac, roles } from "./roles.ts";
 export { PHONE_SCHEME } from "./sign-in-link.ts";
+export { seedPresetRoles } from "./workspace-roles.ts";
 export { checkAuthSecret, EXAMPLE_SECRETS } from "./secret.ts";
 export { checkMailFrom, EXAMPLE_MAIL_FROM } from "./mail-from.ts";
 export {
@@ -98,6 +100,10 @@ const REFUSED = new Map<string, string>([
   ["/organization/list-user-invitations", "Open the invite's link instead."],
   ["/organization/update", "Change the workspace through the API's workspace.update."],
   [
+    "/organization/update-member-role",
+    "Change what someone may do through the API's member.setRoles and member.setOwner.",
+  ],
+  [
     "/organization/delete",
     "Workspaces cannot be deleted yet. Deleting will come as export, then delete, so nothing is lost by accident.",
   ],
@@ -118,14 +124,10 @@ const CLIENT_ALLOWED = new Set([
   "/organization/check-slug",
 ]);
 
-const hasClientRole = (role: string) => role.split(",").some((one) => one.trim() === "client");
-const doesWork = (role: string) =>
-  role.split(",").some((one) => ["owner", "admin", "staff"].includes(one.trim()));
-
 /** The user's membership row in a workspace, removed or not. */
 async function membershipOf(db: Database, workspaceId: string, userId: string) {
   const [row] = await db
-    .select({ role: membership.role, removedAt: membership.removedAt })
+    .select({ client: membership.client, removedAt: membership.removedAt })
     .from(membership)
     .where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, userId)));
   return row;
@@ -138,15 +140,6 @@ async function removedFrom(db: Database, userId: string) {
     .from(membership)
     .where(and(eq(membership.userId, userId), isNotNull(membership.removedAt)));
   return new Set(rows.map((row) => row.workspaceId));
-}
-
-/** A membership's role, by its id. */
-async function roleOf(db: Database, membershipId: string) {
-  const [row] = await db
-    .select({ role: membership.role })
-    .from(membership)
-    .where(eq(membership.id, membershipId));
-  return row?.role;
 }
 
 const text = (value: unknown) => (typeof value === "string" && value ? value : undefined);
@@ -290,25 +283,8 @@ export function createAuth(deps: AuthDeps) {
           if (mine?.removedAt) {
             throw new APIError("FORBIDDEN", { message: "You are no longer in this workspace." });
           }
-          if (mine && !doesWork(mine.role) && !CLIENT_ALLOWED.has(ctx.path)) {
+          if (mine?.client && !CLIENT_ALLOWED.has(ctx.path)) {
             throw new APIError("FORBIDDEN", { message: "Clients see the portal only." });
-          }
-        }
-        // A client member belongs to a company, which only an invite gives them: no role change
-        // makes someone a client, or a client someone who does the work.
-        if (ctx.path === "/organization/update-member-role") {
-          const target =
-            typeof body === "object" && body !== null && "memberId" in body
-              ? text(body.memberId)
-              : undefined;
-          const wanted =
-            typeof body === "object" && body !== null && "role" in body ? body.role : undefined;
-          const roles = (Array.isArray(wanted) ? wanted : [wanted]).map(String).join(",");
-          const current = target ? await roleOf(deps.db, target) : undefined;
-          if (hasClientRole(roles) || (current && hasClientRole(current))) {
-            throw new APIError("FORBIDDEN", {
-              message: "Clients come in through an invite for their company, and leave by removal.",
-            });
           }
         }
       }),
@@ -359,6 +335,13 @@ export function createAuth(deps: AuthDeps) {
         ac,
         roles,
         creatorRole: "owner",
+        // The trigger on membership makes the creator an owner; this gives the new workspace its
+        // preset roles and the creator CEO.
+        organizationHooks: {
+          afterCreateOrganization: async ({ organization: made, member }) => {
+            await seedPresetRoles(deps.db, made.id, member.id);
+          },
+        },
         // CONTEXT.md: an organization is a workspace, and a member is a membership.
         schema: {
           organization: { modelName: "workspace" },

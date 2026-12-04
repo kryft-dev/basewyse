@@ -7,17 +7,26 @@
 // the email address, as a sign-in link does, so accepting signs in as that address's user. It
 // lasts seven days, not a sign-in link's fifteen minutes, and works once.
 //
-// Accepting brings back a removed member's own membership, with the new role, rather than making
-// another: the history they made keeps pointing at them (ADR 0002).
+// Accepting brings back a removed member's own membership, with the invite's roles, rather than
+// making another: the history they made keeps pointing at them (ADR 0002).
 import { createHash, randomBytes } from "node:crypto";
 
 import { withWorkspace } from "@basewyse/db";
 import type { Database } from "@basewyse/db";
-import { company, invitation, membership, user, workspace } from "@basewyse/db/schema";
+import { can } from "@basewyse/db/permissions";
+import {
+  company,
+  invitation,
+  membership,
+  membershipRole,
+  role,
+  user,
+  workspace,
+} from "@basewyse/db/schema";
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthEndpoint } from "better-auth/api";
 import { setSessionCookie } from "better-auth/cookies";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 
 /** How long an invite link works. Resending makes a new link with a new week. */
@@ -57,7 +66,8 @@ async function findByToken(db: Database, token: string) {
       id: invitation.id,
       workspaceId: invitation.workspaceId,
       email: invitation.email,
-      role: invitation.role,
+      client: invitation.client,
+      roleIds: invitation.roleIds,
       status: invitation.status,
       expiresAt: invitation.expiresAt,
       companyId: invitation.companyId,
@@ -82,36 +92,64 @@ async function findByToken(db: Database, token: string) {
         )
       ).at(0)?.name ?? null)
     : null;
-  return { ...row, companyName };
+  // The roles it gives that still exist, of its kind.
+  const roles =
+    row.roleIds.length === 0
+      ? []
+      : await db
+          .select({ id: role.id, name: role.name })
+          .from(role)
+          .where(
+            and(
+              eq(role.workspaceId, row.workspaceId),
+              eq(role.client, row.client),
+              inArray(role.id, row.roleIds),
+            ),
+          );
+  return { ...row, companyName, roles };
 }
 
 /**
- * Whether whoever sent an invite may still invite: an owner or admin of the workspace who has not
- * been removed. An invite is only as good as its sender, so one sent by someone since removed or
- * demoted cannot bring them, or anyone, back in.
+ * Whether whoever sent an invite may still send one like it: a member of the workspace who has not
+ * been removed and still holds people.invite.client for a client invite, or people.invite.staff
+ * for a team one. An invite is only as good as its sender, so one sent by someone since removed or
+ * whose roles changed cannot bring them, or anyone, back in.
  */
-async function senderMayInvite(db: Database, invitedById: string | null) {
+async function senderMayInvite(db: Database, invitedById: string | null, client: boolean) {
   if (!invitedById) {
     return false;
   }
   const [sender] = await db
-    .select({ role: membership.role, removedAt: membership.removedAt })
+    .select({
+      owner: membership.owner,
+      client: membership.client,
+      removedAt: membership.removedAt,
+    })
     .from(membership)
     .where(eq(membership.id, invitedById));
-  return (
-    sender !== undefined &&
-    sender.removedAt === null &&
-    sender.role.split(",").some((one) => ["owner", "admin"].includes(one.trim()))
-  );
+  if (!sender || sender.removedAt !== null) {
+    return false;
+  }
+  const held = await db
+    .select({ permissions: role.permissions })
+    .from(membershipRole)
+    .innerJoin(role, eq(role.id, membershipRole.roleId))
+    .where(eq(membershipRole.membershipId, invitedById));
+  const access = {
+    owner: sender.owner,
+    client: sender.client,
+    permissions: held.flatMap((one) => one.permissions),
+  };
+  return can(access, client ? "people.invite.client" : "people.invite.staff");
 }
 
 /** Where an invite is, counting one whose sender may no longer invite as cancelled. */
 async function stateOf(
   db: Database,
-  found: { status: string; expiresAt: Date; invitedById: string | null },
+  found: { status: string; expiresAt: Date; invitedById: string | null; client: boolean },
 ) {
   const state = inviteState(found);
-  return state === "pending" && !(await senderMayInvite(db, found.invitedById))
+  return state === "pending" && !(await senderMayInvite(db, found.invitedById, found.client))
     ? "canceled"
     : state;
 }
@@ -138,7 +176,8 @@ export function invitationPlugin(options: {
           }
           return ctx.json({
             email: found.email,
-            role: found.role,
+            client: found.client,
+            roles: found.roles.map((one) => one.name),
             state: await stateOf(db, found),
             company: found.companyName,
             workspace: {
@@ -171,7 +210,7 @@ export function invitationPlugin(options: {
                   : "This invite was already used or cancelled.",
             });
           }
-          const role = found.role === "client" || found.role === "admin" ? found.role : "staff";
+          const client = found.client;
           // The link proves the address, as a sign-in link does.
           const adapter = ctx.context.internalAdapter;
           let person = (await adapter.findUserByEmail(found.email))?.user;
@@ -208,12 +247,15 @@ export function invitationPlugin(options: {
               // Already in: the invite just signs them in.
               id = existing.id;
             } else if (existing) {
-              // Back again: the same membership, so their history is still theirs (ADR 0002).
+              // Back again: the same membership, so their history is still theirs (ADR 0002), with
+              // the invite's roles in place of the ones they had. Never as an owner.
+              await tx.delete(membershipRole).where(eq(membershipRole.membershipId, existing.id));
               await tx
                 .update(membership)
                 .set({
-                  role,
-                  companyId: role === "client" ? found.companyId : null,
+                  owner: false,
+                  client,
+                  companyId: client ? found.companyId : null,
                   removedAt: null,
                 })
                 .where(eq(membership.id, existing.id));
@@ -224,11 +266,23 @@ export function invitationPlugin(options: {
                 .values({
                   workspaceId: found.workspaceId,
                   userId,
-                  role,
-                  companyId: role === "client" ? found.companyId : null,
+                  client,
+                  companyId: client ? found.companyId : null,
                 })
                 .returning({ id: membership.id });
               id = made.id;
+            }
+            if (!existing || existing.removedAt) {
+              if (found.roles.length > 0) {
+                await tx.insert(membershipRole).values(
+                  found.roles.map((one) => ({
+                    workspaceId: found.workspaceId,
+                    membershipId: id,
+                    roleId: one.id,
+                    client,
+                  })),
+                );
+              }
             }
             await tx
               .update(invitation)
@@ -250,7 +304,7 @@ export function invitationPlugin(options: {
           } catch (error) {
             console.error("Invitations: could not announce a new member", error);
           }
-          return ctx.json({ workspaceId: found.workspaceId, role, token: session.token });
+          return ctx.json({ workspaceId: found.workspaceId, client, token: session.token });
         },
       ),
     },

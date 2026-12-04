@@ -15,7 +15,14 @@ import {
 
 import { membership, workspace } from "./auth.ts";
 import { project } from "./project.ts";
-import { forClients, forStaff, inWorkspace, notForClients, staffMembershipId } from "./rls.ts";
+import {
+  currentMembershipId,
+  forClients,
+  forStaff,
+  inWorkspace,
+  notForClients,
+  scopeOf,
+} from "./rls.ts";
 
 const workspaceId = () =>
   uuid("workspace_id")
@@ -67,12 +74,14 @@ export const channel = pgTable(
       "channel_client",
       sql`${t.kind} = 'client' and exists (select 1 from "project" p where p."id" = ${t.projectId})`,
     ),
-    // Staff read public general channels, the private ones they are in, and the channels of the
-    // projects they are on. They start general channels, private ones too, before anyone is in them.
+    // Team members read public general channels, the private ones they are in, and the channels
+    // of the projects they are on. With project.view.all (and in the server's own work) every
+    // channel, though the API still shows a private one only to its members. They start general
+    // channels, private ones too, before anyone is in them.
     forStaff(
       "channel_staff",
-      sql`(${t.kind} = 'general' and (not ${t.isPrivate} or staff_in_channel(${t.id}))) or (${t.kind} <> 'general' and staff_on_project(${t.projectId}))`,
-      sql`${t.kind} = 'general' or staff_on_project(${t.projectId})`,
+      sql`(${t.kind} = 'general' and (not ${t.isPrivate} or ${scopeOf("projects")} = 'all' or staff_in_channel(${t.id}))) or (${t.kind} <> 'general' and (${scopeOf("projects")} = 'all' or staff_on_project(${t.projectId})))`,
+      sql`${t.kind} = 'general' or ${scopeOf("projects")} = 'all' or staff_on_project(${t.projectId})`,
     ),
   ],
 );
@@ -106,7 +115,7 @@ export const channelMember = pgTable(
     notForClients("channel_member_client"),
     forStaff(
       "channel_member_staff",
-      sql`${t.membershipId} = ${staffMembershipId} or exists (select 1 from "channel" c where c."id" = ${t.channelId})`,
+      sql`${t.membershipId} = ${currentMembershipId} or exists (select 1 from "channel" c where c."id" = ${t.channelId})`,
     ),
   ],
 );

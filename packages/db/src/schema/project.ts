@@ -12,7 +12,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 import { membership, workspace } from "./auth.ts";
-import { clientCompanyId, forClients, forStaff, inWorkspace } from "./rls.ts";
+import { clientCompanyId, forClients, forStaff, inWorkspace, scopeOf } from "./rls.ts";
 
 const id = () =>
   uuid("id")
@@ -87,9 +87,13 @@ export const project = pgTable(
     inWorkspace("project_in_workspace", t.workspaceId),
     // A client sees their own company's projects (ADR 0003).
     forClients("project_client", sql`${t.companyId} = ${clientCompanyId}`),
-    // Staff see the projects they are on, and the name of one a task of theirs or a deal they own
-    // is on, as the API shows it beside those (docs/api.md, "Who sees what").
-    forStaff("project_staff", sql`staff_sees_project(${t.id})`),
+    // Every project with project.view.all. With project.view.project, the projects they are on,
+    // and the name of one a task of theirs or a deal they own is on, as the API shows it beside
+    // those (docs/api.md, "Who sees what").
+    forStaff(
+      "project_staff",
+      sql`${scopeOf("projects")} = 'all' or (${scopeOf("projects")} = 'member' and staff_sees_project(${t.id}))`,
+    ),
   ],
 );
 
@@ -126,7 +130,10 @@ export const projectMember = pgTable(
       "project_member_client",
       sql`exists (select 1 from "project" p where p."id" = ${t.projectId})`,
     ),
-    // Who is on the projects a staff member is on.
-    forStaff("project_member_staff", sql`staff_on_project(${t.projectId})`),
+    // Who is on the projects a team member sees.
+    forStaff(
+      "project_member_staff",
+      sql`${scopeOf("projects")} = 'all' or (${scopeOf("projects")} = 'member' and staff_on_project(${t.projectId}))`,
+    ),
   ],
 );

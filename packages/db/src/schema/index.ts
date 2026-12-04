@@ -1,5 +1,6 @@
 // Tables land here as the domain is built. See CONTEXT.md for the words they use.
 // Every workspace table carries workspace_id and a row-level security policy for the app role (see rls.ts).
+import { membershipRole, role } from "./access.ts";
 import { account, invitation, membership, user, workspace } from "./auth.ts";
 import {
   channel,
@@ -26,6 +27,7 @@ import {
 import { company, project, projectMember, projectRole, projectStatus } from "./project.ts";
 import { task, taskAssignee, taskStatus } from "./task.ts";
 
+export * from "./access.ts";
 export * from "./auth.ts";
 export * from "./chat.ts";
 export * from "./deal.ts";
@@ -40,6 +42,8 @@ export const schema = {
   workspace,
   membership,
   invitation,
+  role,
+  membershipRole,
   company,
   project,
   projectMember,

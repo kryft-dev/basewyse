@@ -7,6 +7,7 @@
 // new entry. Amounts are integer minor units with their currency beside them; nothing is converted.
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   bigint,
   check,
   date,
@@ -26,7 +27,17 @@ import type { AnyPgColumn } from "drizzle-orm/pg-core";
 
 import { membership, workspace } from "./auth.ts";
 import { company, project } from "./project.ts";
-import { clientCompanyId, forClients, inWorkspace, notForClients, notForStaff } from "./rls.ts";
+import {
+  clientCompanyId,
+  forClients,
+  forStaff,
+  inWorkspace,
+  notForClients,
+  scopeOf,
+} from "./rls.ts";
+
+/** Some of the money: invoice.view.project or invoice.view.all. */
+const seesMoney = sql`${scopeOf("money")} in ('project', 'all')`;
 
 const id = () =>
   uuid("id")
@@ -71,6 +82,11 @@ export const ledgerAccount = pgTable(
     kind: accountKind("kind").notNull(),
     /** The company a receivable account is for. */
     companyId: uuid("company_id"),
+    /**
+     * Partner capital, draws and pay: shown only to members with ledger.view.equity, so a
+     * bookkeeper can keep the books without reading them (docs/database-roles.md).
+     */
+    sensitive: boolean("sensitive").default(false).notNull(),
     createdAt: createdAt(),
   },
   (t) => [
@@ -83,12 +99,17 @@ export const ledgerAccount = pgTable(
     }),
     inWorkspace("ledger_account_in_workspace", t.workspaceId),
     // A client's invoices read paid and owed from the ledger: their own receivable, no other.
+    // Never a sensitive account: partner capital, draws and pay are not the client's business.
     forClients(
       "ledger_account_client",
-      sql`${t.companyId} is null or ${t.companyId} = ${clientCompanyId}`,
+      sql`(${t.companyId} is null or ${t.companyId} = ${clientCompanyId}) and not ${t.sensitive}`,
     ),
-    // Only owners and admins handle money (CONTEXT.md, Money).
-    notForStaff("ledger_account_staff"),
+    // The ledger with ledger.view, or the accounts behind the invoices someone sees; sensitive
+    // accounts only with ledger.view.equity.
+    forStaff(
+      "ledger_account_staff",
+      sql`(${scopeOf("ledger")} = 'all' or ${seesMoney}) and (not ${t.sensitive} or ${scopeOf("equity")} = 'all')`,
+    ),
   ],
 );
 
@@ -143,8 +164,11 @@ export const journalEntry = pgTable(
       "journal_entry_client",
       sql`exists (select 1 from "invoice" i where i."id" = ${t.invoiceId})`,
     ),
-    // Only owners and admins handle money (CONTEXT.md, Money).
-    notForStaff("journal_entry_staff"),
+    // The whole journal with ledger.view; otherwise only the entries of the invoices they see.
+    forStaff(
+      "journal_entry_staff",
+      sql`${scopeOf("ledger")} = 'all' or (${seesMoney} and exists (select 1 from "invoice" i where i."id" = ${t.invoiceId}))`,
+    ),
   ],
 );
 
@@ -183,8 +207,12 @@ export const journalLine = pgTable(
       "journal_line_client",
       sql`exists (select 1 from "journal_entry" e where e."id" = ${t.entryId})`,
     ),
-    // Only owners and admins handle money (CONTEXT.md, Money).
-    notForStaff("journal_line_staff"),
+    // Lines of the entries they see, on accounts they see: none on a sensitive account without
+    // ledger.view.equity.
+    forStaff(
+      "journal_line_staff",
+      sql`exists (select 1 from "journal_entry" e where e."id" = ${t.entryId}) and exists (select 1 from "ledger_account" a where a."id" = ${t.accountId})`,
+    ),
   ],
 );
 
@@ -215,8 +243,11 @@ export const ledgerBalance = pgTable(
     }).onDelete("cascade"),
     inWorkspace("ledger_balance_in_workspace", t.workspaceId),
     notForClients("ledger_balance_client"),
-    // Only owners and admins handle money (CONTEXT.md, Money).
-    notForStaff("ledger_balance_staff"),
+    // The money figures: the ledger, or every invoice. Sensitive accounts' balances follow them.
+    forStaff(
+      "ledger_balance_staff",
+      sql`(${scopeOf("ledger")} = 'all' or ${scopeOf("money")} = 'all') and exists (select 1 from "ledger_account" a where a."id" = ${t.accountId})`,
+    ),
   ],
 );
 
@@ -309,8 +340,11 @@ export const invoice = pgTable(
       "invoice_client",
       sql`${t.companyId} = ${clientCompanyId} and ${t.number} is not null`,
     ),
-    // Only owners and admins handle money (CONTEXT.md, Money).
-    notForStaff("invoice_staff"),
+    // Every invoice with invoice.view.all; with invoice.view.project those of the projects they are on.
+    forStaff(
+      "invoice_staff",
+      sql`${scopeOf("money")} = 'all' or (${scopeOf("money")} = 'project' and ${t.projectId} is not null and staff_on_project(${t.projectId}))`,
+    ),
   ],
 );
 
@@ -347,8 +381,10 @@ export const invoiceLine = pgTable(
       "invoice_line_client",
       sql`exists (select 1 from "invoice" i where i."id" = ${t.invoiceId})`,
     ),
-    // Only owners and admins handle money (CONTEXT.md, Money).
-    notForStaff("invoice_line_staff"),
+    forStaff(
+      "invoice_line_staff",
+      sql`exists (select 1 from "invoice" i where i."id" = ${t.invoiceId})`,
+    ),
   ],
 );
 
@@ -367,8 +403,8 @@ export const invoiceSequence = pgTable(
   (t) => [
     inWorkspace("invoice_sequence_in_workspace", t.workspaceId),
     notForClients("invoice_sequence_client"),
-    // Only owners and admins handle money (CONTEXT.md, Money).
-    notForStaff("invoice_sequence_staff"),
+    // Sending an invoice takes the next number from it.
+    forStaff("invoice_sequence_staff", seesMoney),
   ],
 );
 
@@ -411,7 +447,9 @@ export const payment = pgTable(
       "payment_client",
       sql`exists (select 1 from "invoice" i where i."id" = ${t.invoiceId})`,
     ),
-    // Only owners and admins handle money (CONTEXT.md, Money).
-    notForStaff("payment_staff"),
+    forStaff(
+      "payment_staff",
+      sql`exists (select 1 from "invoice" i where i."id" = ${t.invoiceId})`,
+    ),
   ],
 );

@@ -114,7 +114,20 @@ export const membership = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    role: text("role").default("staff").notNull(),
+    /**
+     * Better Auth's own copy of what the membership is: `owner`, `member` or `client`. The app never
+     * reads it. A trigger (migration 0014) keeps it in step with `owner` and `client`, and sets
+     * `owner` when Better Auth makes a workspace's creator its owner. What a member may do comes
+     * from their roles (`membership_role`) and the owner flag (docs/adr/0014-roles-and-permissions.md).
+     */
+    role: text("role").default("member").notNull(),
+    /** The owner flag: every permission, whatever their roles say. A workspace always has one. */
+    owner: boolean("owner").default(false).notNull(),
+    /**
+     * A client member: sees the portal only, for their company, and holds only client roles. Set
+     * by the invite that brought them in, never changed by a role (ADR 0003).
+     */
+    client: boolean("client").default(false).notNull(),
     createdAt: createdAt(),
     /**
      * When the member was removed from the workspace. Removal is soft (ADR 0002): the row stays so
@@ -130,12 +143,15 @@ export const membership = pgTable(
   },
   (t) => [
     index("membership_user_id_idx").on(t.userId),
-    check("membership_company_check", sql`${t.companyId} is null or ${t.role} = 'client'`),
+    check("membership_company_check", sql`${t.companyId} is null or ${t.client}`),
+    check("membership_owner_check", sql`not (${t.owner} and ${t.client})`),
     // membership_company_fk, to company (workspace_id, id), is in migration 0010 only: declaring
     // it here would make this file and project.ts import each other.
     unique("membership_workspace_user_key").on(t.workspaceId, t.userId),
     // Lets other tables require that a membership they point at is in their own workspace.
     unique("membership_workspace_id_key").on(t.workspaceId, t.id),
+    // Lets `membership_role` require that a role is of the member's kind: client or team.
+    unique("membership_workspace_id_client_key").on(t.workspaceId, t.id, t.client),
     pgPolicy("membership_in_workspace", {
       for: "select",
       to: appRole,
@@ -143,10 +159,7 @@ export const membership = pgTable(
     }),
     serverManages("membership_server"),
     // A client sees the people who do the work and their own company's people, no other client.
-    forClients(
-      "membership_client",
-      sql`${t.companyId} = ${clientCompanyId} or ${t.role} not like '%client%'`,
-    ),
+    forClients("membership_client", sql`${t.companyId} = ${clientCompanyId} or not ${t.client}`),
   ],
 );
 
@@ -158,7 +171,15 @@ export const invitation = pgTable(
       .notNull()
       .references(() => workspace.id, { onDelete: "cascade" }),
     email: text("email").notNull(),
+    /** Better Auth's column: `member` or `client`, kept in step with `client`. The app never reads it. */
     role: text("role"),
+    /** An invite for a client member of `company_id`. */
+    client: boolean("client").default(false).notNull(),
+    /** The roles the person gets on accepting it, all of the invite's kind (client or team). */
+    roleIds: uuid("role_ids")
+      .array()
+      .default(sql`'{}'::uuid[]`)
+      .notNull(),
     status: text("status").default("pending").notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     createdAt: createdAt(),
@@ -177,7 +198,7 @@ export const invitation = pgTable(
   (t) => [
     index("invitation_workspace_id_idx").on(t.workspaceId),
     index("invitation_email_idx").on(t.email),
-    check("invitation_company_check", sql`${t.companyId} is null or ${t.role} = 'client'`),
+    check("invitation_company_check", sql`${t.companyId} is null or ${t.client}`),
     // invitation_company_fk, to company (workspace_id, id), is in migration 0010 only, as above.
     foreignKey({
       name: "invitation_invited_by_fk",
