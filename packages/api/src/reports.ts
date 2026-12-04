@@ -303,7 +303,7 @@ async function grossByMonth(tx: Transaction, caller: Pick<Caller, "workspaceId">
   return { months, currency: settings.reportingCurrency, missingRate };
 }
 
-const TargetShape = z.object({
+export const TargetShape = z.object({
   year: z.number().int(),
   currency: z.string(),
   targetMinor: z.number().int().nullable(),
@@ -317,7 +317,11 @@ const TargetShape = z.object({
   missingRate: z.boolean(),
 });
 
-async function targetFor(tx: Transaction, caller: Pick<Caller, "workspaceId">, year: number) {
+export async function targetFor(
+  tx: Transaction,
+  caller: Pick<Caller, "workspaceId">,
+  year: number,
+) {
   const now = await today(tx);
   const [target] = await tx
     .select({ amountMinor: revenueTarget.amountMinor })

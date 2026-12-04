@@ -100,11 +100,10 @@ const DEFINITIONS = {
   },
   "proposal.create": { area: "sales", label: "Write proposals" },
   "proposal.send": { area: "sales", label: "Send proposals" },
-  "sales.reports.view.own": { area: "sales", label: "See their own sales figures", reserved: true },
+  "sales.reports.view.own": { area: "sales", label: "See their own sales figures" },
   "sales.reports.view.all": {
     area: "sales",
     label: "See everyone's sales figures",
-    reserved: true,
   },
   "targets.manage": { area: "sales", label: "Set revenue targets" },
 

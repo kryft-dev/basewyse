@@ -71,7 +71,7 @@ import {
   resolutionLink,
 } from "./records.ts";
 import { lead, leadBrief, outreachTouch, salesSettings } from "./outreach.ts";
-import { lostReason, pipelineStage, salesSource } from "./sales.ts";
+import { dealStageLog, lostReason, pipelineStage, salesSource } from "./sales.ts";
 import { task, taskAssignee, taskStatus } from "./task.ts";
 import { template, templateFile, templateKind, templateVersion } from "./templates.ts";
 
@@ -116,6 +116,7 @@ export const schema = {
   deal,
   pipelineStage,
   lostReason,
+  dealStageLog,
   salesSource,
   salesSettings,
   lead,

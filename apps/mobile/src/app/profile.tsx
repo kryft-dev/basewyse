@@ -37,14 +37,14 @@ export default function Profile() {
           }}
         />
       ) : null}
-      {!client && can("deal.view.own") ? (
+      {!client && (can("deal.view.own") || can("lead.view.own")) ? (
         <Button
           variant="glass"
-          label="Pipeline"
+          label="Sales"
           icon={<Icon name="pipeline" size={20} />}
           onPress={() => {
             router.back();
-            router.push("/pipeline");
+            router.push("/sales");
           }}
         />
       ) : null}

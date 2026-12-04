@@ -2,8 +2,11 @@ import { createContext, use, useCallback, useEffect, useRef, useState } from "re
 import type { ReactNode } from "react";
 
 import { describeError } from "./api";
-import type { InboxItem, MentionItem } from "./api";
+import type { ApiClient, InboxItem, MentionItem } from "./api";
+import type { Deal } from "./deals";
 import type { Invoice } from "./money";
+
+type Brief = Awaited<ReturnType<ApiClient["inbox"]["list"]>>["briefs"][number];
 import { useRealtime } from "./realtime";
 import type { SocketState } from "./realtime";
 import { useSession } from "./session";
@@ -17,6 +20,10 @@ interface InboxValue {
   mentions: Array<MentionItem>;
   /** Needs you too, for owners and admins: invoices past their due date. */
   invoices: Array<Invoice>;
+  /** Needs you too: the caller's open deals past their expected close date. */
+  deals: Array<Deal>;
+  /** Needs you too: AI lead briefs for the caller's leads, not yet marked done. */
+  briefs: Array<Brief>;
   /** Calls `listener` on every realtime event, reconnect and change made here, so other screens refetch. Returns the unsubscribe. */
   onChange: (listener: () => void) => () => void;
   /** The caller's membership, to tell their own tasks from others'. */
@@ -52,6 +59,8 @@ export function InboxProvider({ children }: { children: ReactNode }) {
   const [waitingOnOthers, setWaitingOnOthers] = useState<Array<InboxItem>>([]);
   const [mentions, setMentions] = useState<Array<MentionItem>>([]);
   const [invoices, setInvoices] = useState<Array<Invoice>>([]);
+  const [deals, setDeals] = useState<Array<Deal>>([]);
+  const [briefs, setBriefs] = useState<Array<Brief>>([]);
   const listeners = useRef(new Set<() => void>());
   const changed = useCallback(() => {
     for (const listener of listeners.current) {
@@ -91,6 +100,8 @@ export function InboxProvider({ children }: { children: ReactNode }) {
         );
         setMentions(inbox.mentions);
         setInvoices(inbox.invoices);
+        setDeals(inbox.deals);
+        setBriefs(inbox.briefs);
         setMembershipId(inbox.membershipId);
         setError(null);
       }
@@ -163,6 +174,8 @@ export function InboxProvider({ children }: { children: ReactNode }) {
         waitingOnOthers,
         mentions,
         invoices,
+        deals,
+        briefs,
         onChange,
         membershipId: client ? (me?.membership?.id ?? null) : membershipId,
         loaded: client || loaded,

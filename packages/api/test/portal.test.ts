@@ -872,6 +872,7 @@ describe("the access matrix for client members", () => {
       ],
       ["commission.overview", () => errorCode(api.commission.overview())],
       ["commission.statement", () => errorCode(api.commission.statement({ paymentId: deal }))],
+      ["sales.overview", () => errorCode(api.sales.overview())],
       // SALES-MATRIX-END
       // Last: signing up switches the active workspace to the new one.
       ["workspace.create", () => errorCode(api.workspace.create({ name: "Mia's own" }))],

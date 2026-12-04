@@ -42,6 +42,7 @@ import {
 } from "./procedures.ts";
 import { memberAccessProcedures, roleProcedures } from "./roles.ts";
 import { commissionProcedures } from "./commission.ts";
+import { salesDashboardProcedures } from "./sales-dashboard.ts";
 import {
   Brief,
   briefProcedures,
@@ -295,7 +296,7 @@ export const router = {
   brief: briefProcedures,
   commission: commissionProcedures,
   outreach: outreachProcedures,
-  sales: salesSettingsProcedures,
+  sales: { ...salesSettingsProcedures, ...salesDashboardProcedures },
   channel: channelProcedures,
   message: messageProcedures,
   money: moneyProcedures,

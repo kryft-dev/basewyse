@@ -4,19 +4,31 @@ import { z } from "zod";
 import { LiveBadge } from "#/components/app-shell.tsx";
 import { BoardPanel } from "#/components/board.tsx";
 import { LeadsPanel } from "#/components/leads.tsx";
+import {
+  CommissionPanel,
+  OutreachPanel,
+  SalesOverviewPanel,
+  SetupPanel,
+} from "#/components/sales-dashboard.tsx";
 import { can } from "#/lib/session.ts";
 
 // The sales dashboard (CONTEXT.md: Pipeline, Lead, Outreach log), which replaced the Pipeline.
 // Each tab shows to the members whose permissions reach it; the API checks again.
 const TABS = [
+  { key: "overview", label: "Overview", needs: ["sales.reports.view.own"] },
   { key: "board", label: "Board", needs: ["deal.view.own"] },
   { key: "leads", label: "Leads", needs: ["lead.view.own"] },
+  { key: "outreach", label: "Outreach", needs: ["outreach.view.own"] },
+  { key: "commission", label: "Commission", needs: ["commission.view.own"] },
+  { key: "setup", label: "Setup", needs: ["pipeline.configure"] },
 ] as const;
 type Tab = (typeof TABS)[number]["key"];
 
 export const Route = createFileRoute("/_app/sales/")({
   validateSearch: z.object({
-    tab: z.enum(["board", "leads"] satisfies Array<Tab>).optional(),
+    tab: z
+      .enum(["overview", "board", "leads", "outreach", "commission", "setup"] satisfies Array<Tab>)
+      .optional(),
   }),
   head: () => ({ meta: [{ title: "Sales · Basewyse" }] }),
   component: SalesPage,
@@ -57,7 +69,13 @@ function SalesPage() {
               </Link>
             ))}
           </nav>
+          {tab === "overview" && (
+            <SalesOverviewPanel canSeeCommission={can(me, "commission.view.own")} />
+          )}
           {tab === "board" && <BoardPanel me={me} />}
+          {tab === "outreach" && <OutreachPanel />}
+          {tab === "commission" && <CommissionPanel />}
+          {tab === "setup" && <SetupPanel />}
           {tab === "leads" && (
             <LeadsPanel
               canAdd={can(me, "lead.manage.own")}

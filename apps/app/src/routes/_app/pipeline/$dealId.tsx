@@ -22,6 +22,7 @@ import {
 import type { Closing, Deal } from "#/components/deals.tsx";
 import { ActionButton, DocumentStatusPill } from "#/components/documents.tsx";
 import { Icon } from "#/components/icons.tsx";
+import { LogTouch, TouchList } from "#/components/leads.tsx";
 import { SubmitButton } from "#/components/submit-button.tsx";
 import { when } from "#/components/tasks.tsx";
 import { client, orpc } from "#/lib/orpc.ts";
@@ -139,12 +140,29 @@ function DealPage() {
 
       <DealDocuments dealId={deal.id} />
 
+      <DealOutreach dealId={deal.id} canLog={deal.canChange} />
+
       <CloseDealDialog
         closing={closing}
         onClose={() => setClosing(null)}
         canStartProject={deal.canStartProject}
       />
     </>
+  );
+}
+
+/** The deal's outreach log, with its lead's, and a way to log a touch. */
+function DealOutreach({ dealId, canLog }: { dealId: string; canLog: boolean }) {
+  const touches = useQuery(orpc.outreach.list.queryOptions({ input: { dealId } }));
+  if (!touches.data) {
+    return null;
+  }
+  return (
+    <section aria-label="Outreach" className="glass glass-card flex flex-col gap-4 p-6">
+      <h2 className="m-0 text-[20px] font-bold tracking-[-0.02em]">Outreach log</h2>
+      {canLog && <LogTouch subject={{ dealId }} touches={touches.data} />}
+      <TouchList touches={touches.data} />
+    </section>
   );
 }
 

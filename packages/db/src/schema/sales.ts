@@ -16,7 +16,7 @@ import {
 
 import { createdAt, id, workspaceId } from "./columns.ts";
 import { company } from "./project.ts";
-import { inWorkspace, notForClients } from "./rls.ts";
+import { forStaff, inWorkspace, notForClients } from "./rls.ts";
 
 /**
  * What a stage means: still being pursued (`open`), or one of the two fixed ends a deal is won or
@@ -118,5 +118,36 @@ export const salesSource = pgTable(
     }),
     inWorkspace("sales_source_in_workspace", t.workspaceId),
     notForClients("sales_source_client"),
+  ],
+);
+
+/**
+ * Every stage a deal has been in, and when (CONTEXT.md, Funnel): written by a trigger whenever a
+ * deal is added or changes stage, so conversion by stage can be read however the deal got there.
+ */
+export const dealStageLog = pgTable(
+  "deal_stage_log",
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    dealId: uuid("deal_id").notNull(),
+    stageId: uuid("stage_id").notNull(),
+    at: timestamp("at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("deal_stage_log_deal_idx").on(t.workspaceId, t.dealId, t.at),
+    index("deal_stage_log_stage_idx").on(t.workspaceId, t.stageId),
+    foreignKey({
+      name: "deal_stage_log_stage_fk",
+      columns: [t.workspaceId, t.stageId],
+      foreignColumns: [pipelineStage.workspaceId, pipelineStage.id],
+    }),
+    inWorkspace("deal_stage_log_in_workspace", t.workspaceId),
+    notForClients("deal_stage_log_client"),
+    // Whoever sees the deal sees where it has been.
+    forStaff(
+      "deal_stage_log_staff",
+      sql`exists (select 1 from "deal" d where d."id" = ${t.dealId})`,
+    ),
   ],
 );

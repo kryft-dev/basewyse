@@ -7,7 +7,7 @@ import { Glass } from "@/components/glass";
 import { Screen } from "@/components/screen";
 import { TaskRow, when } from "@/components/task-row";
 import { channelTitle } from "@/lib/chat";
-import { formatDay } from "@/lib/deals";
+import { formatDay, formatMoney } from "@/lib/deals";
 import { formatAmount, invoiceLabel } from "@/lib/money";
 import { useInbox } from "@/lib/inbox";
 import { colors, shadow } from "@/lib/theme";
@@ -21,13 +21,15 @@ export default function Inbox() {
   const list = view === "needs-you" ? inbox.items : inbox.waitingOnOthers;
   const mentions = view === "needs-you" ? inbox.mentions : [];
   const invoices = view === "needs-you" ? inbox.invoices : [];
+  const deals = view === "needs-you" ? inbox.deals : [];
+  const briefs = view === "needs-you" ? inbox.briefs : [];
 
   return (
     <Screen title="Inbox" refreshing={inbox.refreshing} onRefresh={() => void inbox.refresh()}>
       <View style={styles.bar}>
         <Glass radius={20} style={styles.segments}>
           <Segment
-            label={`Needs you · ${inbox.items.length + inbox.mentions.length + inbox.invoices.length}`}
+            label={`Needs you · ${inbox.items.length + inbox.mentions.length + inbox.invoices.length + inbox.deals.length + inbox.briefs.length}`}
             selected={view === "needs-you"}
             onPress={() => setView("needs-you")}
           />
@@ -89,6 +91,76 @@ export default function Inbox() {
         </View>
       ) : null}
 
+      {deals.length > 0 ? (
+        <View style={styles.group}>
+          <Text style={styles.groupTitle}>Deals past their close date · {deals.length}</Text>
+          <Glass radius={28} style={styles.list}>
+            {deals.map((deal, index) => (
+              <Pressable
+                key={deal.id}
+                accessibilityRole="link"
+                accessibilityLabel={`${deal.title}, ${deal.company.name}, ${deal.stage.name}, overdue`}
+                onPress={() => router.push({ pathname: "/pipeline/[id]", params: { id: deal.id } })}
+                style={({ pressed }) => [
+                  styles.mention,
+                  index > 0 ? styles.rule : null,
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <View style={styles.late} />
+                <View style={styles.mentionText}>
+                  <Text style={styles.mentionWhere} numberOfLines={1}>
+                    {deal.company.name} · {deal.stage.name}
+                    {deal.expectedCloseOn ? ` · was due ${formatDay(deal.expectedCloseOn)}` : ""}
+                  </Text>
+                  <Text style={styles.invoiceCompany} numberOfLines={1}>
+                    {deal.title}
+                  </Text>
+                </View>
+                <Text style={styles.invoiceAmount}>
+                  {formatMoney(deal.valueMinor, deal.currency)}
+                </Text>
+              </Pressable>
+            ))}
+          </Glass>
+        </View>
+      ) : null}
+
+      {briefs.length > 0 ? (
+        <View style={styles.group}>
+          <Text style={styles.groupTitle}>Lead briefs · {briefs.length}</Text>
+          <Glass radius={28} style={styles.list}>
+            {briefs.map((brief, index) => (
+              <Pressable
+                key={brief.id}
+                accessibilityRole="link"
+                accessibilityLabel={`Brief on ${brief.lead.name}: ${brief.summary}`}
+                onPress={() =>
+                  router.push({ pathname: "/sales/leads/[id]", params: { id: brief.lead.id } })
+                }
+                style={({ pressed }) => [
+                  styles.mention,
+                  index > 0 ? styles.rule : null,
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <View style={[styles.late, styles.briefDot]} />
+                <View style={styles.mentionText}>
+                  <Text style={styles.mentionWhere} numberOfLines={1}>
+                    {brief.lead.name}
+                    {brief.byAgent ? ` · by ${brief.byAgent}` : ""}
+                  </Text>
+                  <Text style={styles.invoiceCompany} numberOfLines={2}>
+                    {brief.summary}
+                  </Text>
+                </View>
+                <Text style={styles.mentionTime}>{when(brief.createdAt)}</Text>
+              </Pressable>
+            ))}
+          </Glass>
+        </View>
+      ) : null}
+
       {mentions.length > 0 ? (
         <View style={styles.group}>
           <Text style={styles.groupTitle}>Mentions · {mentions.length}</Text>
@@ -134,7 +206,9 @@ export default function Inbox() {
         view === "needs-you" ? (
           <Glass radius={28} style={styles.empty}>
             <Text style={styles.emptyTitle}>
-              {mentions.length + invoices.length > 0 ? "No tasks need you" : "Nothing needs you"}
+              {mentions.length + invoices.length + deals.length + briefs.length > 0
+                ? "No tasks need you"
+                : "Nothing needs you"}
             </Text>
             <Text style={styles.emptyText}>Tasks put on you land here, as they happen.</Text>
             <Button
@@ -191,6 +265,7 @@ function Segment({
 
 const styles = StyleSheet.create({
   late: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.accent },
+  briefDot: { backgroundColor: "#5B8FD0" },
   invoiceCompany: { fontSize: 15, fontWeight: "600", color: colors.ink },
   invoiceAmount: {
     fontSize: 15,

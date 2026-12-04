@@ -68,6 +68,8 @@ function RootStack() {
             <Stack.Screen name="projects/index" />
             <Stack.Screen name="projects/[id]" />
             <Stack.Screen name="pipeline/index" />
+            <Stack.Screen name="sales/index" />
+            <Stack.Screen name="sales/leads/[id]" options={overlay} />
             <Stack.Screen name="pipeline/[id]" options={overlay} />
             <Stack.Screen name="money/new" />
             <Stack.Screen name="money/[id]" />

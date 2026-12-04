@@ -271,3 +271,67 @@ describe("lead briefs", () => {
     expect(results.filter((one) => one === "TOO_MANY_REQUESTS")).toHaveLength(5);
   });
 });
+
+describe("the sales dashboard", () => {
+  it("forecasts against the target from the weighted open deals, and counts the funnel", async () => {
+    const { owner, lead, rep } = await salesTeam();
+    const year = new Date().getUTCFullYear();
+    await owner.target.set({ year, amountMinor: 1_000_000 });
+    const oro = await owner.company.create({ name: "Oro" });
+    const stage = async (name: string) =>
+      (await owner.pipeline.get()).stages.find((one) => one.name === name)!.id;
+
+    // Won and paid this year: $1,000 of revenue.
+    const won = await owner.deal.create({ title: "Won", companyId: oro.id, valueMinor: 100_000 });
+    await owner.deal.move({ id: won.id, stageId: await stage("Proposal sent") });
+    await owner.deal.win({ id: won.id });
+    const draft = await owner.invoice.create({
+      companyId: oro.id,
+      dealId: won.id,
+      lines: [{ description: "Work", quantity: 1, unitPriceMinor: 100_000 }],
+    });
+    await owner.invoice.send({ id: draft.id });
+    await owner.payment.record({ invoiceId: draft.id, amountMinor: 100_000 });
+
+    // Open: $2,000 at 50% closing this year, $1,000 at 5% undated, $5,000 closing next year.
+    const proposal = await rep.api.deal.create({
+      title: "Proposal",
+      companyId: oro.id,
+      valueMinor: 200_000,
+      expectedCloseOn: `${year}-12-31`,
+    });
+    await rep.api.deal.move({ id: proposal.id, stageId: await stage("Contacted") });
+    await rep.api.deal.move({ id: proposal.id, stageId: await stage("Proposal sent") });
+    await rep.api.deal.create({ title: "Early", companyId: oro.id, valueMinor: 100_000 });
+    await owner.deal.create({
+      title: "Next year",
+      companyId: oro.id,
+      valueMinor: 500_000,
+      expectedCloseOn: `${year + 1}-06-30`,
+    });
+    const lostOne = await owner.deal.create({ title: "Lost", companyId: oro.id });
+    const { lostReasons } = await owner.pipeline.get();
+    await owner.deal.lose({ id: lostOne.id, lostReasonId: lostReasons[0].id });
+
+    const seen = await lead.api.sales.overview();
+    expect(seen.all).toBe(true);
+    expect(seen.open).toMatchObject({ count: 3, valueMinor: 800_000 });
+    // 100,000 + 5,000 + 25,000 weighted; the forecast leaves out next year's.
+    expect(seen.open.weightedMinor).toBe(130_000);
+    expect(seen.target).toMatchObject({
+      targetMinor: 1_000_000,
+      actualMinor: 100_000,
+      forecastMinor: 100_000 + 100_000 + 5000,
+    });
+    expect(seen.closed).toMatchObject({ won: 1, wonValueMinor: 100_000, lost: 1, winRate: 0.5 });
+    expect(seen.lostReasons).toEqual([{ name: lostReasons[0].name, count: 1 }]);
+    const reached = Object.fromEntries(seen.funnel.map((one) => [one.stage.name, one.reached]));
+    // Every deal starts Researched; two reached Proposal sent, one of them won.
+    expect(reached).toMatchObject({ Researched: 5, Contacted: 2, "Proposal sent": 2, Won: 1 });
+    expect(seen.funnel.find((one) => one.stage.name === "Proposal sent")?.conversion).toBe(0.5);
+
+    // A rep sees only their own deals, and no target.
+    const theirs = await rep.api.sales.overview();
+    expect(theirs).toMatchObject({ all: false, target: null, open: { count: 2 } });
+  });
+});
