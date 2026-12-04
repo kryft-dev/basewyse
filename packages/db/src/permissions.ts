@@ -160,7 +160,10 @@ const DEFINITIONS = {
     label: "Set up the books and change the chart of accounts",
   },
   "fx.rates.manage": { area: "ledger", label: "Set exchange rates" },
-  "tax.manage": { area: "ledger", label: "Manage tax", reserved: true },
+  "tax.manage": {
+    area: "ledger",
+    label: "Manage tax: the country pack, deposits and the tax calendar",
+  },
   "period.close": { area: "ledger", label: "Close a month" },
   "period.reopen": {
     area: "ledger",

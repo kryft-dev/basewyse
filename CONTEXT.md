@@ -287,6 +287,14 @@ _Avoid_: deposit, prepayment
 One balanced posting to the ledger, with a code numbered per month (`JE-2026-12-001`), a memo, a payee and its receipts. Never edited; a wrong one is reversed by a new one.
 _Avoid_: transaction, adjustment (an adjustment is an entry with no source)
 
+**Tax pack**:
+One country's tax rules as data: withholding rates by what is paid for and the payee's filer status, taxes on fees, the cash-payment limit, when withholding is deposited, and the tax calendar. Pakistan's ships first. Never tax advice: the agency checks the rates and can always enter what was actually withheld.
+_Avoid_: tax engine, tax rules (in code)
+
+**Filer status**:
+Whether a party is on its tax authority's active taxpayer list. Public, and it sets the rate withheld from them; unknown is treated as a non-filer.
+_Avoid_: ATL status, tax status
+
 **Pay rule**:
 How a member earns: salary, commission, project share, or hourly. A member can have several at once.
 _Avoid_: compensation, comp plan, contract

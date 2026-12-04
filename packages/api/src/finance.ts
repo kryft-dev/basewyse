@@ -12,6 +12,8 @@ import { ORPCError } from "@orpc/server";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
+import { TAX_PACKS } from "@basewyse/db/tax";
+
 import { settingsOf } from "./ledger.ts";
 import { Currency, Day } from "./pipeline.ts";
 import { requireAny, requirePermission, teamProcedure } from "./procedures.ts";
@@ -20,6 +22,10 @@ export const Settings = z.object({
   baseCurrency: z.string(),
   reportingCurrency: z.string(),
   advances: z.enum(["income", "liability"]),
+  /** The tax pack followed, by country (packages/db/src/tax.ts), or null. Not tax advice. */
+  taxCountry: z.string().nullable(),
+  /** The workspace's own cash-payment limit in base, if stricter than the pack's. */
+  cashLimitMinor: z.number().int().nullable(),
   /** Something is posted, so the base currency can no longer change. */
   baseFixed: z.boolean(),
 });
@@ -47,8 +53,19 @@ export interface InWorkspace {
 async function readSettings(context: InWorkspace) {
   return context.inWorkspace(async (tx) => {
     const settings = await settingsOf(tx, context);
+    const [extra] = await tx
+      .select({
+        taxCountry: financeSettings.taxCountry,
+        cashLimitMinor: financeSettings.cashLimitMinor,
+      })
+      .from(financeSettings);
     const [posted] = await tx.select({ id: journalLine.id }).from(journalLine).limit(1);
-    return { ...settings, baseFixed: Boolean(posted) };
+    return {
+      ...settings,
+      taxCountry: extra?.taxCountry ?? null,
+      cashLimitMinor: extra?.cashLimitMinor ?? null,
+      baseFixed: Boolean(posted),
+    };
   });
 }
 
@@ -70,6 +87,8 @@ export const financeProcedures = {
         baseCurrency: Currency.optional(),
         reportingCurrency: Currency.optional(),
         advances: z.enum(["income", "liability"]).optional(),
+        taxCountry: z.enum(Object.keys(TAX_PACKS)).nullable().optional(),
+        cashLimitMinor: z.number().int().min(0).max(10_000_000_000_000).nullable().optional(),
       }),
     )
     .output(Settings)
@@ -77,6 +96,12 @@ export const financeProcedures = {
       requirePermission(context, "ledger.accounts.manage");
       await context.inWorkspace(async (tx) => {
         const now = await settingsOf(tx, context, input.baseCurrency ?? "USD");
+        const [kept] = await tx
+          .select({
+            taxCountry: financeSettings.taxCountry,
+            cashLimitMinor: financeSettings.cashLimitMinor,
+          })
+          .from(financeSettings);
         if (input.baseCurrency && input.baseCurrency !== now.baseCurrency) {
           const [posted] = await tx.select({ id: journalLine.id }).from(journalLine).limit(1);
           if (posted) {
@@ -91,6 +116,9 @@ export const financeProcedures = {
             baseCurrency: input.baseCurrency ?? now.baseCurrency,
             reportingCurrency: input.reportingCurrency ?? now.reportingCurrency,
             advances: input.advances ?? now.advances,
+            taxCountry: input.taxCountry === undefined ? kept.taxCountry : input.taxCountry,
+            cashLimitMinor:
+              input.cashLimitMinor === undefined ? kept.cashLimitMinor : input.cashLimitMinor,
             updatedAt: new Date(),
           })
           .where(eq(financeSettings.workspaceId, context.workspaceId));

@@ -10,7 +10,8 @@
     "./documents": "./src/documents.ts",
     "./countries": "./src/countries.ts",
     "./currencies": "./src/currencies.ts",
-    "./charts": "./src/charts.ts"
+    "./charts": "./src/charts.ts",
+    "./tax": "./src/tax.ts"
   },
   "scripts": {
     "generate": "drizzle-kit generate",

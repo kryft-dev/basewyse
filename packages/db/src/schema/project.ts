@@ -54,6 +54,11 @@ export const company = pgTable(
     individual: boolean("individual").default(false).notNull(),
     /** ISO 3166-1 alpha-2, such as GB. Its country rules say what its documents need. */
     country: text("country"),
+    /**
+     * Whether the party is on its tax authority's active taxpayer list (`filer`, `non_filer`):
+     * public, and what sets the rate withheld from it (packages/db/src/tax.ts).
+     */
+    taxStatus: text("tax_status"),
     /** The name documents use, if not `name`. */
     legalName: text("legal_name").default("").notNull(),
     address: text("address").default("").notNull(),

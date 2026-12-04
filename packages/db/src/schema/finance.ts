@@ -50,6 +50,10 @@ export const financeSettings = pgTable(
     reportingCurrency: text("reporting_currency").notNull(),
     /** Customer advances: a liability until the work is delivered, or income when invoiced. */
     advances: text("advances").default("income").notNull(),
+    /** The tax pack it follows (packages/db/src/tax.ts), by country, such as `PK`. */
+    taxCountry: text("tax_country"),
+    /** Its own cash-payment limit, in base, below the pack's if it keeps a stricter one. */
+    cashLimitMinor: bigint("cash_limit_minor", { mode: "number" }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [

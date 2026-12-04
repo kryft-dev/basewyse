@@ -527,3 +527,63 @@ describe("expenses, bills and subscriptions", () => {
     expect(list[0]).toMatchObject({ vendor: "A cloud", monthlyMinor: 1000, active: true });
   });
 });
+
+describe("tax as data", () => {
+  it("follows Pakistan's pack: withholding by filer status, deposits, the cash limit, the calendar", async () => {
+    const { owner, oro } = await pakistaniAgency();
+    await owner.finance.setup({ taxCountry: "PK" });
+    await owner.ledger.accounts.seed({ template: "agency_pk" });
+    // Unknown status is taken as a non-filer, at the higher rate.
+    const unknown = await owner.tax.withholding({
+      code: "wht_services",
+      amountMinor: 1_000_000,
+      companyId: oro.id,
+    });
+    expect(unknown).toMatchObject({ status: "non_filer", rate: "20", withheldMinor: 200_000 });
+    await owner.tax.setStatus({ companyId: oro.id, status: "filer" });
+    const filer = await owner.tax.withholding({
+      code: "wht_services",
+      amountMinor: 1_000_000,
+      companyId: oro.id,
+    });
+    expect(filer).toMatchObject({ status: "filer", withheldMinor: 100_000 });
+    expect(filer.notice).toMatch(/Not tax advice/);
+
+    // Withheld from a vendor, then deposited against a challan.
+    const legal = (await owner.ledger.accounts.list()).find((one) => one.code === "exp:legal")!;
+    const bill = await owner.bill.create({
+      vendor: "Oro Coffee",
+      vendorCompanyId: oro.id,
+      issuedOn: day(-5),
+      dueOn: day(0),
+      currency: "PKR",
+      totalMinor: 1_000_000,
+      accountId: legal.id,
+      receipt: receipt(),
+    });
+    await owner.bill.pay({ id: bill.id, withheldMinor: filer.withheldMinor });
+    expect((await owner.tax.summary()).withholdingPayableMinor).toBe(100_000);
+    await owner.tax.deposit({ amountMinor: 100_000, reference: "CPR-0001" });
+    const summary = await owner.tax.summary();
+    expect(summary.withholdingPayableMinor).toBe(0);
+    expect(summary.upcoming.length).toBeGreaterThan(0);
+    expect(summary.cashLimit).toEqual({ currency: "PKR", minor: 25_000_000 });
+
+    // A cash expense above the limit carries a warning, never a block.
+    const cash = (await owner.ledger.accounts.list()).find((one) => one.code === "cash")!;
+    const big = await owner.expense.submit({
+      spentOn: day(0),
+      vendor: "A shop",
+      currency: "PKR",
+      totalMinor: 30_000_000,
+      paidBy: { accountId: cash.id },
+      receipt: receipt(),
+    });
+    expect(big.warning).toMatch(/cash above PKR 250,000/);
+
+    // The calendar goes on the task list once.
+    const first = await owner.tax.createTasks({ months: 2 });
+    expect(first.added.length).toBeGreaterThan(0);
+    expect((await owner.tax.createTasks({ months: 2 })).added).toEqual([]);
+  });
+});

@@ -800,6 +800,15 @@ describe("the access matrix for client members", () => {
           ),
       ],
       ["subscription.remove", () => errorCode(api.subscription.remove({ id: f.x.id }))],
+      ["tax.packs", () => errorCode(api.tax.packs())],
+      ["tax.summary", () => errorCode(api.tax.summary())],
+      [
+        "tax.withholding",
+        () => errorCode(api.tax.withholding({ code: "wht_services", amountMinor: 1 })),
+      ],
+      ["tax.setStatus", () => errorCode(api.tax.setStatus({ companyId: f.x.id, status: "filer" }))],
+      ["tax.deposit", () => errorCode(api.tax.deposit({ amountMinor: 1, reference: "Mine" }))],
+      ["tax.createTasks", () => errorCode(api.tax.createTasks({}))],
       // FINANCE-MATRIX-END
       // Last: signing up switches the active workspace to the new one.
       ["workspace.create", () => errorCode(api.workspace.create({ name: "Mia's own" }))],
