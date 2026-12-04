@@ -10,12 +10,25 @@ import {
   messageMention,
 } from "./chat.ts";
 import { deal, dealStage } from "./deal.ts";
+import {
+  accountKind,
+  invoice,
+  invoiceLine,
+  invoiceSequence,
+  invoiceStatus,
+  journalEntry,
+  journalLine,
+  ledgerAccount,
+  payment,
+  paymentMethod,
+} from "./money.ts";
 import { company, project, projectMember, projectRole, projectStatus } from "./project.ts";
 import { task, taskAssignee, taskStatus } from "./task.ts";
 
 export * from "./auth.ts";
 export * from "./chat.ts";
 export * from "./deal.ts";
+export * from "./money.ts";
 export * from "./project.ts";
 export * from "./rls.ts";
 export * from "./task.ts";
@@ -42,4 +55,14 @@ export const schema = {
   channelRead,
   message,
   messageMention,
+  ledgerAccount,
+  accountKind,
+  journalEntry,
+  journalLine,
+  invoice,
+  invoiceLine,
+  invoiceSequence,
+  invoiceStatus,
+  payment,
+  paymentMethod,
 };

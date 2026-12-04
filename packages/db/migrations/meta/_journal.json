@@ -64,6 +64,13 @@
       "when": 1796344122814,
       "tag": "0008_removed_members",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796344440801,
+      "tag": "0009_money",
+      "breakpoints": true
     }
   ]
 }

@@ -27,3 +27,4 @@ So workspace data such as tasks, companies and projects is reachable only throug
 
 - A workspace table: a row-level security policy for `basewyse_app` in its schema (`inWorkspace` in `packages/db/src/schema/rls.ts`) and a grant to `basewyse_app` in its migration. No grant to `basewyse_server`.
 - A table Better Auth manages: a grant to `basewyse_server` and, if row-level security is on, a `serverManages` policy.
+- An append-only table, such as the ledger's `journal_entry` and `journal_line` and `payment`: grant `basewyse_app` only `SELECT, INSERT`, and add a trigger that refuses updates and deletes to every role (see `0009_money.sql`).
