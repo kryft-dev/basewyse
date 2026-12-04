@@ -382,7 +382,11 @@ function RecordPaymentForm({ invoice, onClose }: { invoice: InvoicePage; onClose
   const [receivedOn, setReceivedOn] = useState(dayFromToday(0));
   const [method, setMethod] = useState<Method>("bank_transfer");
   const [reference, setReference] = useState("");
+  const [route, setRoute] = useState("");
+  const [legs, setLegs] = useState<Array<LegDraft>>([]);
   const [error, setError] = useState<string | null>(null);
+  const gross = toMinor(amount, invoice.currency) ?? 0;
+  const net = netOf(invoice.currency, gross, legs);
   return (
     <form className="flex flex-col gap-4" onSubmit={(event) => event.preventDefault()}>
       <DialogHeader
@@ -428,6 +432,35 @@ function RecordPaymentForm({ invoice, onClose }: { invoice: InvoicePage; onClose
           className="control"
         />
       </Field>
+      <Field>
+        <FieldLabel className="label">Route (optional)</FieldLabel>
+        <Input
+          maxLength={120}
+          value={route}
+          onValueChange={(next) => setRoute(next)}
+          placeholder="Upwork → Payoneer → Bank"
+          className="control"
+        />
+      </Field>
+      <LegsEditor currency={invoice.currency} legs={legs} onChange={setLegs} />
+      {legs.length > 0 && (
+        <p
+          className="m-0 rounded-[16px] bg-[rgb(20_20_22/0.05)] px-4 py-3 text-sm"
+          aria-live="polite"
+        >
+          {net.ok ? (
+            <>
+              Lands as{" "}
+              <strong className="tabular-nums">
+                {formatMoney(net.minor, net.currency, false)}
+              </strong>{" "}
+              after {legs.length} {legs.length === 1 ? "leg" : "legs"}.
+            </>
+          ) : (
+            <span className="text-accent-ink">{net.error}</span>
+          )}
+        </p>
+      )}
       {error && (
         <p role="alert" className="field-error m-0">
           {error}
@@ -449,17 +482,28 @@ function RecordPaymentForm({ invoice, onClose }: { invoice: InvoicePage; onClose
             return;
           }
           try {
+            const read = readLegs(legs);
+            if (!read.ok) {
+              setError(read.error);
+              return;
+            }
             await client.payment.record({
               invoiceId: invoice.id,
               amountMinor,
               receivedOn,
               method,
               reference: reference.trim() || undefined,
+              route: route.trim() || undefined,
+              legs: read.legs,
             });
             await queryClient.invalidateQueries();
             onClose();
-          } catch {
-            setError("Could not record the payment. Try again.");
+          } catch (error_) {
+            setError(
+              error_ instanceof Error && error_.message
+                ? error_.message
+                : "Could not record the payment. Try again.",
+            );
           }
         }}
       >
@@ -471,6 +515,181 @@ function RecordPaymentForm({ invoice, onClose }: { invoice: InvoicePage; onClose
 }
 
 /** Voids an invoice, saying why. A sent one's entry is reversed in the ledger. */
+// ---------------------------------------------------------------------------------------------
+// Payment routes: the legs between what the client paid and what landed
+
+export const legWords = {
+  platform_fee: "Platform fee",
+  withdrawal_fee: "Withdrawal fee",
+  conversion: "Conversion",
+  transfer_fee: "Transfer fee",
+  withholding: "Tax withheld",
+  other_fee: "Other fee",
+} as const;
+type LegKind = keyof typeof legWords;
+const LEG_KINDS = Object.keys(legWords).filter((one): one is LegKind => one in legWords);
+
+export interface LegDraft {
+  key: string;
+  kind: LegKind;
+  currency: string;
+  amount: string;
+  toCurrency: string;
+  toAmount: string;
+}
+
+type LegInput = NonNullable<Parameters<ApiClient["payment"]["record"]>[0]["legs"]>[number];
+
+/** What the legs leave, from the gross, in the currency it ends in; or what does not add up. */
+export function netOf(currency: string, gross: number, legs: ReadonlyArray<LegDraft>) {
+  let now = currency;
+  let left = gross;
+  for (const [index, leg] of legs.entries()) {
+    if (leg.kind === "conversion") {
+      const to = toMinor(leg.toAmount, leg.toCurrency);
+      if (!to) {
+        return { ok: false as const, error: `Leg ${index + 1}: what came out of the conversion?` };
+      }
+      now = leg.toCurrency;
+      left = to;
+      continue;
+    }
+    const taken = toMinor(leg.amount, now) ?? 0;
+    if (taken >= left) {
+      return { ok: false as const, error: `Leg ${index + 1} takes all that is left, or more.` };
+    }
+    left -= taken;
+  }
+  return { ok: true as const, currency: now, minor: left };
+}
+
+/** The legs as the API takes them, each fee in the currency the money is in at that point. */
+export function readLegs(
+  legs: ReadonlyArray<LegDraft>,
+): { ok: true; legs: Array<LegInput> } | { ok: false; error: string } {
+  const read: Array<LegInput> = [];
+  for (const [index, leg] of legs.entries()) {
+    if (leg.kind === "conversion") {
+      const toMinorAmount = toMinor(leg.toAmount, leg.toCurrency);
+      if (!toMinorAmount) {
+        return { ok: false, error: `Leg ${index + 1}: write what came out of the conversion.` };
+      }
+      read.push({ kind: "conversion", toCurrency: leg.toCurrency, toMinor: toMinorAmount });
+      continue;
+    }
+    const amountMinor = toMinor(leg.amount, leg.currency);
+    if (!amountMinor) {
+      return { ok: false, error: `Leg ${index + 1}: write the amount as a number above zero.` };
+    }
+    read.push({ kind: leg.kind, currency: leg.currency, amountMinor });
+  }
+  return { ok: true, legs: read };
+}
+
+/** The legs of a payment's route, in order; each fee's currency follows the conversions before it. */
+export function LegsEditor({
+  currency,
+  legs,
+  onChange,
+}: {
+  currency: string;
+  legs: ReadonlyArray<LegDraft>;
+  onChange: (legs: Array<LegDraft>) => void;
+}) {
+  const currencyAt = (index: number) =>
+    legs
+      .slice(0, index)
+      .reduce((now, leg) => (leg.kind === "conversion" ? leg.toCurrency : now), currency);
+  const change = (index: number, patch: Partial<LegDraft>) =>
+    onChange(
+      legs
+        .map((one, at) => (at === index ? { ...one, ...patch } : one))
+        .map((one, at) => ({
+          ...one,
+          currency: one.kind === "conversion" ? one.currency : currencyAt(at),
+        })),
+    );
+  return (
+    <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
+      <legend className="label">Fees, tax withheld and conversions on the way</legend>
+      {legs.map((leg, index) => (
+        <div
+          key={leg.key}
+          className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_40px] items-end gap-2 rounded-[20px] bg-[rgb(20_20_22/0.04)] p-2"
+        >
+          <Choice
+            label={`Leg ${index + 1}`}
+            id={`leg-kind-${leg.key}`}
+            value={leg.kind}
+            options={LEG_KINDS.map((one) => ({ value: one, label: legWords[one] }))}
+            onChange={(next) =>
+              change(index, { kind: LEG_KINDS.find((one) => one === next) ?? "other_fee" })
+            }
+          />
+          {leg.kind === "conversion" ? (
+            <div className="grid grid-cols-[88px_minmax(0,1fr)] gap-2">
+              <Choice
+                label="Into"
+                id={`leg-to-${leg.key}`}
+                value={leg.toCurrency}
+                options={CURRENCIES.map((one) => ({ value: one, label: one }))}
+                onChange={(next) => change(index, { toCurrency: next })}
+              />
+              <Field>
+                <FieldLabel className="label">Came out</FieldLabel>
+                <Input
+                  inputMode="decimal"
+                  value={leg.toAmount}
+                  onValueChange={(next) => change(index, { toAmount: next })}
+                  className="control tabular-nums"
+                />
+              </Field>
+            </div>
+          ) : (
+            <Field>
+              <FieldLabel className="label">Amount ({currencyAt(index)})</FieldLabel>
+              <Input
+                inputMode="decimal"
+                value={leg.amount}
+                onValueChange={(next) => change(index, { amount: next })}
+                className="control tabular-nums"
+              />
+            </Field>
+          )}
+          <button
+            type="button"
+            className="btn btn-glass btn-small btn-round mb-1 !size-10"
+            aria-label={`Remove leg ${index + 1}`}
+            onClick={() => onChange(legs.filter((_one, at) => at !== index))}
+          >
+            <Icon name="close" size={15} />
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        className="btn btn-glass btn-small self-start"
+        onClick={() =>
+          onChange([
+            ...legs,
+            {
+              key: crypto.randomUUID(),
+              kind: "platform_fee",
+              currency: currencyAt(legs.length),
+              amount: "",
+              toCurrency: "PKR",
+              toAmount: "",
+            },
+          ])
+        }
+      >
+        <Icon name="plus" size={15} />
+        Add a leg
+      </button>
+    </fieldset>
+  );
+}
+
 export function VoidDialog({
   invoice,
   open,

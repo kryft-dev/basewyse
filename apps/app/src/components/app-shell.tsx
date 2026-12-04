@@ -63,7 +63,13 @@ export function AppShell({
   const pages = {
     projects: has("project.view.project"),
     pipeline: has("deal.view.own"),
-    money: has("invoice.view.project"),
+    finance: has(
+      "invoice.view.project",
+      "reports.financial.view",
+      "ledger.view",
+      "expense.submit.own",
+      "expense.view.own",
+    ),
     documents: has("document.view.own", "proposal.create"),
     // Policies are for everyone to read and acknowledge; the rest of Records needs records.view.
     records: true,
@@ -110,7 +116,7 @@ export function AppShell({
             { to: "/projects", label: "Projects", show: pages.projects },
             { to: "/pipeline", label: "Pipeline", show: pages.pipeline },
             { to: "/channels", label: "Channels", show: true },
-            { to: "/money", label: "Money", show: pages.money },
+            { to: "/finance", label: "Finance", show: pages.finance },
             { to: "/documents", label: "Documents", show: pages.documents },
             { to: "/records", label: "Records", show: pages.records },
             { to: "/people", label: "People", show: pages.people },
@@ -176,10 +182,10 @@ export function AppShell({
             </span>
           )}
         </Link>
-        {pages.money && (
-          <Link to="/money" className="nav-link" activeProps={{ "aria-current": "page" }}>
+        {pages.finance && (
+          <Link to="/finance" className="nav-link" activeProps={{ "aria-current": "page" }}>
             <Icon name="money" />
-            <span className="flex-1">Money</span>
+            <span className="flex-1">Finance</span>
           </Link>
         )}
         {pages.documents && (

@@ -15,6 +15,7 @@ import { Route as InviteRouteImport } from './routes/invite'
 import { Route as PortalRouteImport } from './routes/portal'
 import { Route as WelcomeRouteImport } from './routes/welcome'
 import { Route as AppChannelsRouteImport } from './routes/_app/channels'
+import { Route as AppFinanceRouteImport } from './routes/_app/finance'
 import { Route as AppInboxRouteImport } from './routes/_app/inbox'
 import { Route as AppMyWorkRouteImport } from './routes/_app/my-work'
 import { Route as AppPeopleRouteImport } from './routes/_app/people'
@@ -72,6 +73,11 @@ const WelcomeRoute = WelcomeRouteImport.update({
 const AppChannelsRoute = AppChannelsRouteImport.update({
   id: '/channels',
   path: '/channels',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppFinanceRoute = AppFinanceRouteImport.update({
+  id: '/finance',
+  path: '/finance',
   getParentRoute: () => AppRoute,
 } as any)
 const AppInboxRoute = AppInboxRouteImport.update({
@@ -227,6 +233,7 @@ export interface FileRoutesByFullPath {
   '/portal': typeof PortalRouteWithChildren
   '/welcome': typeof WelcomeRoute
   '/channels': typeof AppChannelsRouteWithChildren
+  '/finance': typeof AppFinanceRoute
   '/inbox': typeof AppInboxRoute
   '/my-work': typeof AppMyWorkRoute
   '/people': typeof AppPeopleRoute
@@ -261,6 +268,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/invite': typeof InviteRoute
   '/welcome': typeof WelcomeRoute
+  '/finance': typeof AppFinanceRoute
   '/inbox': typeof AppInboxRoute
   '/my-work': typeof AppMyWorkRoute
   '/people': typeof AppPeopleRoute
@@ -299,6 +307,7 @@ export interface FileRoutesById {
   '/portal': typeof PortalRouteWithChildren
   '/welcome': typeof WelcomeRoute
   '/_app/channels': typeof AppChannelsRouteWithChildren
+  '/_app/finance': typeof AppFinanceRoute
   '/_app/inbox': typeof AppInboxRoute
   '/_app/my-work': typeof AppMyWorkRoute
   '/_app/people': typeof AppPeopleRoute
@@ -337,6 +346,7 @@ export interface FileRouteTypes {
     | '/portal'
     | '/welcome'
     | '/channels'
+    | '/finance'
     | '/inbox'
     | '/my-work'
     | '/people'
@@ -371,6 +381,7 @@ export interface FileRouteTypes {
     | '/'
     | '/invite'
     | '/welcome'
+    | '/finance'
     | '/inbox'
     | '/my-work'
     | '/people'
@@ -408,6 +419,7 @@ export interface FileRouteTypes {
     | '/portal'
     | '/welcome'
     | '/_app/channels'
+    | '/_app/finance'
     | '/_app/inbox'
     | '/_app/my-work'
     | '/_app/people'
@@ -499,6 +511,13 @@ declare module '@tanstack/react-router' {
       path: '/channels'
       fullPath: '/channels'
       preLoaderRoute: typeof AppChannelsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/finance': {
+      id: '/_app/finance'
+      path: '/finance'
+      fullPath: '/finance'
+      preLoaderRoute: typeof AppFinanceRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/inbox': {
@@ -723,6 +742,7 @@ const AppChannelsRouteWithChildren = AppChannelsRoute._addFileChildren(
 
 interface AppRouteChildren {
   AppChannelsRoute: typeof AppChannelsRouteWithChildren
+  AppFinanceRoute: typeof AppFinanceRoute
   AppInboxRoute: typeof AppInboxRoute
   AppMyWorkRoute: typeof AppMyWorkRoute
   AppPeopleRoute: typeof AppPeopleRoute
@@ -740,6 +760,7 @@ interface AppRouteChildren {
 
 const AppRouteChildren: AppRouteChildren = {
   AppChannelsRoute: AppChannelsRouteWithChildren,
+  AppFinanceRoute: AppFinanceRoute,
   AppInboxRoute: AppInboxRoute,
   AppMyWorkRoute: AppMyWorkRoute,
   AppPeopleRoute: AppPeopleRoute,

@@ -13,6 +13,7 @@ import {
   invoiceLabel,
   LinesEditor,
   linesFrom,
+  legWords,
   methodWords,
   readLines,
   RecordPaymentDialog,
@@ -50,7 +51,8 @@ function InvoicePage() {
   return (
     <>
       <Link
-        to="/money"
+        to="/finance"
+        search={{ tab: "invoices" }}
         className="btn btn-glass btn-small w-fit gap-1.5 pr-4 pl-3 text-ink no-underline"
       >
         <Icon name="back" size={16} />
@@ -355,10 +357,59 @@ function Payments({ invoice }: { invoice: Page }) {
               </span>
               <span className="text-[13px] text-muted" suppressHydrationWarning>
                 Received {formatDay(one.receivedOn)}
+                {one.route ? ` · ${one.route}` : ""}
                 {one.reference ? ` · ${one.reference}` : ""} · recorded by {one.recordedBy.name}{" "}
                 {when(one.createdAt)}
               </span>
             </span>
+            {one.legs.length > 0 && (
+              <ol
+                aria-label="Route"
+                className="m-0 mt-2 flex w-full list-none flex-col gap-1 rounded-[18px] bg-[rgb(20_20_22/0.04)] p-3 text-sm"
+              >
+                <li className="flex justify-between gap-3">
+                  <span className="font-semibold">Client paid</span>
+                  <span className="tabular-nums" suppressHydrationWarning>
+                    {formatMoney(one.amountMinor, invoice.currency, false)}
+                  </span>
+                </li>
+                {one.legs.map((leg, at) => (
+                  <li key={at} className="flex justify-between gap-3 text-muted">
+                    <span>
+                      {legWords[leg.kind]}
+                      {leg.account ? ` → ${leg.account}` : ""}
+                      {leg.rate ? ` at ${leg.rate}` : ""}
+                    </span>
+                    <span className="tabular-nums" suppressHydrationWarning>
+                      {leg.kind === "conversion"
+                        ? `${formatMoney(leg.amountMinor, leg.currency, false)} → ${formatMoney(leg.toMinor ?? 0, leg.toCurrency ?? leg.currency, false)}`
+                        : `−${formatMoney(leg.amountMinor, leg.currency, false)}`}
+                    </span>
+                  </li>
+                ))}
+                {one.net && (
+                  <li className="flex justify-between gap-3 border-t border-line pt-1">
+                    <span className="font-semibold">
+                      Landed{one.account ? ` in ${one.account}` : ""}
+                    </span>
+                    <span className="font-semibold tabular-nums" suppressHydrationWarning>
+                      {formatMoney(one.net.amountMinor, one.net.currency, false)}
+                    </span>
+                  </li>
+                )}
+                {one.fxBaseMinor !== null && one.fxBaseMinor !== 0 && (
+                  <li className="flex justify-between gap-3 text-muted">
+                    <span>Exchange {one.fxBaseMinor > 0 ? "gain" : "loss"}, in base</span>
+                    <span className="tabular-nums">
+                      {one.fxBaseMinor > 0 ? "+" : "−"}
+                      {(Math.abs(one.fxBaseMinor) / 100).toLocaleString(undefined, {
+                        minimumFractionDigits: 2,
+                      })}
+                    </span>
+                  </li>
+                )}
+              </ol>
+            )}
           </li>
         ))}
       </ul>
@@ -426,7 +477,11 @@ function InvoiceMissing() {
       <p className="mt-1.5 mb-4 text-[15px] text-muted">
         It may be in another workspace, or money is not yours to see here.
       </p>
-      <Link to="/money" className="btn btn-glass btn-small text-ink no-underline">
+      <Link
+        to="/finance"
+        search={{ tab: "invoices" }}
+        className="btn btn-glass btn-small text-ink no-underline"
+      >
         Money
       </Link>
     </div>
