@@ -121,12 +121,16 @@ function DealPage() {
 
       {closed && <Outcome deal={deal} />}
 
-      <Details
-        // Start the form afresh whenever someone saves the deal, here or elsewhere.
-        key={deal.updatedAt.toISOString()}
-        deal={deal}
-        canReassign={deal.canReassign}
-      />
+      {deal.canChange ? (
+        <Details
+          // Start the form afresh whenever someone saves the deal, here or elsewhere.
+          key={deal.updatedAt.toISOString()}
+          deal={deal}
+          canReassign={deal.canReassign}
+        />
+      ) : (
+        <ReadOnlyDetails deal={deal} />
+      )}
 
       <CloseDealDialog
         closing={closing}
@@ -183,6 +187,39 @@ function Outcome({ deal }: { deal: Deal }) {
         ) : (
           <span className="text-[13px] text-muted">No project yet</span>
         ))}
+    </section>
+  );
+}
+
+/** The deal's details for someone who may see the deal but not change it (deal.manage.*). */
+function ReadOnlyDetails({ deal }: { deal: Deal }) {
+  return (
+    <section aria-label="Details" className="glass glass-card flex flex-col gap-4 p-6">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+        <h2 className="m-0 mr-auto text-[20px] font-bold tracking-[-0.02em]">Details</h2>
+        <span className="text-[15px] font-semibold tabular-nums" suppressHydrationWarning>
+          {formatMoney(deal.valueMinor, deal.currency)}
+        </span>
+        <span className="inline-flex items-center gap-2 text-[15px]">
+          <span className="grid size-7 place-items-center rounded-full bg-ink text-[10px] font-semibold text-white">
+            {initials(deal.owner.name)}
+          </span>
+          {deal.owner.name}
+        </span>
+        {deal.expectedCloseOn && (
+          <span
+            className={`text-[15px] ${deal.overdue ? "font-semibold text-accent-ink" : "text-muted"}`}
+            suppressHydrationWarning
+          >
+            {deal.overdue ? "Overdue · " : "Closes "}
+            {formatDay(deal.expectedCloseOn)}
+          </span>
+        )}
+      </div>
+      <p className="m-0 text-[15px] leading-relaxed whitespace-pre-wrap text-muted [overflow-wrap:anywhere]">
+        {deal.description || "No description."}
+      </p>
+      <p className="m-0 text-[13px] text-muted">You can see this deal but not change it.</p>
     </section>
   );
 }
