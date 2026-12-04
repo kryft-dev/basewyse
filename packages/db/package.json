@@ -9,7 +9,8 @@
     "./permissions": "./src/permissions.ts",
     "./documents": "./src/documents.ts",
     "./countries": "./src/countries.ts",
-    "./currencies": "./src/currencies.ts"
+    "./currencies": "./src/currencies.ts",
+    "./charts": "./src/charts.ts"
   },
   "scripts": {
     "generate": "drizzle-kit generate",

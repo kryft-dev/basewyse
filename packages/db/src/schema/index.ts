@@ -39,7 +39,14 @@ import {
   paymentLeg,
   paymentMethod,
 } from "./money.ts";
-import { financeSettings, fxRate } from "./finance.ts";
+import {
+  entryReceipt,
+  entrySequence,
+  financeSettings,
+  fxRate,
+  periodEvent,
+  periodLock,
+} from "./finance.ts";
 import { auditEvent, partyRestricted, restrictedKind } from "./parties.ts";
 import {
   company,
@@ -120,6 +127,10 @@ export const schema = {
   legKind,
   financeSettings,
   fxRate,
+  entrySequence,
+  periodLock,
+  periodEvent,
+  entryReceipt,
   template,
   templateFile,
   templateKind,

@@ -256,11 +256,23 @@ The double-entry record under every invoice, payment, expense, and payout. Each 
 _Avoid_: books, accounting, general ledger
 
 **Account**:
-A line in the chart of accounts: asset, liability, equity, income, or expense. Never a person's account.
+A line in the chart of accounts: asset, liability, equity, income, or expense, named by a colon path such as `Expenses:Hosting`. The chart starts from a template and is edited by people with `ledger.accounts.manage`; an account is archived, never deleted. A sensitive account (partner capital, draws) shows only to members with `ledger.view.equity`.
 _Avoid_: category, bucket
 
+**Receipt**:
+The source document behind a journal entry or an expense: a vendor's invoice, a bank's confirmation. Stored with its SHA-256. An account may require one, and then nothing posts to it without one.
+_Avoid_: attachment, proof, voucher
+
+**Closed month**:
+A month of the ledger locked with a hash of its entries: nothing more posts dated in it. Reopening it needs `period.reopen` (owners) and a reason, and both are kept.
+_Avoid_: locked period, finalised month
+
+**Customer advance**:
+An invoice paid ahead of the work. A workspace books advances as income when sent, or as a liability until the work is delivered and the advance is recognised.
+_Avoid_: deposit, prepayment
+
 **Journal entry**:
-One balanced posting to the ledger. Never edited; a wrong one is reversed by a new one.
+One balanced posting to the ledger, with a code numbered per month (`JE-2026-12-001`), a memo, a payee and its receipts. Never edited; a wrong one is reversed by a new one.
 _Avoid_: transaction, adjustment (an adjustment is an entry with no source)
 
 **Pay rule**:

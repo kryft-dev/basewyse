@@ -252,3 +252,189 @@ describe("payment routes", () => {
     ).toBe("FORBIDDEN");
   });
 });
+
+describe("the ledger's chart, entries and months", () => {
+  it("seeds an editable chart, posts manual entries and reverses them", async () => {
+    const { owner } = await pakistaniAgency();
+    expect((await owner.ledger.accounts.seed({ template: "agency_pk" })).added).toBeGreaterThan(20);
+    // Seeding again adds nothing.
+    expect((await owner.ledger.accounts.seed({ template: "agency_pk" })).added).toBe(0);
+    const accounts = await owner.ledger.accounts.list();
+    const bank = accounts.find((one) => one.code === "bank")!;
+    const legal = accounts.find((one) => one.code === "exp:legal")!;
+    const hosting = accounts.find((one) => one.code === "exp:hosting")!;
+    const renamed = await owner.ledger.accounts.update({ id: bank.id, path: "Assets:Bank:Main" });
+    expect(renamed.path).toBe("Assets:Bank:Main");
+    expect(
+      await errorCode(owner.ledger.accounts.update({ id: bank.id, path: "Income:Bank" })),
+    ).toBe("BAD_REQUEST");
+    const card = await owner.ledger.accounts.create({ path: "Liabilities:Card", cash: true });
+    expect(card.kind).toBe("liability");
+
+    // Hosting needs a receipt; legal is made not to.
+    await owner.ledger.accounts.update({ id: legal.id, receiptRequired: false });
+    const lines = (account: string) => [
+      { accountId: account, currency: "PKR", amountMinor: 150_000 },
+      { accountId: card.id, currency: "PKR", amountMinor: -150_000 },
+    ];
+    expect(
+      await errorCode(
+        owner.ledger.post({ postedOn: day(0), memo: "Server", lines: lines(hosting.id) }),
+      ),
+    ).toBe("BAD_REQUEST");
+    const withReceipt = await owner.ledger.post({
+      postedOn: day(0),
+      memo: "Server",
+      payee: "A host",
+      lines: lines(hosting.id),
+      receipts: [new File(["%PDF-1.4 receipt"], "server.pdf", { type: "application/pdf" })],
+    });
+    expect(withReceipt.code).toMatch(/^JE-\d{4}-\d{2}-\d{3}$/);
+    expect(withReceipt.receipts).toHaveLength(1);
+    expect(withReceipt.missingReceipt).toBe(false);
+    const advice = await owner.ledger.post({
+      postedOn: day(0),
+      memo: "Advice",
+      lines: lines(legal.id),
+    });
+
+    // A USD charge on a PKR card, recorded as the exact PKR settled.
+    const usd = await owner.ledger.post({
+      postedOn: day(0),
+      memo: "Domain",
+      lines: [
+        { accountId: legal.id, currency: "USD", amountMinor: 1081 },
+        { accountId: card.id, currency: "PKR", amountMinor: -301_587 },
+      ],
+    });
+    expect(usd.lines.find((one) => one.currency === "USD")?.baseMinor).toBe(301_587);
+
+    const reversed = await owner.ledger.reverse({ id: advice.id, reason: "Posted twice" });
+    expect(reversed.reversesId).toBe(advice.id);
+    expect(reversed.lines.map((one) => one.amountMinor).toSorted((a, b) => a - b)).toEqual([
+      -150_000, 150_000,
+    ]);
+    expect(await errorCode(owner.ledger.reverse({ id: advice.id, reason: "Again" }))).toBe(
+      "CONFLICT",
+    );
+    expect((await owner.ledger.entries.get({ id: advice.id })).reversedById).toBe(reversed.id);
+    // An unbalanced entry never posts.
+    expect(
+      await errorCode(
+        owner.ledger.post({
+          postedOn: day(0),
+          memo: "Off",
+          lines: [
+            { accountId: legal.id, currency: "PKR", amountMinor: 100 },
+            { accountId: card.id, currency: "PKR", amountMinor: -99 },
+          ],
+        }),
+      ),
+    ).toBe("BAD_REQUEST");
+  });
+
+  it("closes a month with a hash, refuses posting in it, and reopens only with a reason", async () => {
+    const { owner, join } = await pakistaniAgency();
+    await owner.ledger.accounts.seed({ template: "agency" });
+    const accounts = await owner.ledger.accounts.list();
+    const bank = accounts.find((one) => one.code === "bank")!;
+    const capital = accounts.find((one) => one.code === "capital")!;
+    const lastMonth = new Date();
+    lastMonth.setUTCDate(1);
+    lastMonth.setUTCMonth(lastMonth.getUTCMonth() - 1);
+    const early = lastMonth.toISOString().slice(0, 10);
+    const month = early.slice(0, 7);
+    const entry = {
+      postedOn: early,
+      memo: "Capital paid in",
+      lines: [
+        { accountId: bank.id, currency: "PKR", amountMinor: 5_000_000 },
+        { accountId: capital.id, currency: "PKR", amountMinor: -5_000_000 },
+      ],
+    };
+    await owner.ledger.post(entry);
+    const bookkeeper = await join("keeper", ["bookkeeper"]);
+    const cfo = await join("cfo", ["cfo"]);
+    expect(await errorCode(bookkeeper.api.period.close({ month }))).toBe("FORBIDDEN");
+    const closed = await cfo.api.period.close({ month });
+    expect(closed).toMatchObject({ closed: true, changed: false, entries: 1 });
+    expect(closed.sha256).toMatch(/^[0-9a-f]{64}$/);
+    // Nothing more posts in it, through the API or straight into the database.
+    expect(await errorCode(owner.ledger.post(entry))).toBe("CONFLICT");
+    expect(await errorCode(cfo.api.period.close({ month }))).toBe("CONFLICT");
+    // Reopening is the owner's, with a reason.
+    expect(await errorCode(cfo.api.period.reopen({ month, reason: "Missed a bill" }))).toBe(
+      "FORBIDDEN",
+    );
+    expect(await errorCode(owner.period.reopen({ month, reason: "" }))).toBe("BAD_REQUEST");
+    const reopened = await owner.period.reopen({ month, reason: "Missed a bill" });
+    expect(reopened.closed).toBe(false);
+    expect(reopened.history.map((one) => [one.action, one.reason])).toEqual([
+      ["close", ""],
+      ["reopen", "Missed a bill"],
+    ]);
+    await owner.ledger.post(entry);
+    // Closing again keeps a new hash, since the month changed.
+    expect((await cfo.api.period.close({ month })).sha256).not.toBe(closed.sha256);
+  });
+
+  it("hides sensitive accounts and their lines from a bookkeeper", async () => {
+    const { owner, join } = await pakistaniAgency();
+    await owner.ledger.accounts.seed({ template: "agency" });
+    const accounts = await owner.ledger.accounts.list();
+    const bank = accounts.find((one) => one.code === "bank")!;
+    const draws = accounts.find((one) => one.code === "draws")!;
+    expect(draws.sensitive).toBe(true);
+    const drawn = await owner.ledger.post({
+      postedOn: day(0),
+      memo: "Partner draw",
+      lines: [
+        { accountId: draws.id, currency: "PKR", amountMinor: 100_000 },
+        { accountId: bank.id, currency: "PKR", amountMinor: -100_000 },
+      ],
+    });
+    const bookkeeper = await join("keeper", ["bookkeeper"]);
+    const seen = await bookkeeper.api.ledger.accounts.list();
+    expect(seen.some((one) => one.sensitive)).toBe(false);
+    expect(seen.find((one) => one.code === "bank")?.baseMinor).toBe(-100_000);
+    const entry = await bookkeeper.api.ledger.entries.get({ id: drawn.id });
+    expect(entry.lines.map((one) => one.path)).toEqual(["Assets:Bank"]);
+    // Nor can they post to one.
+    expect(
+      await errorCode(
+        bookkeeper.api.ledger.post({
+          postedOn: day(0),
+          memo: "Sneak",
+          lines: [
+            { accountId: draws.id, currency: "PKR", amountMinor: 1 },
+            { accountId: bank.id, currency: "PKR", amountMinor: -1 },
+          ],
+        }),
+      ),
+    ).toBe("BAD_REQUEST");
+  });
+
+  it("books an advance as a liability until it is recognised, when set to", async () => {
+    const { owner, oro, ws } = await pakistaniAgency();
+    await owner.finance.setup({ advances: "liability" });
+    const draft = await owner.invoice.create({
+      companyId: oro.id,
+      currency: "PKR",
+      advance: true,
+      lines: [{ description: "Deposit", quantity: 1, unitPriceMinor: 500_000 }],
+    });
+    await owner.invoice.send({ id: draft.id });
+    const held = (await linesOf(ws.id)).filter((one) => one.code === "advances");
+    expect(held.map((one) => one.amountMinor)).toEqual([-500_000]);
+    const page = await owner.invoice.recognise({ id: draft.id });
+    expect(page.recognisedAt).not.toBeNull();
+    const after = await linesOf(ws.id);
+    expect(
+      after.filter((one) => one.code === "advances").reduce((a, b) => a + b.amountMinor, 0),
+    ).toBe(0);
+    expect(
+      after.filter((one) => one.code === "income").reduce((a, b) => a + b.amountMinor, 0),
+    ).toBe(-500_000);
+    expect(await errorCode(owner.invoice.recognise({ id: draft.id }))).toBe("CONFLICT");
+  });
+});

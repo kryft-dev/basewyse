@@ -708,6 +708,49 @@ describe("the access matrix for client members", () => {
       ["fx.list", () => errorCode(api.fx.list())],
       ["fx.set", () => errorCode(api.fx.set({ currency: "EUR", on: "2026-01-01", rate: "1.1" }))],
       ["fx.remove", () => errorCode(api.fx.remove({ id: f.x.id }))],
+      ["ledger.accounts.list", () => errorCode(api.ledger.accounts.list())],
+      ["ledger.accounts.seed", () => errorCode(api.ledger.accounts.seed({}))],
+      [
+        "ledger.accounts.create",
+        () => errorCode(api.ledger.accounts.create({ path: "Assets:Mine" })),
+      ],
+      [
+        "ledger.accounts.update",
+        () => errorCode(api.ledger.accounts.update({ id: f.x.id, name: "X" })),
+      ],
+      ["ledger.entries.list", () => errorCode(api.ledger.entries.list())],
+      ["ledger.entries.get", () => errorCode(api.ledger.entries.get({ id: f.x.id }))],
+      [
+        "ledger.post",
+        () =>
+          errorCode(
+            api.ledger.post({
+              postedOn: "2026-01-01",
+              memo: "Mine",
+              lines: [
+                { accountId: f.x.id, currency: "USD", amountMinor: 1 },
+                { accountId: f.x.id, currency: "USD", amountMinor: -1 },
+              ],
+            }),
+          ),
+      ],
+      ["ledger.reverse", () => errorCode(api.ledger.reverse({ id: f.x.id, reason: "Mine" }))],
+      [
+        "ledger.receipts.add",
+        () =>
+          errorCode(
+            api.ledger.receipts.add({
+              id: f.x.id,
+              files: [new File(["x"], "x.pdf", { type: "application/pdf" })],
+            }),
+          ),
+      ],
+      ["ledger.receipts.get", () => errorCode(api.ledger.receipts.get({ id: f.x.id }))],
+      ["ledger.receipts.remove", () => errorCode(api.ledger.receipts.remove({ id: f.x.id }))],
+      ["period.list", () => errorCode(api.period.list())],
+      ["period.close", () => errorCode(api.period.close({ month: "2026-01" }))],
+      ["period.reopen", () => errorCode(api.period.reopen({ month: "2026-01", reason: "Mine" }))],
+      ["invoice.recognise", () => errorCode(api.invoice.recognise({ id: f.xInvoice.id }))],
       // FINANCE-MATRIX-END
       // Last: signing up switches the active workspace to the new one.
       ["workspace.create", () => errorCode(api.workspace.create({ name: "Mia's own" }))],

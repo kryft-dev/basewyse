@@ -154,18 +154,17 @@ const DEFINITIONS = {
   // Ledger and reports
   "ledger.view": { area: "ledger", label: "Read the ledger" },
   "ledger.view.equity": { area: "ledger", label: "Read partner capital, draws and pay" },
-  "ledger.post": { area: "ledger", label: "Post and reverse journal entries", reserved: true },
+  "ledger.post": { area: "ledger", label: "Post and reverse journal entries" },
   "ledger.accounts.manage": {
     area: "ledger",
     label: "Set up the books and change the chart of accounts",
   },
   "fx.rates.manage": { area: "ledger", label: "Set exchange rates" },
   "tax.manage": { area: "ledger", label: "Manage tax", reserved: true },
-  "period.close": { area: "ledger", label: "Close a month", reserved: true },
+  "period.close": { area: "ledger", label: "Close a month" },
   "period.reopen": {
     area: "ledger",
     label: "Reopen a closed month",
-    reserved: true,
     ownerOnly: true,
   },
   "reports.financial.view": { area: "ledger", label: "Read financial reports", reserved: true },

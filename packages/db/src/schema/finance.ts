@@ -2,11 +2,15 @@
 // books need beyond the ledger itself (money.ts). See docs/adr/0001, amended for base currency.
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   check,
   date,
   foreignKey,
+  index,
+  integer,
   numeric,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -14,6 +18,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 import { membership, workspace } from "./auth.ts";
+import { journalEntry } from "./money.ts";
 import { inWorkspace, notForClients, forStaff, scopeOf } from "./rls.ts";
 
 const id = () =>
@@ -89,5 +94,132 @@ export const fxRate = pgTable(
     inWorkspace("fx_rate_in_workspace", t.workspaceId),
     notForClients("fx_rate_client"),
     forStaff("fx_rate_staff", seesBooks),
+  ],
+);
+
+/** Who may read the whole ledger. */
+const seesLedger = sql`${scopeOf("ledger")} = 'all'`;
+
+/**
+ * The last entry code given out in a month. Posting takes the next under this row's lock, in the
+ * same transaction, so codes within a month have no gaps: `JE-2026-12-001`, `-002`, …
+ */
+export const entrySequence = pgTable(
+  "entry_sequence",
+  {
+    workspaceId: workspaceId(),
+    month: date("month", { mode: "string" }).notNull(),
+    lastNumber: integer("last_number").notNull(),
+  },
+  (t) => [
+    primaryKey({ name: "entry_sequence_pkey", columns: [t.workspaceId, t.month] }),
+    inWorkspace("entry_sequence_in_workspace", t.workspaceId),
+    notForClients("entry_sequence_client"),
+    // Whoever posts (sending an invoice, recording a payment, approving an expense) takes a code.
+    forStaff("entry_sequence_staff", sql`true`),
+  ],
+);
+
+/**
+ * A closed month (CONTEXT.md, Closed month): nothing may be posted dated in it, and its entries'
+ * hash is kept, so anyone can check later that nothing in it changed. Reopening removes the row
+ * and records why in `period_event`.
+ */
+export const periodLock = pgTable(
+  "period_lock",
+  {
+    workspaceId: workspaceId(),
+    /** The first day of the month. */
+    month: date("month", { mode: "string" }).notNull(),
+    /** SHA-256 of the month's entries and lines as `period_hash` writes them, in hex. */
+    sha256: text("sha256").notNull(),
+    closedById: uuid("closed_by_id").notNull(),
+    closedAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ name: "period_lock_pkey", columns: [t.workspaceId, t.month] }),
+    check("period_lock_month_check", sql`extract(day from ${t.month}) = 1`),
+    foreignKey({
+      name: "period_lock_closed_by_fk",
+      columns: [t.workspaceId, t.closedById],
+      foreignColumns: [membership.workspaceId, membership.id],
+    }),
+    inWorkspace("period_lock_in_workspace", t.workspaceId),
+    notForClients("period_lock_client"),
+    // Everyone who posts must know a month is closed; only the API decides who closes it.
+    forStaff("period_lock_staff", sql`true`),
+  ],
+);
+
+/** Every close and reopen of a month, with its hash and, for a reopen, why. Never changed. */
+export const periodEvent = pgTable(
+  "period_event",
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    month: date("month", { mode: "string" }).notNull(),
+    action: text("action").notNull(),
+    sha256: text("sha256").notNull(),
+    reason: text("reason").default("").notNull(),
+    byId: uuid("by_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("period_event_month_idx").on(t.workspaceId, t.month),
+    check("period_event_action_check", sql`${t.action} in ('close', 'reopen')`),
+    check(
+      "period_event_reason_check",
+      sql`${t.action} = 'close' or char_length(btrim(${t.reason})) > 0`,
+    ),
+    foreignKey({
+      name: "period_event_by_fk",
+      columns: [t.workspaceId, t.byId],
+      foreignColumns: [membership.workspaceId, membership.id],
+    }),
+    inWorkspace("period_event_in_workspace", t.workspaceId),
+    notForClients("period_event_client"),
+    forStaff("period_event_staff", seesLedger, sql`true`),
+  ],
+);
+
+/**
+ * A receipt (CONTEXT.md): the source document behind a journal entry, such as a vendor's invoice
+ * or a bank's confirmation. Its bytes are in the file store under `storage_key` with their
+ * SHA-256; an imported entry may name a receipt whose file was not brought in (`storage_key`
+ * null), which shows as missing. Added and removed only while the entry's month is open.
+ */
+export const entryReceipt = pgTable(
+  "entry_receipt",
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    entryId: uuid("entry_id").notNull(),
+    fileName: text("file_name").notNull(),
+    contentType: text("content_type").default("application/octet-stream").notNull(),
+    size: bigint("size", { mode: "number" }).default(0).notNull(),
+    sha256: text("sha256"),
+    storageKey: text("storage_key"),
+    uploadedById: uuid("uploaded_by_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("entry_receipt_entry_idx").on(t.workspaceId, t.entryId),
+    check("entry_receipt_file_check", sql`(${t.storageKey} is null) = (${t.sha256} is null)`),
+    foreignKey({
+      name: "entry_receipt_entry_fk",
+      columns: [t.workspaceId, t.entryId],
+      foreignColumns: [journalEntry.workspaceId, journalEntry.id],
+    }),
+    foreignKey({
+      name: "entry_receipt_uploaded_by_fk",
+      columns: [t.workspaceId, t.uploadedById],
+      foreignColumns: [membership.workspaceId, membership.id],
+    }),
+    inWorkspace("entry_receipt_in_workspace", t.workspaceId),
+    notForClients("entry_receipt_client"),
+    forStaff(
+      "entry_receipt_staff",
+      sql`exists (select 1 from "journal_entry" e where e."id" = ${t.entryId})`,
+    ),
   ],
 );

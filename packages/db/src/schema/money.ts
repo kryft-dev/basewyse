@@ -338,6 +338,13 @@ export const invoice = pgTable(
     issuedOn: date("issued_on", { mode: "string" }),
     dueOn: date("due_on", { mode: "string" }),
     notes: text("notes").default("").notNull(),
+    /**
+     * Paid ahead of the work (CONTEXT.md, Customer advance): with the workspace's advances set to
+     * liability, sending it credits customer advances instead of income, until it is recognised.
+     */
+    advance: boolean("advance").default(false).notNull(),
+    /** When an advance was recognised as income. */
+    recognisedAt: timestamp("recognised_at", { withTimezone: true }),
     /** The sum of its lines, kept as they change and frozen once it is sent. */
     totalMinor: bigint("total_minor", { mode: "number" }).default(0).notNull(),
     createdById: uuid("created_by_id").notNull(),

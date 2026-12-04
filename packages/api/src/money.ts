@@ -155,6 +155,10 @@ const Entry = z.object({
 
 const InvoicePage = InvoiceSummary.extend({
   notes: z.string(),
+  /** Paid ahead of the work (CONTEXT.md, Customer advance). */
+  advance: z.boolean(),
+  /** When an advance booked as a liability was recognised as income. */
+  recognisedAt: z.date().nullable(),
   lines: z.array(Line),
   payments: z.array(Payment),
   /** What it posted to the ledger, oldest first. */
@@ -324,6 +328,8 @@ export async function loadPage(tx: Transaction, invoiceId: string): Promise<Invo
   const [row] = await tx
     .select({
       notes: invoice.notes,
+      advance: invoice.advance,
+      recognisedAt: invoice.recognisedAt,
       voidedAt: invoice.voidedAt,
       voidReason: invoice.voidReason,
       createdById: invoice.createdById,
@@ -428,6 +434,8 @@ export async function loadPage(tx: Transaction, invoiceId: string): Promise<Invo
   return {
     ...summary,
     notes: row.notes,
+    advance: row.advance,
+    recognisedAt: row.recognisedAt,
     voidedAt: row.voidedAt,
     voidReason: row.voidReason,
     from: row.from,
@@ -755,6 +763,8 @@ export const invoiceProcedures = {
         issuedOn: Day.nullable().optional(),
         dueOn: Day.nullable().optional(),
         notes: Notes.optional(),
+        /** Paid ahead of the work: booked as a liability if the workspace says so. */
+        advance: z.boolean().optional(),
         lines: z.array(LineInput).max(200).default([]),
       }),
     )
@@ -773,6 +783,7 @@ export const invoiceProcedures = {
             issuedOn: input.issuedOn ?? null,
             dueOn: input.dueOn ?? null,
             notes: input.notes ?? "",
+            advance: input.advance ?? false,
             createdById: context.membership.id,
           })
           .returning({ id: invoice.id });
@@ -793,6 +804,7 @@ export const invoiceProcedures = {
         issuedOn: Day.nullable().optional(),
         dueOn: Day.nullable().optional(),
         notes: Notes.optional(),
+        advance: z.boolean().optional(),
         lines: z.array(LineInput).max(200).optional(),
       }),
     )
@@ -884,12 +896,85 @@ export const invoiceProcedures = {
               amountMinor: row.totalMinor,
             },
             {
-              accountId: await accountFor(tx, context, "income"),
+              // An advance is owed back as work until it is delivered, if the workspace books
+              // advances as a liability (CONTEXT.md, Customer advance).
+              accountId: await accountFor(
+                tx,
+                context,
+                row.advance &&
+                  (await settingsOf(tx, context, row.currency)).advances === "liability"
+                  ? "advances"
+                  : "income",
+              ),
               currency: row.currency,
               amountMinor: -row.totalMinor,
             },
           ],
         });
+        return row.id;
+      }),
+    ),
+
+  /**
+   * Recognises an advance as income once its work is delivered: moves what it credited to
+   * customer advances over to income, at the value it was booked at. Only for an advance booked
+   * as a liability, once.
+   */
+  recognise: moneyStep("ledger.post")
+    .route({
+      method: "POST",
+      path: "/invoices/{id}/recognise",
+      summary: "Recognise an advance as income",
+    })
+    .input(z.object({ id: z.uuid(), on: Day.optional() }))
+    .output(InvoicePage)
+    .handler(({ input, context }) =>
+      changeInvoice(context, async (tx) => {
+        const row = await lockInvoice(tx, input.id);
+        if (row.status !== "sent" || !row.advance || row.recognisedAt) {
+          throw new ORPCError("CONFLICT", {
+            message: "Only a sent advance not yet recognised can be recognised.",
+          });
+        }
+        const held = await tx
+          .select({
+            accountId: journalLine.accountId,
+            currency: journalLine.currency,
+            amountMinor: journalLine.amountMinor,
+            baseMinor: journalLine.baseMinor,
+          })
+          .from(journalLine)
+          .innerJoin(journalEntry, eq(journalEntry.id, journalLine.entryId))
+          .innerJoin(ledgerAccount, eq(ledgerAccount.id, journalLine.accountId))
+          .where(and(eq(journalEntry.invoiceId, row.id), eq(ledgerAccount.code, "advances")));
+        const amount = held.reduce((sum, one) => sum + one.amountMinor, 0);
+        const base = held.reduce((sum, one) => sum + one.baseMinor, 0);
+        if (held.length === 0 || amount === 0) {
+          throw new ORPCError("CONFLICT", {
+            message: "This advance was booked as income when it was sent.",
+          });
+        }
+        await post(tx, context, {
+          postedOn: input.on ?? (await today(tx)),
+          memo: `${invoiceLabel(row.number ?? 0)} delivered: advance recognised as income`,
+          source: "invoice",
+          invoiceId: row.id,
+          lines: [
+            {
+              accountId: held[0].accountId,
+              currency: row.currency,
+              amountMinor: -amount,
+              baseMinor: -base,
+            },
+            {
+              accountId: await accountFor(tx, context, "income"),
+              currency: row.currency,
+              amountMinor: amount,
+              baseMinor: base,
+            },
+          ],
+        });
+        await tx.update(invoice).set({ recognisedAt: new Date() }).where(eq(invoice.id, row.id));
         return row.id;
       }),
     ),

@@ -8,6 +8,7 @@ import { createGeneralChannel } from "./channels.ts";
 import { channelProcedures, MentionItem, mentionsFor, messageProcedures } from "./chat.ts";
 import { brandProcedures } from "./brand.ts";
 import { financeProcedures, fxProcedures } from "./finance.ts";
+import { ledgerProcedures, periodProcedures } from "./books.ts";
 import { invitationProcedures, listPeople } from "./invitations.ts";
 import { removeMember } from "./members.ts";
 import { portalProcedures } from "./portal.ts";
@@ -268,6 +269,8 @@ export const router = {
   payment: paymentProcedures,
   finance: financeProcedures,
   fx: fxProcedures,
+  ledger: ledgerProcedures,
+  period: periodProcedures,
   template: templateProcedures,
   party: partyProcedures,
   audit: auditProcedures,
