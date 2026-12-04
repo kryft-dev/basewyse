@@ -1,5 +1,6 @@
 import { BlurTargetView } from "expo-blur";
 import { router } from "expo-router";
+import type { Href } from "expo-router";
 import { TabList, TabSlot, TabTrigger, Tabs } from "expo-router/ui";
 import type { TabTriggerSlotProps } from "expo-router/ui";
 import { useRef } from "react";
@@ -13,19 +14,33 @@ import { Glass } from "./glass";
 import { Icon } from "./icon";
 import type { IconName } from "./icon";
 
-const tabs = [
+export interface GlassTab {
+  name: string;
+  href: Href;
+  label: string;
+  icon: IconName;
+}
+
+const staffTabs = [
   { name: "index", href: "/", label: "Inbox", icon: "inbox" },
   { name: "my-work", href: "/my-work", label: "My work", icon: "check" },
   { name: "chat", href: "/chat", label: "Chat", icon: "chat" },
   { name: "money", href: "/money", label: "Money", icon: "money" },
-] as const satisfies ReadonlyArray<{ name: string; href: string; label: string; icon: IconName }>;
+] as const satisfies ReadonlyArray<GlassTab>;
 
 /**
  * Android's tab bar: a floating glass pill with the orange New button beside it, drawn by us
  * over the screens (ADR 0013). The screens are the blur target, so on Android 12 and later the
  * bar frosts what scrolls under it.
  */
-export function GlassTabs() {
+export function GlassTabs({
+  tabs = staffTabs,
+  newTask = true,
+}: {
+  tabs?: ReadonlyArray<GlassTab>;
+  /** The orange New button beside the bar. The portal has none. */
+  newTask?: boolean;
+}) {
   const insets = useSafeAreaInsets();
   const target = useRef<ComponentRef<typeof View>>(null);
 
@@ -48,14 +63,16 @@ export function GlassTabs() {
             </TabTrigger>
           ))}
         </Glass>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="New task"
-          onPress={() => router.push("/new-task")}
-          style={({ pressed }) => [styles.fab, pressed ? styles.fabPressed : null]}
-        >
-          <Icon name="plus" size={26} strokeWidth={2.2} color={colors.ink} />
-        </Pressable>
+        {newTask ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="New task"
+            onPress={() => router.push("/new-task")}
+            style={({ pressed }) => [styles.fab, pressed ? styles.fabPressed : null]}
+          >
+            <Icon name="plus" size={26} strokeWidth={2.2} color={colors.ink} />
+          </Pressable>
+        ) : null}
       </View>
     </Tabs>
   );

@@ -35,7 +35,7 @@ const SAME_RUN = 5 * 60_000;
 /** One channel: its messages, newest at the bottom, live over the socket, and a composer. */
 export default function ChannelScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { api } = useSession();
+  const { api, client } = useSession();
   const inbox = useInbox();
   const insets = useSafeAreaInsets();
   const me = inbox.membershipId;
@@ -48,13 +48,23 @@ export default function ChannelScreen() {
   const newest = history.messages.at(-1)?.id;
   const keyboardUp = useKeyboardUp();
 
-  // Looking at a channel reads it: its unread count and its mentions in the Inbox clear.
+  // Looking at a channel reads it: its unread count and its mentions in the Inbox clear. Each
+  // newest message is marked once: marking sends `channel.read`, which refetches the channel,
+  // and that must not mark it again.
+  const marked = useRef<string | null>(null);
+  const unread = (channel?.unreadCount ?? 0) + (channel?.mentionCount ?? 0);
+  const loaded = channel !== undefined && channel !== null;
   useEffect(() => {
-    if (!api || !channel || newest === undefined) {
+    if (!api || !loaded || newest === undefined) {
       return;
     }
+    const mark = `${id}:${newest}`;
+    if (unread === 0 && marked.current === mark) {
+      return;
+    }
+    marked.current = mark;
     void api.channel.markRead({ id }).catch(() => undefined);
-  }, [api, channel, id, newest]);
+  }, [api, loaded, id, newest, unread]);
 
   function act(message: Message) {
     Alert.alert("Your message", undefined, [
@@ -106,12 +116,11 @@ export default function ChannelScreen() {
           </View>
         </View>
 
-        {channel?.kind === "client" ? (
+        {channel?.kind === "client" && !client ? (
           <Glass radius={18} style={styles.clientNote}>
             <Icon name="person" size={16} color={colors.accentText} />
             <Text style={styles.clientNoteText}>
-              {channel.company?.name ?? "The client"}’s people will read this channel once the
-              portal opens.
+              {channel.company?.name ?? "The client"}’s people read this channel in their portal.
             </Text>
           </Glass>
         ) : null}

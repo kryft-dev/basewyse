@@ -10,7 +10,7 @@ import { colors } from "@/lib/theme";
 
 /** Who is signed in, to which workspace on which instance, and the way out. */
 export default function Profile() {
-  const { me, workspace, instance, signOut } = useSession();
+  const { me, workspace, instance, signOut, client } = useSession();
   const [busy, setBusy] = useState(false);
 
   return (
@@ -20,24 +20,28 @@ export default function Profile() {
         <Row label="Workspace" value={workspace?.name ?? ""} />
         <Row label="Basewyse address" value={instance ?? ""} last />
       </View>
-      <Button
-        variant="glass"
-        label="Projects"
-        icon={<Icon name="projects" size={20} />}
-        onPress={() => {
-          router.back();
-          router.push("/projects");
-        }}
-      />
-      <Button
-        variant="glass"
-        label="Pipeline"
-        icon={<Icon name="pipeline" size={20} />}
-        onPress={() => {
-          router.back();
-          router.push("/pipeline");
-        }}
-      />
+      {client ? null : (
+        <>
+          <Button
+            variant="glass"
+            label="Projects"
+            icon={<Icon name="projects" size={20} />}
+            onPress={() => {
+              router.back();
+              router.push("/projects");
+            }}
+          />
+          <Button
+            variant="glass"
+            label="Pipeline"
+            icon={<Icon name="pipeline" size={20} />}
+            onPress={() => {
+              router.back();
+              router.push("/pipeline");
+            }}
+          />
+        </>
+      )}
       <Button
         variant="glass"
         label="Sign out"

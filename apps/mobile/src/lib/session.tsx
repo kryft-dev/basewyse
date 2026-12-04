@@ -25,6 +25,8 @@ interface SessionValue {
   instance: string | null;
   me: Me | null;
   workspace: Workspace | null;
+  /** A client member in the active workspace, who gets the portal instead of the agency's tabs. */
+  client: boolean;
   /** Set while the app spends a sign-in link it was opened with. */
   verifying: boolean;
   /** Why the last sign-in link or load failed, in words a person can act on. */
@@ -36,6 +38,10 @@ interface SessionValue {
   signOut: () => Promise<void>;
   reload: () => Promise<void>;
 }
+
+/** Client members see the portal; owners, admins and staff do the work (CONTEXT.md, Role). */
+export const isClientRole = (role: string) =>
+  !role.split(",").some((one) => ["owner", "admin", "staff"].includes(one.trim()));
 
 const SessionContext = createContext<SessionValue | null>(null);
 
@@ -91,6 +97,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (!active && workspaces.length > 0) {
         active = workspaces[0];
         await current.api.workspace.setActive({ workspaceId: active.id });
+        // `me` names the membership in the active workspace, which has just changed.
+        setMe(await current.api.me());
       }
       setWorkspace(active);
       setError(null);
@@ -228,6 +236,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         instance: connection?.instance ?? null,
         me,
         workspace,
+        client: workspace ? isClientRole(workspace.role) : false,
         verifying,
         error,
         api: connection?.api ?? null,

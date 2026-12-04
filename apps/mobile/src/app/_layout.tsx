@@ -25,7 +25,7 @@ const overlay = {
 } as const;
 
 function RootStack() {
-  const { status, workspace } = useSession();
+  const { status, workspace, client } = useSession();
 
   useEffect(() => {
     if (status !== "loading") {
@@ -51,15 +51,22 @@ function RootStack() {
         <Stack.Protected guard={status === "no-workspace"}>
           <Stack.Screen name="workspace" />
         </Stack.Protected>
+        {/* A client member gets the portal: their company's projects, invoices and client channels. */}
+        <Stack.Protected guard={status === "ready" && client}>
+          <Stack.Screen name="portal" />
+          <Stack.Screen name="invoices/[id]" />
+        </Stack.Protected>
         <Stack.Protected guard={status === "ready"}>
+          <Stack.Screen name="profile" options={overlay} />
+          <Stack.Screen name="channels/[id]" />
+        </Stack.Protected>
+        <Stack.Protected guard={status === "ready" && !client}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="new-task" options={overlay} />
-          <Stack.Screen name="profile" options={overlay} />
           <Stack.Screen name="projects/index" />
           <Stack.Screen name="projects/[id]" />
           <Stack.Screen name="pipeline/index" />
           <Stack.Screen name="pipeline/[id]" options={overlay} />
-          <Stack.Screen name="channels/[id]" />
           <Stack.Screen name="money/[id]" />
           <Stack.Screen name="money/pay" options={overlay} />
         </Stack.Protected>

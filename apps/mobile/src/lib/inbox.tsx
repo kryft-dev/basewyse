@@ -47,7 +47,7 @@ export function useInbox() {
  * workspace id, so switching workspace starts it afresh.
  */
 export function InboxProvider({ children }: { children: ReactNode }) {
-  const { api } = useSession();
+  const { api, client, me } = useSession();
   const [items, setItems] = useState<Array<InboxItem>>([]);
   const [waitingOnOthers, setWaitingOnOthers] = useState<Array<InboxItem>>([]);
   const [mentions, setMentions] = useState<Array<MentionItem>>([]);
@@ -78,6 +78,10 @@ export function InboxProvider({ children }: { children: ReactNode }) {
       return;
     }
     const call = ++latest.current;
+    // Client members have no Inbox: they need only their membership (below).
+    if (client) {
+      return;
+    }
     try {
       const inbox = await api.inbox.list();
       if (call === latest.current) {
@@ -99,7 +103,7 @@ export function InboxProvider({ children }: { children: ReactNode }) {
         setLoaded(true);
       }
     }
-  }, [api]);
+  }, [api, client]);
 
   useEffect(() => {
     void fetchInbox();
@@ -160,8 +164,8 @@ export function InboxProvider({ children }: { children: ReactNode }) {
         mentions,
         invoices,
         onChange,
-        membershipId,
-        loaded,
+        membershipId: client ? (me?.membership?.id ?? null) : membershipId,
+        loaded: client || loaded,
         refreshing,
         error,
         socket,

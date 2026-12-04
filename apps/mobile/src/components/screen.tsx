@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useSession } from "@/lib/session";
 import { colors } from "@/lib/theme";
 
 import { Background } from "./background";
@@ -35,6 +36,8 @@ interface ScreenProps {
 /** A tab's page: the logo and actions on glass, a large title, and scrolling content. */
 export function Screen({ title, overline, back, children, refreshing, onRefresh }: ScreenProps) {
   const insets = useSafeAreaInsets();
+  // Client members make no tasks.
+  const { client } = useSession();
   return (
     <Background>
       <ScrollView
@@ -75,7 +78,7 @@ export function Screen({ title, overline, back, children, refreshing, onRefresh 
             </Glass>
           )}
           <Glass radius={22} style={styles.actions}>
-            {Platform.OS === "ios" ? (
+            {Platform.OS === "ios" && !client ? (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="New task"
