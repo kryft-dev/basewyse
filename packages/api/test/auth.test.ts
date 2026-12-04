@@ -1,4 +1,10 @@
-import { checkAuthSecret, createAuth, EXAMPLE_SECRETS } from "@basewyse/auth";
+import {
+  checkAuthSecret,
+  checkMailFrom,
+  createAuth,
+  EXAMPLE_MAIL_FROM,
+  EXAMPLE_SECRETS,
+} from "@basewyse/auth";
 import type { MagicLinkMail } from "@basewyse/auth";
 import { isAndroid, isPhone, LINK_ERROR_PATH, linkHandoff } from "@basewyse/auth/sign-in-link";
 import { afterAll, describe, expect, it } from "vite-plus/test";
@@ -178,5 +184,27 @@ describe("the auth secret", () => {
     ).not.toThrow();
     expect(() => checkAuthSecret(EXAMPLE_SECRETS[1], "development")).not.toThrow();
     expect(() => checkAuthSecret(undefined, undefined)).not.toThrow();
+  });
+});
+
+describe("the mail sender", () => {
+  it("refuses no SMTP_FROM, or an example one, in production", () => {
+    for (const from of [undefined, "", "  "]) {
+      expect(() => checkMailFrom(from, "production")).toThrow(/SMTP_FROM is not set/);
+    }
+    expect(() => checkMailFrom("Basewyse", "production")).toThrow(/no email address/);
+    for (const from of [EXAMPLE_MAIL_FROM, "hello@example.org", "Us <us@mail.EXAMPLE.net>"]) {
+      expect(() => checkMailFrom(from, "production")).toThrow(/example address/);
+    }
+  });
+
+  it("takes a real sender in production, and anything in development", () => {
+    for (const from of ["Basewyse <basewyse@agency.studio>", "hello@agency.studio"]) {
+      expect(() => checkMailFrom(from, "production")).not.toThrow();
+    }
+    // docker-compose.dev.yml sends the whole stack's mail to Mailpit from this address.
+    expect(() => checkMailFrom("Basewyse <basewyse@localhost>", "production")).not.toThrow();
+    expect(() => checkMailFrom(EXAMPLE_MAIL_FROM, "development")).not.toThrow();
+    expect(() => checkMailFrom(undefined, undefined)).not.toThrow();
   });
 });

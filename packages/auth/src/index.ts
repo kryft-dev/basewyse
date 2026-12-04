@@ -19,6 +19,7 @@ import { valkeyStorage } from "./storage.ts";
 export { ac, roles, type Role } from "./roles.ts";
 export { PHONE_SCHEME } from "./sign-in-link.ts";
 export { checkAuthSecret, EXAMPLE_SECRETS } from "./secret.ts";
+export { checkMailFrom, EXAMPLE_MAIL_FROM } from "./mail-from.ts";
 export {
   hashInviteToken,
   INVITE_LIFETIME_MS,

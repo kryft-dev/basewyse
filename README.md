@@ -29,7 +29,7 @@ To try it without a mail server, start it with the development file too. It catc
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
 ```
 
-A one-off `migrate` container applies database migrations as the database owner each time the stack starts; the app itself connects as a role that is not a superuser ([docs/database-roles.md](docs/database-roles.md)). `POSTGRES_PASSWORD` only takes effect when the database is first created; `APP_DATABASE_PASSWORD` can change any time. The app refuses to start while `BETTER_AUTH_SECRET` is still the example value. The API is described in [docs/api.md](docs/api.md), with a live reference at `/api/v1/docs`.
+A one-off `migrate` container applies database migrations as the database owner each time the stack starts; the app itself connects as a role that is not a superuser ([docs/database-roles.md](docs/database-roles.md)). `POSTGRES_PASSWORD` only takes effect when the database is first created; `APP_DATABASE_PASSWORD` can change any time. The app refuses to start while `BETTER_AUTH_SECRET` is still the example value, or while `SMTP_FROM` is unset or still the example address; set it to an address your mail server may send as. The API is described in [docs/api.md](docs/api.md), with a live reference at `/api/v1/docs`.
 
 ### Use your own Postgres, such as Neon
 
