@@ -13,3 +13,7 @@ Basewyse is open source under the GNU AGPL v3. Anyone can read, run, change and 
 ## Amendment, 2026-12-04: what "advanced permissions" means
 
 Role-based access control ([ADR 0014](0014-roles-and-permissions.md)) splits as decided in the version 2 scope. In the AGPL core: the preset roles, several roles per member, client roles, and changing a preset's permissions. In `ee/`: making brand-new roles, approval thresholds, time-limited access, and per-agent tokens. Every workspace can run on the presets alone; `ee/` adds roles beyond them through `extendAccess` in `packages/api/src/extensions.ts`, the core's seam for it, and the core answers 402 for those features without it.
+
+## Amendment, 2026-12-05: agents and dashboards
+
+As decided in [dashboards, clients and agents](../decisions/2026-12-05-dashboards-clients-and-agents.md): the `basewyse` CLI, the MCP server, the shipped skills, personal agents (each with its own token) and the preset dashboards are in the AGPL core, so per-agent tokens for personal agents are no longer an `ee/` feature. Workspace agents, and custom or shared dashboards, are in `ee/`.
