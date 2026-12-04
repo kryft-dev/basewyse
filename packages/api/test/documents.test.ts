@@ -405,4 +405,45 @@ describe("documents and identity numbers", () => {
       ),
     ).toBe(true);
   }, 60_000);
+
+  it("renders a party with no identity number on record, leaving a gap to fill", async () => {
+    const { owner, acme } = await setUp();
+    const made = await owner.template.create({
+      key: "id_strict",
+      name: "ID strict",
+      source: "#let render(who: (:)) = [#who.name holds #who.id_type No. #who.id_number]",
+      fields: [{ key: "who", label: "Who", kind: "party", required: true }],
+    });
+    const doc = await owner.document.create({
+      templateVersionId: made.latestVersionId,
+      companyId: acme.id,
+    });
+    expect((await owner.document.pdf({ id: doc.id })).type).toBe("application/pdf");
+  }, 60_000);
+
+  it("renders a template that imports another template's version, as an amendment does", async () => {
+    const { owner, oro } = await setUp();
+    await owner.template.create({
+      key: "base_terms",
+      name: "Base terms",
+      source: '#let TERMS = "the base terms"\n#let render(who: (:)) = [#who.name agrees to #TERMS]',
+      fields: [{ key: "who", label: "Who", kind: "party", required: true }],
+    });
+    const amendment = await owner.template.create({
+      key: "base_terms_amendment",
+      name: "Amendment",
+      kind: "amendment",
+      source:
+        '#import "/templates/base_terms/v1.typ" as base\n#let render(who: (:)) = [#who.name amends #base.TERMS]',
+      fields: [{ key: "who", label: "Who", kind: "party", required: true }],
+    });
+    const doc = await owner.document.create({
+      templateVersionId: amendment.latestVersionId,
+      companyId: oro.id,
+    });
+    expect((await owner.document.pdf({ id: doc.id })).type).toBe("application/pdf");
+    expect((await owner.template.preview({ versionId: amendment.latestVersionId })).type).toBe(
+      "application/pdf",
+    );
+  }, 60_000);
 });

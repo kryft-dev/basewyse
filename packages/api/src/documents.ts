@@ -806,6 +806,12 @@ export async function renderDocument(
       } else {
         numbers = [{ label: "[restricted]", value: "[restricted]" }];
       }
+      // A party with no number on record still renders, with a gap to fill in, rather than
+      // failing on a key the template reads.
+      if (numbers.length === 0) {
+        const kind = party.details.id_type;
+        numbers = [{ label: typeof kind === "string" ? kind : "[ID type]", value: "[ID number]" }];
+      }
     }
     parties.set(id, partyData(party, partySlug(party.name, taken), numbers));
   }

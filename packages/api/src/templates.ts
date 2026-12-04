@@ -201,7 +201,23 @@ export async function versionForRender(tx: Transaction, versionId: string) {
 
 /** The workspace's template files, as a Typst project gets them. */
 export async function templateLibrary(tx: Transaction) {
-  return tx.select({ path: templateFile.path, content: templateFile.content }).from(templateFile);
+  const files = await tx
+    .select({ path: templateFile.path, content: templateFile.content })
+    .from(templateFile);
+  // Every version too, at its place in the layout, so a template may import another, as an
+  // amendment imports the agreement it amends. Versions never change, so neither does a render.
+  const versions = await tx
+    .select({ key: template.key, version: templateVersion.version, source: templateVersion.source })
+    .from(templateVersion)
+    .innerJoin(template, eq(template.id, templateVersion.templateId));
+  const encoder = new TextEncoder();
+  return [
+    ...files,
+    ...versions.map((one) => ({
+      path: `templates/${one.key}/v${one.version}.typ`,
+      content: encoder.encode(one.source),
+    })),
+  ];
 }
 
 // ---------------------------------------------------------------------------------------------
