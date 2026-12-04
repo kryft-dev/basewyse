@@ -36,6 +36,12 @@ const ClientMessage = z.object({ type: z.literal("typing"), channelId: z.uuid() 
 
 /** At most one typing event per socket and channel this often; clients send them while keys go down. */
 const TYPING_EVERY = 2000;
+/**
+ * At most this many typing messages per socket in TYPING_EVERY, across all channels. Each one is
+ * checked against the database, so a socket naming a new channel every time must not get a check
+ * for every message it sends.
+ */
+const TYPING_BUDGET = 5;
 
 export function createHub(options: {
   database: ApiContext["database"];
@@ -44,6 +50,8 @@ export function createHub(options: {
 }) {
   const peersByWorkspace = new Map<string, Map<string, HubPeer>>();
   const lastTyping = new Map<string, number>();
+  /** Per socket: when its current typing window started, and how many it has sent in it. */
+  const typingWindow = new Map<string, { start: number; count: number }>();
 
   function sendTo(peer: HubPeer, data: string) {
     try {
@@ -71,6 +79,7 @@ export function createHub(options: {
           lastTyping.delete(key);
         }
       }
+      typingWindow.delete(peer.id);
     },
 
     /**
@@ -151,6 +160,20 @@ export function createHub(options: {
       const now = Date.now();
       if (now - (lastTyping.get(key) ?? 0) < TYPING_EVERY) {
         return undefined;
+      }
+      const window = typingWindow.get(peer.id);
+      if (!window || now - window.start >= TYPING_EVERY) {
+        typingWindow.set(peer.id, { start: now, count: 1 });
+        // A new window: forget this socket's channels it has not typed in lately.
+        for (const [one, at] of lastTyping) {
+          if (one.startsWith(`${peer.id}:`) && now - at >= TYPING_EVERY) {
+            lastTyping.delete(one);
+          }
+        }
+      } else if (window.count >= TYPING_BUDGET) {
+        return undefined;
+      } else {
+        window.count += 1;
       }
       lastTyping.set(key, now);
       // Checked against the database every time: only someone who may post there is typing.

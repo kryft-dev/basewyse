@@ -161,6 +161,30 @@ describe("socket delivery", () => {
     expect(published).toEqual([]);
   });
 
+  it("checks only a few typing messages a socket sends at once, whatever channels they name", async () => {
+    const team = await studio();
+    let checks = 0;
+    const counting: typeof database = {
+      ...database,
+      withWorkspace: (workspaceId, fn, scope) => {
+        checks += 1;
+        return database.withWorkspace(workspaceId, fn, scope);
+      },
+    };
+    const hub = createHub({ database: counting, publish: async () => {} });
+    const peer = {
+      id: `flood-${crypto.randomUUID()}`,
+      workspaceId: team.ws.id,
+      membershipId: team.ownerId,
+      send: () => {},
+    };
+    hub.add(peer);
+    for (let i = 0; i < 200; i++) {
+      await hub.receive(peer, JSON.stringify({ type: "typing", channelId: crypto.randomUUID() }));
+    }
+    expect(checks).toBeLessThanOrEqual(5);
+  });
+
   it("delivers a chat event with a malformed or missing address to nobody", async () => {
     const team = await studio();
     const { hub, connect } = hubWithSockets();
