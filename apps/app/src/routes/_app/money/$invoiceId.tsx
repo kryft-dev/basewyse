@@ -64,12 +64,14 @@ function InvoicePage() {
             {invoice.project ? ` · ${invoice.project.name}` : ""}
           </span>
           <h1 className="m-0 text-[34px] leading-tight font-bold tracking-[-0.03em]">
-            {invoiceLabel(invoice)}
+            {invoice.state === "draft" ? "Draft invoice" : invoiceLabel(invoice)}
           </h1>
         </div>
-        <div className="ml-1 self-end pb-1.5">
-          <StatePill invoice={invoice} />
-        </div>
+        {invoice.state !== "draft" && (
+          <div className="ml-1 self-end pb-1.5">
+            <StatePill invoice={invoice} />
+          </div>
+        )}
         <LiveBadge />
       </header>
 
@@ -143,7 +145,7 @@ function SendButton({ invoice }: { invoice: Page }) {
         }}
       >
         <Icon name="send" size={17} />
-        Send · give it a number
+        Send invoice
       </SubmitButton>
       {error && (
         <p role="alert" className="field-error m-0">
@@ -381,6 +383,13 @@ function Ledger({ invoice }: { invoice: Page }) {
               )}
             </span>
             <table className="w-full max-w-[560px] border-collapse text-[14px] tabular-nums">
+              <thead>
+                <tr className="text-[12px] text-muted">
+                  <th className="sr-only">Account</th>
+                  <th className="w-[130px] pb-1 text-right font-semibold">Debit</th>
+                  <th className="w-[130px] pb-1 text-right font-semibold">Credit</th>
+                </tr>
+              </thead>
               <tbody>
                 {entry.lines.map((line) => (
                   <tr key={`${line.account}${line.amountMinor}`}>

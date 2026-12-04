@@ -214,9 +214,13 @@ function InvoiceRow({ invoice, first }: { invoice: Invoice; first: boolean }) {
           className={`col-start-1 text-[13px] md:col-start-3 ${invoice.overdue ? "font-semibold text-accent-ink" : "text-muted"}`}
           suppressHydrationWarning
         >
-          {invoice.dueOn
-            ? `${invoice.overdue ? "Was due" : "Due"} ${formatDay(invoice.dueOn)}`
-            : "No due date"}
+          {invoice.state === "void"
+            ? "Voided"
+            : invoice.state === "paid"
+              ? "Paid in full"
+              : invoice.dueOn
+                ? `${invoice.overdue ? "Was due" : "Due"} ${formatDay(invoice.dueOn)}`
+                : "No due date"}
         </span>
         <span
           className="col-start-2 row-start-1 text-right text-[15px] font-semibold tabular-nums md:col-start-4"

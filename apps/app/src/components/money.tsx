@@ -91,6 +91,16 @@ const METHODS = [
 
 export const CURRENCIES = ["USD", "EUR", "GBP", "PKR", "AED", "CAD", "AUD", "INR"] as const;
 
+const fullDayFormat = new Intl.DateTimeFormat(undefined, {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+/** A calendar day with its year, "3 December 2026", for what is printed and kept. */
+export const formatFullDay = (day: string) => fullDayFormat.format(new Date(`${day}T00:00:00Z`));
+
 /** A day `days` from today, `YYYY-MM-DD`, in UTC like the server. */
 export const dayFromToday = (days: number) =>
   new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);

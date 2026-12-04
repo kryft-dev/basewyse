@@ -3,8 +3,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
-import { formatDay, formatMoney } from "#/components/deals.tsx";
-import { invoiceLabel, stateWords } from "#/components/money.tsx";
+import { formatMoney } from "#/components/deals.tsx";
+import { formatFullDay, invoiceLabel, stateWords } from "#/components/money.tsx";
 import { orpc } from "#/lib/orpc.ts";
 import { getMe } from "#/lib/session.ts";
 
@@ -67,11 +67,11 @@ function PrintedInvoice() {
           <dl className="m-0 grid grid-cols-[auto_auto] gap-x-6 gap-y-1 text-[14px]">
             <dt className="text-muted">Issued</dt>
             <dd className="m-0 font-medium" suppressHydrationWarning>
-              {invoice.issuedOn ? formatDay(invoice.issuedOn) : "Not yet"}
+              {invoice.issuedOn ? formatFullDay(invoice.issuedOn) : "Not yet"}
             </dd>
             <dt className="text-muted">Due</dt>
             <dd className="m-0 font-medium" suppressHydrationWarning>
-              {invoice.dueOn ? formatDay(invoice.dueOn) : "On receipt"}
+              {invoice.dueOn ? formatFullDay(invoice.dueOn) : "On receipt"}
             </dd>
             <dt className="text-muted">Status</dt>
             <dd className="m-0 font-medium">{stateWords[invoice.state]}</dd>
