@@ -20,6 +20,8 @@ import { Route as SignInIndexRouteImport } from './routes/sign-in/index'
 import { Route as SignInLinkRouteImport } from './routes/sign-in/link'
 import { Route as AppChannelsIndexRouteImport } from './routes/_app/channels/index'
 import { Route as AppChannelsChannelIdRouteImport } from './routes/_app/channels/$channelId'
+import { Route as AppMoneyIndexRouteImport } from './routes/_app/money/index'
+import { Route as AppMoneyInvoiceIdRouteImport } from './routes/_app/money/$invoiceId'
 import { Route as AppPipelineIndexRouteImport } from './routes/_app/pipeline/index'
 import { Route as AppPipelineDealIdRouteImport } from './routes/_app/pipeline/$dealId'
 import { Route as AppProjectsIndexRouteImport } from './routes/_app/projects/index'
@@ -27,6 +29,7 @@ import { Route as AppProjectsProjectIdRouteImport } from './routes/_app/projects
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiRpcSplatRouteImport } from './routes/api/rpc/$'
 import { Route as ApiV1SplatRouteImport } from './routes/api/v1/$'
+import { Route as PrintInvoicesInvoiceIdRouteImport } from './routes/print/invoices/$invoiceId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -82,6 +85,16 @@ const AppChannelsChannelIdRoute = AppChannelsChannelIdRouteImport.update({
   path: '/$channelId',
   getParentRoute: () => AppChannelsRoute,
 } as any)
+const AppMoneyIndexRoute = AppMoneyIndexRouteImport.update({
+  id: '/money/',
+  path: '/money/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppMoneyInvoiceIdRoute = AppMoneyInvoiceIdRouteImport.update({
+  id: '/money/$invoiceId',
+  path: '/money/$invoiceId',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppPipelineIndexRoute = AppPipelineIndexRouteImport.update({
   id: '/pipeline/',
   path: '/pipeline/',
@@ -117,6 +130,11 @@ const ApiV1SplatRoute = ApiV1SplatRouteImport.update({
   path: '/api/v1/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PrintInvoicesInvoiceIdRoute = PrintInvoicesInvoiceIdRouteImport.update({
+  id: '/print/invoices/$invoiceId',
+  path: '/print/invoices/$invoiceId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -128,12 +146,15 @@ export interface FileRoutesByFullPath {
   '/sign-in/link': typeof SignInLinkRoute
   '/sign-in/': typeof SignInIndexRoute
   '/channels/$channelId': typeof AppChannelsChannelIdRoute
+  '/money/$invoiceId': typeof AppMoneyInvoiceIdRoute
   '/pipeline/$dealId': typeof AppPipelineDealIdRoute
   '/projects/$projectId': typeof AppProjectsProjectIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
+  '/print/invoices/$invoiceId': typeof PrintInvoicesInvoiceIdRoute
   '/channels/': typeof AppChannelsIndexRoute
+  '/money/': typeof AppMoneyIndexRoute
   '/pipeline/': typeof AppPipelineIndexRoute
   '/projects/': typeof AppProjectsIndexRoute
 }
@@ -146,12 +167,15 @@ export interface FileRoutesByTo {
   '/sign-in/link': typeof SignInLinkRoute
   '/sign-in': typeof SignInIndexRoute
   '/channels/$channelId': typeof AppChannelsChannelIdRoute
+  '/money/$invoiceId': typeof AppMoneyInvoiceIdRoute
   '/pipeline/$dealId': typeof AppPipelineDealIdRoute
   '/projects/$projectId': typeof AppProjectsProjectIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
+  '/print/invoices/$invoiceId': typeof PrintInvoicesInvoiceIdRoute
   '/channels': typeof AppChannelsIndexRoute
+  '/money': typeof AppMoneyIndexRoute
   '/pipeline': typeof AppPipelineIndexRoute
   '/projects': typeof AppProjectsIndexRoute
 }
@@ -167,12 +191,15 @@ export interface FileRoutesById {
   '/sign-in/link': typeof SignInLinkRoute
   '/sign-in/': typeof SignInIndexRoute
   '/_app/channels/$channelId': typeof AppChannelsChannelIdRoute
+  '/_app/money/$invoiceId': typeof AppMoneyInvoiceIdRoute
   '/_app/pipeline/$dealId': typeof AppPipelineDealIdRoute
   '/_app/projects/$projectId': typeof AppProjectsProjectIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
+  '/print/invoices/$invoiceId': typeof PrintInvoicesInvoiceIdRoute
   '/_app/channels/': typeof AppChannelsIndexRoute
+  '/_app/money/': typeof AppMoneyIndexRoute
   '/_app/pipeline/': typeof AppPipelineIndexRoute
   '/_app/projects/': typeof AppProjectsIndexRoute
 }
@@ -188,12 +215,15 @@ export interface FileRouteTypes {
     | '/sign-in/link'
     | '/sign-in/'
     | '/channels/$channelId'
+    | '/money/$invoiceId'
     | '/pipeline/$dealId'
     | '/projects/$projectId'
     | '/api/auth/$'
     | '/api/rpc/$'
     | '/api/v1/$'
+    | '/print/invoices/$invoiceId'
     | '/channels/'
+    | '/money/'
     | '/pipeline/'
     | '/projects/'
   fileRoutesByTo: FileRoutesByTo
@@ -206,12 +236,15 @@ export interface FileRouteTypes {
     | '/sign-in/link'
     | '/sign-in'
     | '/channels/$channelId'
+    | '/money/$invoiceId'
     | '/pipeline/$dealId'
     | '/projects/$projectId'
     | '/api/auth/$'
     | '/api/rpc/$'
     | '/api/v1/$'
+    | '/print/invoices/$invoiceId'
     | '/channels'
+    | '/money'
     | '/pipeline'
     | '/projects'
   id:
@@ -226,12 +259,15 @@ export interface FileRouteTypes {
     | '/sign-in/link'
     | '/sign-in/'
     | '/_app/channels/$channelId'
+    | '/_app/money/$invoiceId'
     | '/_app/pipeline/$dealId'
     | '/_app/projects/$projectId'
     | '/api/auth/$'
     | '/api/rpc/$'
     | '/api/v1/$'
+    | '/print/invoices/$invoiceId'
     | '/_app/channels/'
+    | '/_app/money/'
     | '/_app/pipeline/'
     | '/_app/projects/'
   fileRoutesById: FileRoutesById
@@ -246,6 +282,7 @@ export interface RootRouteChildren {
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiRpcSplatRoute: typeof ApiRpcSplatRoute
   ApiV1SplatRoute: typeof ApiV1SplatRoute
+  PrintInvoicesInvoiceIdRoute: typeof PrintInvoicesInvoiceIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -327,6 +364,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppChannelsChannelIdRouteImport
       parentRoute: typeof AppChannelsRoute
     }
+    '/_app/money/': {
+      id: '/_app/money/'
+      path: '/money'
+      fullPath: '/money/'
+      preLoaderRoute: typeof AppMoneyIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/money/$invoiceId': {
+      id: '/_app/money/$invoiceId'
+      path: '/money/$invoiceId'
+      fullPath: '/money/$invoiceId'
+      preLoaderRoute: typeof AppMoneyInvoiceIdRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/pipeline/': {
       id: '/_app/pipeline/'
       path: '/pipeline'
@@ -376,6 +427,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiV1SplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/print/invoices/$invoiceId': {
+      id: '/print/invoices/$invoiceId'
+      path: '/print/invoices/$invoiceId'
+      fullPath: '/print/invoices/$invoiceId'
+      preLoaderRoute: typeof PrintInvoicesInvoiceIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -397,8 +455,10 @@ interface AppRouteChildren {
   AppChannelsRoute: typeof AppChannelsRouteWithChildren
   AppInboxRoute: typeof AppInboxRoute
   AppMyWorkRoute: typeof AppMyWorkRoute
+  AppMoneyInvoiceIdRoute: typeof AppMoneyInvoiceIdRoute
   AppPipelineDealIdRoute: typeof AppPipelineDealIdRoute
   AppProjectsProjectIdRoute: typeof AppProjectsProjectIdRoute
+  AppMoneyIndexRoute: typeof AppMoneyIndexRoute
   AppPipelineIndexRoute: typeof AppPipelineIndexRoute
   AppProjectsIndexRoute: typeof AppProjectsIndexRoute
 }
@@ -407,8 +467,10 @@ const AppRouteChildren: AppRouteChildren = {
   AppChannelsRoute: AppChannelsRouteWithChildren,
   AppInboxRoute: AppInboxRoute,
   AppMyWorkRoute: AppMyWorkRoute,
+  AppMoneyInvoiceIdRoute: AppMoneyInvoiceIdRoute,
   AppPipelineDealIdRoute: AppPipelineDealIdRoute,
   AppProjectsProjectIdRoute: AppProjectsProjectIdRoute,
+  AppMoneyIndexRoute: AppMoneyIndexRoute,
   AppPipelineIndexRoute: AppPipelineIndexRoute,
   AppProjectsIndexRoute: AppProjectsIndexRoute,
 }
@@ -425,6 +487,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiRpcSplatRoute: ApiRpcSplatRoute,
   ApiV1SplatRoute: ApiV1SplatRoute,
+  PrintInvoicesInvoiceIdRoute: PrintInvoicesInvoiceIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

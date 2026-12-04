@@ -2,7 +2,7 @@ import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 
 import { AppShell } from "#/components/app-shell.tsx";
 import { client, orpc } from "#/lib/orpc.ts";
-import { getMe } from "#/lib/session.ts";
+import { getMe, leadsWorkspace } from "#/lib/session.ts";
 
 /** The signed-in user and their active workspace, or a redirect to sign in or to pick one. */
 async function requireWorkspace() {
@@ -32,7 +32,11 @@ export const Route = createFileRoute("/_app")({
 function AppLayout() {
   const { me, workspace } = Route.useRouteContext();
   return (
-    <AppShell workspaceName={workspace.name} userName={me.user.name}>
+    <AppShell
+      workspaceName={workspace.name}
+      userName={me.user.name}
+      handlesMoney={leadsWorkspace(workspace.role)}
+    >
       <Outlet />
     </AppShell>
   );

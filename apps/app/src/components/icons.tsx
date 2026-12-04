@@ -6,6 +6,7 @@ const paths = {
   projects: "M3 7h7l2 2h9v10H3z",
   channels: "M4 5h16v11H9l-5 4z",
   money: "M4 7h16v10H4zM12 9v6",
+  print: "M7 9V4h10v5M7 17H5v-6h14v6h-2M7 14h10v6H7z",
   plus: "M12 5v14M5 12h14",
   mail: "M4 6h16v12H4zM4 7l8 6 8-6",
   signOut: "M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10",

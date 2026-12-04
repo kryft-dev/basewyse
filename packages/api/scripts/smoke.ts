@@ -1,7 +1,8 @@
 // End-to-end check of a running stack: magic-link sign-in through Mailpit, a workspace, a task
 // in the inbox, a second session that hears about it over the realtime socket, a project
 // with a task that shows in My work, a deal won into a project, and chat: a teammate invited
-// into the workspace hears a message live, and its mention lands in their Inbox.
+// into the workspace hears a message live, and its mention lands in their Inbox; an invoice sent
+// and partly paid with the Money figures following live; and the teammate removed again.
 //
 //   vp run @basewyse/api#smoke   # against `vp run dev`, or the stack started with docker-compose.dev.yml
 //
@@ -321,6 +322,91 @@ assert(
 );
 step("a private channel's message reached its member's socket and not the teammate's");
 
-teammateLive.socket.close();
+// Money: an invoice for the company, sent and partly paid, with the figures following live.
+const amountFor = (list: Array<{ currency: string; minor: number }>) =>
+  list.find((one) => one.currency === "USD")?.minor ?? 0;
+const before = await api.money.summary();
+const draft = await api.invoice.create({
+  companyId: oro.id,
+  projectId: project.id,
+  currency: "USD",
+  lines: [
+    { description: "Homepage design", quantity: 1, unitPriceMinor: 250_000 },
+    { description: "Copywriting, hours", quantity: 2.5, unitPriceMinor: 8000 },
+  ],
+});
+assert(draft.state === "draft" && draft.totalMinor === 270_000, "the draft adds up its lines");
+const issued = await api.invoice.send({ id: draft.id });
+assert(issued.number !== null && issued.state === "sent", "sending gave the invoice a number");
+assert(
+  await waitFor(live.messages, draft.id),
+  "the owner's other session got invoice.changed for it",
+);
+const afterSend = await otherDevice.money.summary();
+assert(
+  amountFor(afterSend.invoicedThisMonth) - amountFor(before.invoicedThisMonth) === 270_000 &&
+    amountFor(afterSend.owed) - amountFor(before.owed) === 270_000,
+  "the other session's figures show it invoiced and owed",
+);
+step(`sent invoice #${issued.number} for $2,700.00; the other session heard and its figures moved`);
+
+const heardBefore = live.messages.filter((message) => message.includes(draft.id)).length;
+const partly = await api.payment.record({
+  invoiceId: draft.id,
+  amountMinor: 100_000,
+  method: "bank_transfer",
+  reference: "SMOKE-1",
+});
+assert(
+  partly.state === "partly_paid" && partly.dueMinor === 170_000,
+  "a part payment leaves it partly paid with the rest owed",
+);
+const paymentDeadline = Date.now() + 5000;
+while (
+  live.messages.filter((message) => message.includes(draft.id)).length <= heardBefore &&
+  Date.now() < paymentDeadline
+) {
+  await sleep(50);
+}
+assert(
+  live.messages.filter((message) => message.includes(draft.id)).length > heardBefore,
+  "the other session heard about the payment",
+);
+const afterPay = await otherDevice.money.summary();
+assert(
+  amountFor(afterPay.paidThisMonth) - amountFor(before.paidThisMonth) === 100_000 &&
+    amountFor(afterPay.owed) - amountFor(before.owed) === 170_000,
+  "the figures show it paid in part, the rest still owed",
+);
+assert(
+  !teammateLive.messages.some((message) => message.includes(draft.id)),
+  "the staff teammate's socket never heard about the invoice",
+);
+const staffMoney = await teammate.money.summary().then(
+  () => "allowed",
+  () => "refused",
+);
+assert(staffMoney === "refused", "staff cannot see the money figures");
+step("recorded a $1,000.00 payment: partly paid, figures updated live; staff heard nothing");
+
+// Removing the teammate: their history stays, their socket closes at once.
+const closed = new Promise<boolean>((resolve) => {
+  teammateLive.socket.addEventListener("close", () => resolve(true));
+  setTimeout(() => resolve(false), 5000);
+});
+await api.member.remove({ id: teammateId });
+assert(await closed, "the removed teammate's socket closed straight away");
+const refused = await teammate.inbox.list().then(
+  () => "allowed",
+  () => "refused",
+);
+assert(refused === "refused", "the removed teammate reaches nothing");
+const history = await api.message.list({ channelId: internal.id });
+assert(
+  history.messages.some((one) => one.id === sent.id),
+  "the messages around them stay in the channel",
+);
+step("removed the teammate: their socket closed, the API refuses them, history stays");
+
 live.socket.close();
 process.stdout.write("Smoke test passed\n");

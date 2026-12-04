@@ -18,7 +18,6 @@ import type { LiveState } from "#/lib/live.ts";
 import { orpc } from "#/lib/orpc.ts";
 
 import { Icon } from "./icons.tsx";
-import type { IconName } from "./icons.tsx";
 import { Logo } from "./logo.tsx";
 
 function initials(name: string) {
@@ -27,9 +26,6 @@ function initials(name: string) {
     (parts[0]?.[0] ?? "") + (parts.length > 1 ? (parts.at(-1)?.[0] ?? "") : (parts[0]?.[1] ?? ""))
   ).toUpperCase();
 }
-
-// Parts of the app that are not built yet. Shown so the shape of the app is clear, but inert.
-const comingSoon: Array<{ label: string; icon: IconName }> = [{ label: "Money", icon: "money" }];
 
 const LiveContext = createContext<LiveState>("connecting");
 
@@ -54,17 +50,23 @@ export function LiveBadge() {
 export function AppShell({
   workspaceName,
   userName,
+  handlesMoney,
   children,
 }: {
   workspaceName: string;
   userName: string;
+  /** Owners and admins handle money; staff see no Money page. */
+  handlesMoney: boolean;
   children: ReactNode;
 }) {
   const navigate = useNavigate();
   const live = useLive();
   const inbox = useQuery(orpc.inbox.list.queryOptions());
   const inboxCount = inbox.data
-    ? inbox.data.items.length + inbox.data.deals.length + inbox.data.mentions.length
+    ? inbox.data.items.length +
+      inbox.data.deals.length +
+      inbox.data.mentions.length +
+      inbox.data.invoices.length
     : undefined;
   const channels = useQuery(orpc.channel.list.queryOptions());
   const unread = (channels.data?.channels ?? []).reduce((sum, one) => sum + one.unreadCount, 0);
@@ -96,6 +98,7 @@ export function AppShell({
             { to: "/projects", label: "Projects" },
             { to: "/pipeline", label: "Pipeline" },
             { to: "/channels", label: "Channels" },
+            ...(handlesMoney ? [{ to: "/money", label: "Money" } as const] : []),
           ] as const
         ).map((item) => (
           <Link
@@ -150,13 +153,12 @@ export function AppShell({
             </span>
           )}
         </Link>
-        {comingSoon.map((item) => (
-          <span key={item.label} className="nav-link" aria-disabled="true" title="Coming soon">
-            <Icon name={item.icon} />
-            <span className="flex-1">{item.label}</span>
-            <span className="text-[11px] font-medium">Soon</span>
-          </span>
-        ))}
+        {handlesMoney && (
+          <Link to="/money" className="nav-link" activeProps={{ "aria-current": "page" }}>
+            <Icon name="money" />
+            <span className="flex-1">Money</span>
+          </Link>
+        )}
         <div className="mt-auto flex items-center gap-2 px-3 pt-4">
           <span className="min-w-0 flex-1 truncate text-sm font-medium">{userName}</span>
           <Button
