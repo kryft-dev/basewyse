@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { pgPolicy, pgRole } from "drizzle-orm/pg-core";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 
@@ -34,3 +35,27 @@ export const inWorkspace = (name: string, workspaceId: AnyPgColumn) =>
  */
 export const serverManages = (name: string) =>
   pgPolicy(name, { for: "all", to: serverRole, using: sql`true`, withCheck: sql`true` });
+
+/**
+ * The company a client member's transaction is scoped to, set by `withWorkspace` for client
+ * members only. Null for everyone who does the work, so the client policies below let them by.
+ * A client member with no company gets the nil uuid, which matches nothing.
+ */
+export const clientCompanyId = sql`nullif(current_setting('app.client_company_id', true), '')::uuid`;
+
+/**
+ * A second, restrictive policy for a workspace table: in a client member's transaction a row must
+ * also pass `visible` (ADR 0003, clients reach projects through their company). It backs up the
+ * API's own checks, so a query that forgets them still cannot hand a client another company's rows.
+ */
+export const forClients = (name: string, visible: SQL) =>
+  pgPolicy(name, {
+    as: "restrictive",
+    for: "all",
+    to: appRole,
+    using: sql`(${clientCompanyId} is null or (${visible}))`,
+    withCheck: sql`(${clientCompanyId} is null or (${visible}))`,
+  });
+
+/** A table client members never see: tasks, deals, the inner workings of the workspace. */
+export const notForClients = (name: string) => forClients(name, sql`false`);

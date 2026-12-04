@@ -15,7 +15,7 @@ import {
 
 import { membership, workspace } from "./auth.ts";
 import { company, project } from "./project.ts";
-import { inWorkspace } from "./rls.ts";
+import { inWorkspace, notForClients } from "./rls.ts";
 
 /**
  * Where a deal is (CONTEXT.md, Deal): lead, contacted, proposal, then won or lost. The glossary
@@ -86,5 +86,6 @@ export const deal = pgTable(
       foreignColumns: [membership.workspaceId, membership.id],
     }),
     inWorkspace("deal_in_workspace", t.workspaceId),
+    notForClients("deal_client"),
   ],
 );

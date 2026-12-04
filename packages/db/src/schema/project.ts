@@ -12,7 +12,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 import { membership, workspace } from "./auth.ts";
-import { inWorkspace } from "./rls.ts";
+import { clientCompanyId, forClients, inWorkspace } from "./rls.ts";
 
 const id = () =>
   uuid("id")
@@ -49,6 +49,7 @@ export const company = pgTable(
       foreignColumns: [membership.workspaceId, membership.id],
     }),
     inWorkspace("company_in_workspace", t.workspaceId),
+    forClients("company_client", sql`${t.id} = ${clientCompanyId}`),
   ],
 );
 
@@ -84,6 +85,8 @@ export const project = pgTable(
       foreignColumns: [membership.workspaceId, membership.id],
     }),
     inWorkspace("project_in_workspace", t.workspaceId),
+    // A client sees their own company's projects (ADR 0003).
+    forClients("project_client", sql`${t.companyId} = ${clientCompanyId}`),
   ],
 );
 
@@ -115,5 +118,10 @@ export const projectMember = pgTable(
       foreignColumns: [membership.workspaceId, membership.id],
     }).onDelete("cascade"),
     inWorkspace("project_member_in_workspace", t.workspaceId),
+    // Who is on a client's own projects: the people their client channels are with.
+    forClients(
+      "project_member_client",
+      sql`exists (select 1 from "project" p where p."id" = ${t.projectId})`,
+    ),
   ],
 );

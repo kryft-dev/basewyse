@@ -4,6 +4,8 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
+  foreignKey,
   index,
   pgPolicy,
   pgTable,
@@ -13,7 +15,14 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 
-import { appRole, currentWorkspaceId, serverManages } from "./rls.ts";
+import {
+  appRole,
+  clientCompanyId,
+  currentWorkspaceId,
+  forClients,
+  notForClients,
+  serverManages,
+} from "./rls.ts";
 
 const id = () =>
   uuid("id")
@@ -76,11 +85,16 @@ export const workspace = pgTable(
     id: id(),
     name: text("name").notNull(),
     slug: text("slug").notNull().unique(),
+    /** An image address, or a small uploaded image as a data URL, shown in the portal. */
     logo: text("logo"),
     metadata: text("metadata"),
     createdAt: createdAt(),
+    /** The portal's accent colour, `#rrggbb`. Null keeps Basewyse's own. */
+    accentColor: text("accent_color"),
   },
   (t) => [
+    check("workspace_accent_color_check", sql`${t.accentColor} ~ '^#[0-9a-f]{6}$'`),
+    check("workspace_logo_check", sql`char_length(${t.logo}) <= 400000`),
     pgPolicy("workspace_current", {
       for: "select",
       to: appRole,
@@ -108,9 +122,17 @@ export const membership = pgTable(
      * removed member reaches nothing in the workspace any more.
      */
     removedAt: timestamp("removed_at", { withTimezone: true }),
+    /**
+     * The company a client member sees the portal for (CONTEXT.md, Client member). Only clients
+     * have one; their projects, client channels and invoices are that company's (ADR 0003).
+     */
+    companyId: uuid("company_id"),
   },
   (t) => [
     index("membership_user_id_idx").on(t.userId),
+    check("membership_company_check", sql`${t.companyId} is null or ${t.role} = 'client'`),
+    // membership_company_fk, to company (workspace_id, id), is in migration 0010 only: declaring
+    // it here would make this file and project.ts import each other.
     unique("membership_workspace_user_key").on(t.workspaceId, t.userId),
     // Lets other tables require that a membership they point at is in their own workspace.
     unique("membership_workspace_id_key").on(t.workspaceId, t.id),
@@ -120,6 +142,11 @@ export const membership = pgTable(
       using: sql`${t.workspaceId} = ${currentWorkspaceId}`,
     }),
     serverManages("membership_server"),
+    // A client sees the people who do the work and their own company's people, no other client.
+    forClients(
+      "membership_client",
+      sql`${t.companyId} = ${clientCompanyId} or ${t.role} not like '%client%'`,
+    ),
   ],
 );
 
@@ -138,15 +165,31 @@ export const invitation = pgTable(
     inviterId: uuid("inviter_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    /** Who sent it. Actors are memberships (ADR 0002). */
+    invitedById: uuid("invited_by_id"),
+    /** For a client invite: the company they will see the portal for. */
+    companyId: uuid("company_id"),
+    /** A hash of the secret in the invite link, never the secret itself. Replaced on every resend. */
+    tokenHash: text("token_hash").unique("invitation_token_hash_key"),
+    /** When the invite email last went out. */
+    sentAt: timestamp("sent_at", { withTimezone: true }),
   },
   (t) => [
     index("invitation_workspace_id_idx").on(t.workspaceId),
     index("invitation_email_idx").on(t.email),
+    check("invitation_company_check", sql`${t.companyId} is null or ${t.role} = 'client'`),
+    // invitation_company_fk, to company (workspace_id, id), is in migration 0010 only, as above.
+    foreignKey({
+      name: "invitation_invited_by_fk",
+      columns: [t.workspaceId, t.invitedById],
+      foreignColumns: [membership.workspaceId, membership.id],
+    }),
     pgPolicy("invitation_in_workspace", {
       for: "select",
       to: appRole,
       using: sql`${t.workspaceId} = ${currentWorkspaceId}`,
     }),
     serverManages("invitation_server"),
+    notForClients("invitation_client"),
   ],
 );

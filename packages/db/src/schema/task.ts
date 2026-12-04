@@ -13,7 +13,7 @@ import {
 
 import { membership, workspace } from "./auth.ts";
 import { project } from "./project.ts";
-import { inWorkspace } from "./rls.ts";
+import { inWorkspace, notForClients } from "./rls.ts";
 
 /** Where a task is on the board (CONTEXT.md). */
 export const taskStatus = pgEnum("task_status", ["to_do", "doing", "in_review", "done"]);
@@ -57,6 +57,8 @@ export const task = pgTable(
       foreignColumns: [membership.workspaceId, membership.id],
     }),
     inWorkspace("task_in_workspace", t.workspaceId),
+    // Clients never see tasks (ADR 0003): a boundary, not a permission.
+    notForClients("task_client"),
   ],
 );
 
@@ -85,5 +87,6 @@ export const taskAssignee = pgTable(
       foreignColumns: [membership.workspaceId, membership.id],
     }).onDelete("cascade"),
     inWorkspace("task_assignee_in_workspace", t.workspaceId),
+    notForClients("task_assignee_client"),
   ],
 );

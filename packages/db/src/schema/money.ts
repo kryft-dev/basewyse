@@ -25,7 +25,7 @@ import type { AnyPgColumn } from "drizzle-orm/pg-core";
 
 import { membership, workspace } from "./auth.ts";
 import { company, project } from "./project.ts";
-import { inWorkspace } from "./rls.ts";
+import { clientCompanyId, forClients, inWorkspace, notForClients } from "./rls.ts";
 
 const id = () =>
   uuid("id")
@@ -81,6 +81,11 @@ export const ledgerAccount = pgTable(
       foreignColumns: [company.workspaceId, company.id],
     }),
     inWorkspace("ledger_account_in_workspace", t.workspaceId),
+    // A client's invoices read paid and owed from the ledger: their own receivable, no other.
+    forClients(
+      "ledger_account_client",
+      sql`${t.companyId} is null or ${t.companyId} = ${clientCompanyId}`,
+    ),
   ],
 );
 
@@ -131,6 +136,10 @@ export const journalEntry = pgTable(
       foreignColumns: [membership.workspaceId, membership.id],
     }),
     inWorkspace("journal_entry_in_workspace", t.workspaceId),
+    forClients(
+      "journal_entry_client",
+      sql`exists (select 1 from "invoice" i where i."id" = ${t.invoiceId})`,
+    ),
   ],
 );
 
@@ -165,6 +174,10 @@ export const journalLine = pgTable(
       foreignColumns: [ledgerAccount.workspaceId, ledgerAccount.id],
     }),
     inWorkspace("journal_line_in_workspace", t.workspaceId),
+    forClients(
+      "journal_line_client",
+      sql`exists (select 1 from "journal_entry" e where e."id" = ${t.entryId})`,
+    ),
   ],
 );
 
@@ -252,6 +265,11 @@ export const invoice = pgTable(
       foreignColumns: [membership.workspaceId, membership.id],
     }),
     inWorkspace("invoice_in_workspace", t.workspaceId),
+    // A client sees their own company's invoices once sent: a number is given when it is sent.
+    forClients(
+      "invoice_client",
+      sql`${t.companyId} = ${clientCompanyId} and ${t.number} is not null`,
+    ),
   ],
 );
 
@@ -284,6 +302,10 @@ export const invoiceLine = pgTable(
       foreignColumns: [invoice.workspaceId, invoice.id],
     }).onDelete("cascade"),
     inWorkspace("invoice_line_in_workspace", t.workspaceId),
+    forClients(
+      "invoice_line_client",
+      sql`exists (select 1 from "invoice" i where i."id" = ${t.invoiceId})`,
+    ),
   ],
 );
 
@@ -299,7 +321,10 @@ export const invoiceSequence = pgTable(
       .references(() => workspace.id, { onDelete: "cascade" }),
     lastNumber: integer("last_number").notNull(),
   },
-  (t) => [inWorkspace("invoice_sequence_in_workspace", t.workspaceId)],
+  (t) => [
+    inWorkspace("invoice_sequence_in_workspace", t.workspaceId),
+    notForClients("invoice_sequence_client"),
+  ],
 );
 
 /** How a payment came in (CONTEXT.md, Payment). */
@@ -337,5 +362,9 @@ export const payment = pgTable(
       foreignColumns: [membership.workspaceId, membership.id],
     }),
     inWorkspace("payment_in_workspace", t.workspaceId),
+    forClients(
+      "payment_client",
+      sql`exists (select 1 from "invoice" i where i."id" = ${t.invoiceId})`,
+    ),
   ],
 );

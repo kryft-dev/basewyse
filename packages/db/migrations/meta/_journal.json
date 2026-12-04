@@ -71,6 +71,13 @@
       "when": 1796344440801,
       "tag": "0009_money",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796346754073,
+      "tag": "0010_portal",
+      "breakpoints": true
     }
   ]
 }

@@ -15,18 +15,38 @@ function connect(url: string) {
 export type Database = ReturnType<typeof connect>["db"];
 export type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
+/** A company id that matches no row: the scope of a client member who has no company. */
+export const NO_COMPANY = "00000000-0000-0000-0000-000000000000";
+
+/**
+ * Who a workspace transaction is for, beyond the workspace. A client member's transaction is
+ * scoped to their company, so row-level security also hides every other company's projects,
+ * channels and invoices, and all tasks, deals and the ledger's workings (ADR 0003).
+ */
+export interface Scope {
+  /** The client member's company. Null or missing for everyone who does the work. */
+  clientCompanyId?: string | null;
+  /** Whether the caller is a client member: one with no company sees nothing of any company. */
+  client?: boolean;
+}
+
 /**
  * Runs `fn` in a transaction scoped to one workspace. Inside it the connection acts as the
  * `basewyse_app` role with `app.workspace_id` set, so row-level security hides every other
- * workspace's rows even if a query forgets its `workspace_id` filter.
+ * workspace's rows even if a query forgets its `workspace_id` filter. For a client member,
+ * `app.client_company_id` narrows it further to their company.
  */
 export function withWorkspace<T>(
   db: Database,
   workspaceId: string,
   fn: (tx: Transaction) => Promise<T>,
+  scope: Scope = {},
 ): Promise<T> {
+  const company = scope.client ? (scope.clientCompanyId ?? NO_COMPANY) : "";
   return db.transaction(async (tx) => {
-    await tx.execute(rawSql`select set_config('app.workspace_id', ${workspaceId}, true)`);
+    await tx.execute(
+      rawSql`select set_config('app.workspace_id', ${workspaceId}, true), set_config('app.client_company_id', ${company}, true)`,
+    );
     await tx.execute(rawSql`set local role basewyse_app`);
     return fn(tx);
   });
@@ -37,8 +57,8 @@ export function createDatabase(url: string) {
   return {
     db,
     client,
-    withWorkspace: <T>(workspaceId: string, fn: (tx: Transaction) => Promise<T>) =>
-      withWorkspace(db, workspaceId, fn),
+    withWorkspace: <T>(workspaceId: string, fn: (tx: Transaction) => Promise<T>, scope?: Scope) =>
+      withWorkspace(db, workspaceId, fn, scope),
     close: () => client.end(),
   };
 }

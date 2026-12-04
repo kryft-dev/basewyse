@@ -15,7 +15,7 @@ import {
 
 import { membership, workspace } from "./auth.ts";
 import { project } from "./project.ts";
-import { inWorkspace } from "./rls.ts";
+import { forClients, inWorkspace, notForClients } from "./rls.ts";
 
 const workspaceId = () =>
   uuid("workspace_id")
@@ -62,6 +62,11 @@ export const channel = pgTable(
       foreignColumns: [project.workspaceId, project.id],
     }).onDelete("cascade"),
     inWorkspace("channel_in_workspace", t.workspaceId),
+    // A client reads only the client channels of their own company's projects.
+    forClients(
+      "channel_client",
+      sql`${t.kind} = 'client' and exists (select 1 from "project" p where p."id" = ${t.projectId})`,
+    ),
   ],
 );
 
@@ -91,6 +96,7 @@ export const channelMember = pgTable(
       foreignColumns: [membership.workspaceId, membership.id],
     }).onDelete("cascade"),
     inWorkspace("channel_member_in_workspace", t.workspaceId),
+    notForClients("channel_member_client"),
   ],
 );
 
@@ -116,6 +122,10 @@ export const channelRead = pgTable(
       foreignColumns: [membership.workspaceId, membership.id],
     }).onDelete("cascade"),
     inWorkspace("channel_read_in_workspace", t.workspaceId),
+    forClients(
+      "channel_read_client",
+      sql`exists (select 1 from "channel" c where c."id" = ${t.channelId})`,
+    ),
   ],
 );
 
@@ -150,6 +160,10 @@ export const message = pgTable(
       foreignColumns: [membership.workspaceId, membership.id],
     }),
     inWorkspace("message_in_workspace", t.workspaceId),
+    forClients(
+      "message_client",
+      sql`exists (select 1 from "channel" c where c."id" = ${t.channelId})`,
+    ),
   ],
 );
 
@@ -176,5 +190,9 @@ export const messageMention = pgTable(
       foreignColumns: [membership.workspaceId, membership.id],
     }).onDelete("cascade"),
     inWorkspace("message_mention_in_workspace", t.workspaceId),
+    forClients(
+      "message_mention_client",
+      sql`exists (select 1 from "message" m where m."id" = ${t.messageId})`,
+    ),
   ],
 );
