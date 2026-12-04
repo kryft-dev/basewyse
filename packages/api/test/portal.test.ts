@@ -130,6 +130,7 @@ describe("the portal", () => {
         "lastMessageAt",
         "name",
         "status",
+        "tasks",
         "unreadCount",
       ].toSorted(),
     );
@@ -443,6 +444,10 @@ const CLIENT_MAY = new Set([
   "portal.documents.get",
   "portal.documents.pdf",
   "portal.documents.link",
+  "portal.approvals.list",
+  "portal.approvals.get",
+  "portal.approvals.file",
+  "portal.approvals.decide",
 ]);
 
 /** Every procedure's path in the router, such as `invoice.send`. */
@@ -464,6 +469,19 @@ describe("the access matrix for client members", () => {
     const pending = await f.owner.invitation.create({ email: inviteEmail, roleIds: staffRoles });
     const deal = f.theDeal.id;
     const task = f.theTask.id;
+    // A production on the client's project, with a preview the client is asked to approve.
+    const { projectId: production } = await f.owner.production.create({ projectId: f.px.id });
+    const preview = await f.owner.asset.upload({
+      projectId: production,
+      file: new File([new Uint8Array([1])], "preview.mp4", { type: "video/mp4" }),
+    });
+    const asked = await f.owner.approval.request({
+      projectId: production,
+      kind: "preview",
+      title: "Preview",
+      assetId: preview.id,
+      approverId: a.id,
+    });
     // A document sent to the client's company, from a starter template.
     const [nda] = await f.owner.template.addStarters({ keys: ["nda"] });
     const ndaDoc = await f.owner.document.create({
@@ -876,6 +894,96 @@ describe("the access matrix for client members", () => {
       ["commission.statement", () => errorCode(api.commission.statement({ paymentId: deal }))],
       ["sales.overview", () => errorCode(api.sales.overview())],
       // SALES-MATRIX-END
+      ["production.list", () => errorCode(api.production.list())],
+      ["production.get", () => errorCode(api.production.get({ projectId: production }))],
+      ["production.create", () => errorCode(api.production.create({ name: "Mine" }))],
+      ["production.update", () => errorCode(api.production.update({ projectId: production }))],
+      [
+        "production.setStage",
+        () => errorCode(api.production.setStage({ projectId: production, stage: "script" })),
+      ],
+      [
+        "production.addDeliverable",
+        () =>
+          errorCode(
+            api.production.addDeliverable({
+              projectId: production,
+              name: "Square",
+              aspectRatio: "1:1",
+              width: 1080,
+              height: 1080,
+            }),
+          ),
+      ],
+      [
+        "production.updateDeliverable",
+        () => errorCode(api.production.updateDeliverable({ id: production })),
+      ],
+      [
+        "production.removeDeliverable",
+        () => errorCode(api.production.removeDeliverable({ id: production })),
+      ],
+      ["production.margin", () => errorCode(api.production.margin({ projectId: production }))],
+      ["brandKit.get", () => errorCode(api.brandKit.get({ companyId: f.x.id }))],
+      ["brandKit.save", () => errorCode(api.brandKit.save({ companyId: f.x.id, notes: "x" }))],
+      [
+        "brandKit.uploadLogo",
+        () =>
+          errorCode(
+            api.brandKit.uploadLogo({
+              companyId: f.x.id,
+              file: new File([new Uint8Array([1])], "l.png", { type: "image/png" }),
+            }),
+          ),
+      ],
+      ["brandKit.logo", () => errorCode(api.brandKit.logo({ companyId: f.x.id }))],
+      ["asset.list", () => errorCode(api.asset.list({ projectId: production }))],
+      [
+        "asset.upload",
+        () =>
+          errorCode(
+            api.asset.upload({
+              projectId: production,
+              file: new File([new Uint8Array([1])], "x.mp4", { type: "video/mp4" }),
+            }),
+          ),
+      ],
+      ["asset.update", () => errorCode(api.asset.update({ id: preview.id, name: "Mine" }))],
+      ["asset.archive", () => errorCode(api.asset.archive({ id: preview.id }))],
+      ["asset.file", () => errorCode(api.asset.file({ id: preview.id }))],
+      ["renderRun.list", () => errorCode(api.renderRun.list({ projectId: production }))],
+      [
+        "renderRun.report",
+        () => errorCode(api.renderRun.report({ projectId: production, kind: "preview" })),
+      ],
+      ["renderRun.update", () => errorCode(api.renderRun.update({ id: preview.id }))],
+      [
+        "renderRun.uploadOutput",
+        () =>
+          errorCode(
+            api.renderRun.uploadOutput({
+              id: preview.id,
+              file: new File([new Uint8Array([1])], "x.mp4", { type: "video/mp4" }),
+            }),
+          ),
+      ],
+      ["approval.list", () => errorCode(api.approval.list({}))],
+      [
+        "approval.request",
+        () => errorCode(api.approval.request({ title: "x", approverId: f.staff.id })),
+      ],
+      [
+        "approval.decide",
+        () => errorCode(api.approval.decide({ id: asked.id, decision: "approved" })),
+      ],
+      ["approval.withdraw", () => errorCode(api.approval.withdraw({ id: asked.id }))],
+      ["portal.approvals.list", () => errorCode(api.portal.approvals.list())],
+      ["portal.approvals.get", () => errorCode(api.portal.approvals.get({ id: asked.id }))],
+      ["portal.approvals.file", () => errorCode(api.portal.approvals.file({ id: asked.id }))],
+      [
+        "portal.approvals.decide",
+        () => errorCode(api.portal.approvals.decide({ id: asked.id, decision: "approved" })),
+      ],
       // Last: signing up switches the active workspace to the new one.
       ["workspace.create", () => errorCode(api.workspace.create({ name: "Mia's own" }))],
     ]);

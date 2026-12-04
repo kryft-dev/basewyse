@@ -6,9 +6,9 @@
 // companies, deals or the ledger's entries. Every query here also runs under row-level security
 // scoped to the client's company (`withWorkspace`), so a mistake here cannot widen it.
 import type { Transaction } from "@basewyse/db";
-import { channel, company, invoice, project } from "@basewyse/db/schema";
+import { channel, company, invoice, project, task } from "@basewyse/db/schema";
 import { ORPCError } from "@orpc/server";
-import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { loadChannels } from "./chat.ts";
@@ -29,6 +29,32 @@ export const PortalProject = z.object({
   unreadCount: z.number().int(),
   lastMessageAt: z.date().nullable(),
 });
+
+/** A task the agency shows the client: what it is and where it is, never who or why. */
+export const PortalTask = z.object({
+  id: z.uuid(),
+  number: z.number().int(),
+  title: z.string(),
+  status: z.enum(["to_do", "doing", "in_review", "done"]),
+  dueOn: z.string().nullable(),
+  completedAt: z.date().nullable(),
+});
+
+/** A project's tasks shown to its client, open ones first. Row-level security holds it too. */
+async function loadPortalTasks(tx: Transaction, projectId: string) {
+  return tx
+    .select({
+      id: task.id,
+      number: task.number,
+      title: task.title,
+      status: task.status,
+      dueOn: task.dueOn,
+      completedAt: task.completedAt,
+    })
+    .from(task)
+    .where(and(eq(task.projectId, projectId), eq(task.clientVisible, true)))
+    .orderBy(sql`(${task.status} = 'done')`, sql`${task.dueOn} asc nulls last`, desc(task.number));
+}
 
 const PortalInvoicePage = InvoiceSummary.extend({
   notes: z.string(),
@@ -173,11 +199,20 @@ export const portalProcedures = {
       }),
     ),
 
-  /** One of the company's projects: its status, its client channel, and its sent invoices. */
+  /**
+   * One of the company's projects: its status, its client channel, its sent invoices, and the
+   * tasks the agency shows them (portal.tasks).
+   */
   project: portalProcedure
     .route({ method: "GET", path: "/portal/projects/{id}", summary: "A project in the portal" })
     .input(z.object({ id: z.uuid() }))
-    .output(PortalProject.extend({ company: CompanyRef, invoices: z.array(InvoiceSummary) }))
+    .output(
+      PortalProject.extend({
+        company: CompanyRef,
+        invoices: z.array(InvoiceSummary),
+        tasks: z.array(PortalTask),
+      }),
+    )
     .handler(({ input, context }) => {
       requirePermission(context, "portal.projects");
       return context.inWorkspace(async (tx) => {
@@ -199,6 +234,7 @@ export const portalProcedures = {
                 and(portalInvoices(companyId), eq(invoice.projectId, input.id)),
               )
             : [],
+          tasks: can(context, "portal.tasks") ? await loadPortalTasks(tx, input.id) : [],
         };
       });
     }),

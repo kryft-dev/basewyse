@@ -117,6 +117,8 @@ export const Task = z.object({
   overdue: z.boolean(),
   /** Who checks it when it is in review. */
   reviewerId: z.uuid().nullable(),
+  /** Shown to the client in the portal. */
+  clientVisible: z.boolean(),
   projectId: z.uuid().nullable(),
   /** Empty means the task is open to anyone. */
   assigneeIds: z.array(z.uuid()),
@@ -194,6 +196,7 @@ export async function loadTaskItems(
       dueOn: task.dueOn,
       overdue: taskOverdue,
       reviewerId: task.reviewerId,
+      clientVisible: task.clientVisible,
       reviewerName: sql<
         string | null
       >`(select coalesce(nullif(trim(u.name), ''), split_part(u.email, '@', 1)) from ${membership} m join ${user} u on u.id = m.user_id where m.id = ${task.reviewerId})`,
@@ -866,7 +869,8 @@ export const taskProcedures = {
 
   /**
    * Changes a task's title, due day or reviewer. Whoever may work it may change these; the
-   * reviewer must be able to see the task's project, as an assignee must.
+   * reviewer must be able to see the task's project, as an assignee must. `clientVisible` shows
+   * it in the portal to its project's company (task.client_visible).
    */
   update: teamProcedure
     .route({ method: "POST", path: "/tasks/{id}", summary: "Change a task" })
@@ -876,13 +880,22 @@ export const taskProcedures = {
         title: z.string().trim().min(1).max(500).optional(),
         dueOn: z.iso.date().nullable().optional(),
         reviewerId: z.uuid().nullable().optional(),
+        clientVisible: z.boolean().optional(),
       }),
     )
     .output(TaskItem)
     .handler(async ({ input, context }) => {
       const { id, ...changes } = input;
+      if (changes.clientVisible !== undefined) {
+        requirePermission(context, "task.client_visible");
+      }
       const changed = await context.inWorkspace(async (tx) => {
-        const { row } = await taskForWork(tx, context, id);
+        const { row, access } = await taskForWork(tx, context, id);
+        if (changes.clientVisible && !access?.row.companyId) {
+          throw new ORPCError("BAD_REQUEST", {
+            message: "Only a task on a client's project can be shown in the portal.",
+          });
+        }
         if (changes.reviewerId) {
           await checkAssignees(tx, [changes.reviewerId], row.projectId);
         }

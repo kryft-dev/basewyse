@@ -267,6 +267,13 @@
       "when": 1796401203960,
       "tag": "0037_approvals",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796401442837,
+      "tag": "0038_client_visible_tasks",
+      "breakpoints": true
     }
   ]
 }

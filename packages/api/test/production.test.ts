@@ -1,7 +1,7 @@
 // Production (docs/adr/0018-production.md): productions, deliverables and stages; brand kits;
 // assets and the NDA flag; render runs and their costs; approvals; tasks shown to clients.
 import { SEES_EVERYTHING } from "@basewyse/db/permissions";
-import { asset, renderRun } from "@basewyse/db/schema";
+import { asset, renderRun, task } from "@basewyse/db/schema";
 import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
@@ -436,5 +436,37 @@ describe("approvals", () => {
     );
     // The client is not shown approvals asked of others.
     expect(await client.api.portal.approvals.list()).toEqual([]);
+  });
+});
+
+describe("tasks shown to clients", () => {
+  it("shows a client only the tasks marked for them, in the API and the database", async () => {
+    const { pm, developer, acme, client, ws } = await studio();
+    const { projectId } = await pm.api.production.create({ name: "Launch", companyId: acme.id });
+    await pm.api.project.addMember({ projectId, membershipId: developer.id, role: "contributor" });
+    const shown = await pm.api.task.create({ title: "Record the voice-over", projectId });
+    await pm.api.task.create({ title: "Fix the internal render script", projectId });
+    expect(shown.clientVisible).toBe(false);
+    // Someone without task.client_visible cannot show it.
+    expect(await errorCode(developer.api.task.update({ id: shown.id, clientVisible: true }))).toBe(
+      "FORBIDDEN",
+    );
+    await pm.api.task.update({ id: shown.id, clientVisible: true, dueOn: "2027-01-10" });
+    const page = await client.api.portal.project({ id: projectId });
+    expect(page.tasks.map((one) => [one.title, one.status, one.dueOn])).toEqual([
+      ["Record the voice-over", "to_do", "2027-01-10"],
+    ]);
+    // A raw query as the client finds only that task, whatever it asks for.
+    const rows = await database.withWorkspace(ws.id, (tx) => tx.select().from(task), {
+      membershipId: client.id,
+      client: true,
+      clientCompanyId: acme.id,
+    });
+    expect(rows.map((one) => one.title)).toEqual(["Record the voice-over"]);
+    // An internal project's task cannot be shown to anyone.
+    const internal = await pm.api.task.create({ title: "Internal" });
+    expect(await errorCode(pm.api.task.update({ id: internal.id, clientVisible: true }))).toBe(
+      "BAD_REQUEST",
+    );
   });
 });

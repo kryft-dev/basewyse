@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   date,
   foreignKey,
   index,
@@ -15,7 +16,14 @@ import {
 
 import { membership, workspace } from "./auth.ts";
 import { project } from "./project.ts";
-import { currentMembershipId, forStaff, inWorkspace, notForClients, scopeOf } from "./rls.ts";
+import {
+  currentMembershipId,
+  forClients,
+  forStaff,
+  inWorkspace,
+  notForClients,
+  scopeOf,
+} from "./rls.ts";
 
 /** Where a task is on the board (CONTEXT.md). */
 export const taskStatus = pgEnum("task_status", ["to_do", "doing", "in_review", "done"]);
@@ -44,6 +52,8 @@ export const task = pgTable(
     dueOn: date("due_on", { mode: "string" }),
     /** Who checks it when it is in review: it waits in their Inbox then. */
     reviewerId: uuid("reviewer_id"),
+    /** Shown in the portal to the client members of its project's company (portal.tasks). */
+    clientVisible: boolean("client_visible").default(false).notNull(),
     createdById: uuid("created_by_id").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true })
@@ -75,8 +85,11 @@ export const task = pgTable(
       foreignColumns: [membership.workspaceId, membership.id],
     }),
     inWorkspace("task_in_workspace", t.workspaceId),
-    // Clients never see tasks (ADR 0003): a boundary, not a permission.
-    notForClients("task_client"),
+    // Clients see only the tasks of their own company's projects marked for them (ADR 0003).
+    forClients(
+      "task_client",
+      sql`${t.clientVisible} and ${t.projectId} is not null and exists (select 1 from "project" p where p."id" = ${t.projectId})`,
+    ),
     // Every task with task.view.all; with task.view.project the tasks of the projects they are
     // on; and with task.view.own (or more) any task they made or that is on them.
     forStaff(
