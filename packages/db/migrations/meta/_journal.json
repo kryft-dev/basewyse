@@ -134,6 +134,13 @@
       "when": 1796389857497,
       "tag": "0018_records",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796392135030,
+      "tag": "0019_currencies",
+      "breakpoints": true
     }
   ]
 }

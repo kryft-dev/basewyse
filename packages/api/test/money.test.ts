@@ -38,14 +38,18 @@ async function refusal(promise: Promise<unknown>) {
 
 describe("the ledger", () => {
   it("refuses an entry that does not balance, in the database itself", async () => {
-    const { ws, ownerId } = await agency();
-    const insertEntry = (amounts: Array<[string, number]>) =>
+    const { ws, ownerId, owner } = await agency();
+    await owner.finance.setup({ baseCurrency: "USD" });
+    // [currency, amount, value in base]: without a value, the database fills one in for a line in
+    // the base currency and refuses any other.
+    const insertEntry = (amounts: Array<[string, number, number?]>) =>
       database.withWorkspace(ws.id, async (tx) => {
         const [bank] = await tx
           .insert(ledgerAccount)
           .values({
             workspaceId: ws.id,
             code: `t-${crypto.randomUUID()}`,
+            path: `Assets:T ${crypto.randomUUID()}`,
             name: "T",
             kind: "asset",
           })
@@ -54,13 +58,14 @@ describe("the ledger", () => {
           .insert(journalEntry)
           .values({ workspaceId: ws.id, postedOn: day(0), memo: "test", createdById: ownerId })
           .returning({ id: journalEntry.id });
-        for (const [currency, amountMinor] of amounts) {
+        for (const [currency, amountMinor, baseMinor] of amounts) {
           await tx.insert(journalLine).values({
             workspaceId: ws.id,
             entryId: entry.id,
             accountId: bank.id,
             currency,
             amountMinor,
+            baseMinor: baseMinor ?? sql`null`,
           });
         }
         return entry.id;
@@ -73,7 +78,8 @@ describe("the ledger", () => {
         ]),
       ),
     ).toMatch(/does not balance/);
-    // Balanced in total but not per currency: still refused, since nothing is converted.
+    // The books are in USD. A line in another currency must say what it
+    // is worth in base, and the entry must balance there.
     expect(
       await refusal(
         insertEntry([
@@ -81,7 +87,38 @@ describe("the ledger", () => {
           ["EUR", -100],
         ]),
       ),
-    ).toMatch(/does not balance/);
+    ).toMatch(/needs its value in the base currency USD/);
+    expect(
+      await refusal(
+        insertEntry([
+          ["USD", 100],
+          ["EUR", -90, -95],
+        ]),
+      ),
+    ).toMatch(/does not balance in the base currency/);
+    // A line in the base currency is worth exactly its amount.
+    expect(
+      await refusal(
+        insertEntry([
+          ["USD", 100, 90],
+          ["EUR", -90, -90],
+        ]),
+      ),
+    ).toMatch(/worth its own amount/);
+    // In one foreign currency, it must balance in that currency too, whatever base says.
+    expect(
+      await refusal(
+        insertEntry([
+          ["EUR", 100, 110],
+          ["EUR", -99, -110],
+        ]),
+      ),
+    ).toMatch(/does not balance in EUR/);
+    // A conversion balances in base: 100 USD bought for 92 EUR.
+    await insertEntry([
+      ["USD", 100],
+      ["EUR", -92, -100],
+    ]);
     expect(await refusal(insertEntry([]))).toMatch(/at least two lines/);
     expect(
       await refusal(
@@ -119,8 +156,8 @@ describe("the ledger", () => {
       await refusal(
         database.withWorkspace(ws.id, (tx) =>
           tx.insert(journalLine).values([
-            { ...line, id: undefined, amountMinor: 500 },
-            { ...line, id: undefined, amountMinor: -500 },
+            { ...line, id: undefined, amountMinor: 500, baseMinor: 500 },
+            { ...line, id: undefined, amountMinor: -500, baseMinor: -500 },
           ]),
         ),
       ),
@@ -281,6 +318,8 @@ describe("invoices", () => {
 
   it("keeps amounts in their own currency, never adding them up", async () => {
     const { owner, oro } = await books();
+    // The books are in USD; a EUR invoice is valued in USD at the day's rate.
+    await owner.fx.set({ currency: "EUR", on: day(-90), rate: "1.08" });
     const eur = await owner.invoice.create({ companyId: oro.id, currency: "eur", lines });
     const usd = await owner.invoice.create({ companyId: oro.id, lines: [lines[1]] });
     await owner.invoice.send({ id: eur.id });
@@ -318,6 +357,7 @@ describe("invoices", () => {
 
   it("reads the figures from monthly balances that always equal the ledger's sums", async () => {
     const { owner, oro, ws } = await books();
+    await owner.fx.set({ currency: "EUR", on: day(-90), rate: "1.08" });
     const lastMonth = new Date();
     lastMonth.setUTCDate(1);
     lastMonth.setUTCMonth(lastMonth.getUTCMonth() - 1);

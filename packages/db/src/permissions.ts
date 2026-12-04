@@ -158,10 +158,9 @@ const DEFINITIONS = {
   "ledger.post": { area: "ledger", label: "Post and reverse journal entries", reserved: true },
   "ledger.accounts.manage": {
     area: "ledger",
-    label: "Change the chart of accounts",
-    reserved: true,
+    label: "Set up the books and change the chart of accounts",
   },
-  "fx.rates.manage": { area: "ledger", label: "Set exchange rates", reserved: true },
+  "fx.rates.manage": { area: "ledger", label: "Set exchange rates" },
   "tax.manage": { area: "ledger", label: "Manage tax", reserved: true },
   "period.close": { area: "ledger", label: "Close a month", reserved: true },
   "period.reopen": {

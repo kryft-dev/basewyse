@@ -21,21 +21,43 @@ export const stageWords = {
 export const hasStarted = (deal: Pick<Deal, "stage" | "project">) =>
   deal.stage === "won" && deal.project !== null;
 
-const digitsByCurrency = new Map<string, number>();
+/**
+ * ISO 4217 exponents where they are not 2, as the books keep them (packages/db/src/currencies.ts).
+ * CLDR, which number formatting follows, shows PKR without decimals; the amounts keep paisa.
+ */
+const NOT_TWO = new Map<string, number>(
+  Object.entries({
+    BIF: 0,
+    CLP: 0,
+    DJF: 0,
+    GNF: 0,
+    ISK: 0,
+    JPY: 0,
+    KMF: 0,
+    KRW: 0,
+    PYG: 0,
+    RWF: 0,
+    UGX: 0,
+    UYI: 0,
+    VND: 0,
+    VUV: 0,
+    XAF: 0,
+    XOF: 0,
+    XPF: 0,
+    BHD: 3,
+    IQD: 3,
+    JOD: 3,
+    KWD: 3,
+    LYD: 3,
+    OMR: 3,
+    TND: 3,
+    CLF: 4,
+    UYW: 4,
+  }),
+);
 
 function minorDigits(currency: string) {
-  let digits = digitsByCurrency.get(currency);
-  if (digits === undefined) {
-    try {
-      digits =
-        new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions()
-          .maximumFractionDigits ?? 2;
-    } catch {
-      digits = 2;
-    }
-    digitsByCurrency.set(currency, digits);
-  }
-  return digits;
+  return NOT_TWO.get(currency) ?? 2;
 }
 
 /** An amount in whole units of its currency, such as "$12,000". Integer minor units in (ADR 0001). */

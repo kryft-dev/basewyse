@@ -37,6 +37,7 @@ import {
   payment,
   paymentMethod,
 } from "./money.ts";
+import { financeSettings, fxRate } from "./finance.ts";
 import { auditEvent, partyRestricted, restrictedKind } from "./parties.ts";
 import {
   company,
@@ -65,6 +66,7 @@ export * from "./auth.ts";
 export * from "./chat.ts";
 export * from "./deal.ts";
 export * from "./documents.ts";
+export * from "./finance.ts";
 export * from "./money.ts";
 export * from "./parties.ts";
 export * from "./project.ts";
@@ -112,6 +114,8 @@ export const schema = {
   invoiceStatus,
   payment,
   paymentMethod,
+  financeSettings,
+  fxRate,
   template,
   templateFile,
   templateKind,

@@ -10,10 +10,11 @@
 // - Client members see none of it here. The portal shows them their own company's invoices once
 //   they are sent (portal.ts), and they hear `invoice.changed` for those.
 //
-// How it posts (every amount in the invoice's currency, nothing converted):
+// How it posts (every amount in the invoice's currency, each line also valued in base, ledger.ts):
 // - Sending an invoice gives it the next number and posts: debit the company's receivable, credit
 //   income, for its total, on its issue date.
-// - A payment posts: debit bank (or cash), credit the company's receivable.
+// - A payment posts: debit bank (or cash), credit the company's receivable at the base value it
+//   was booked at, and the difference to exchange gains and losses.
 // - Voiding a sent invoice posts the exact reverse of its sending entry, pointing back at it.
 // Paid, partly paid, what is owed and every figure on the Money screen are read from the ledger.
 import type { Transaction } from "@basewyse/db";
@@ -43,6 +44,8 @@ import { z } from "zod";
 import type { ApiContext } from "./context.ts";
 import { Currency, Day, ValueMinor } from "./pipeline.ts";
 import { holds, membersHolding } from "./access.ts";
+import { proportion } from "@basewyse/db/currencies";
+import { accountFor, post, today } from "./ledger.ts";
 import { can, requirePermission, teamProcedure } from "./procedures.ts";
 import type { Caller } from "./work.ts";
 import { announce, clientsOf, CompanyRef, displayName, Person } from "./work.ts";
@@ -141,90 +144,7 @@ export type InvoicePage = z.infer<typeof InvoicePage>;
 const Notes = z.string().trim().max(5000);
 
 // ---------------------------------------------------------------------------------------------
-// The chart of accounts and posting
-
-type AccountCode = "receivable" | "income" | "bank" | "cash";
-
-const ACCOUNTS = {
-  receivable: { name: "Receivable", kind: "asset" },
-  income: { name: "Sales", kind: "income" },
-  bank: { name: "Bank", kind: "asset" },
-  cash: { name: "Cash", kind: "asset" },
-} as const satisfies Record<AccountCode, { name: string; kind: "asset" | "income" }>;
-
-/** The workspace's account for `code`, opened the first time something posts to it. */
-async function accountFor(
-  tx: Transaction,
-  caller: Caller,
-  code: AccountCode,
-  forCompany?: { id: string; name: string },
-) {
-  const companyId = forCompany?.id ?? null;
-  const which = and(
-    eq(ledgerAccount.code, code),
-    companyId ? eq(ledgerAccount.companyId, companyId) : isNull(ledgerAccount.companyId),
-  );
-  const [found] = await tx.select({ id: ledgerAccount.id }).from(ledgerAccount).where(which);
-  if (found) {
-    return found.id;
-  }
-  const { name, kind } = ACCOUNTS[code];
-  await tx
-    .insert(ledgerAccount)
-    .values({
-      workspaceId: caller.workspaceId,
-      code,
-      name: forCompany ? `${name} · ${forCompany.name}` : name,
-      kind,
-      companyId,
-    })
-    // Someone else may open it at the same moment; theirs is as good as ours.
-    .onConflictDoNothing();
-  const [made] = await tx.select({ id: ledgerAccount.id }).from(ledgerAccount).where(which);
-  return made.id;
-}
-
-/**
- * Posts one journal entry. The database refuses it at commit unless its lines sum to zero in
- * each currency (migration 0009), so a bug here cannot unbalance the ledger.
- */
-async function post(
-  tx: Transaction,
-  caller: Caller,
-  entry: {
-    postedOn: string;
-    memo: string;
-    invoiceId: string;
-    paymentId?: string;
-    reversesId?: string;
-    lines: Array<{ accountId: string; currency: string; amountMinor: number }>;
-  },
-) {
-  const [row] = await tx
-    .insert(journalEntry)
-    .values({
-      workspaceId: caller.workspaceId,
-      postedOn: entry.postedOn,
-      memo: entry.memo,
-      invoiceId: entry.invoiceId,
-      paymentId: entry.paymentId ?? null,
-      reversesId: entry.reversesId ?? null,
-      createdById: caller.membership.id,
-    })
-    .returning({ id: journalEntry.id });
-  await tx
-    .insert(journalLine)
-    .values(
-      entry.lines.map((line) => ({ ...line, workspaceId: caller.workspaceId, entryId: row.id })),
-    );
-  return row.id;
-}
-
-/** Today in the database's clock, so every app instance agrees on what is overdue. */
-async function today(tx: Transaction): Promise<string> {
-  const [row] = await tx.execute<{ today: string }>(sql`select current_date::text as today`);
-  return row.today;
-}
+// Posting (ledger.ts values every line in base and balances it there)
 
 const addDays = (day: string, days: number) =>
   new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
@@ -478,16 +398,27 @@ async function lockInvoice(tx: Transaction, invoiceId: string) {
   return row;
 }
 
-/** What is still owed on an invoice, from the ledger. */
-async function dueOn(tx: Transaction, invoiceId: string) {
+/**
+ * What is still owed on an invoice, from the ledger, and what that is carried at in base: the
+ * value it was booked at, less what payments have settled. A payment settles its share of it, so
+ * the difference from what the money is worth on the day is the realised exchange gain or loss.
+ */
+export async function owedOn(tx: Transaction, invoiceId: string) {
   const [row] = await tx
-    .select({ due: bigintSum(sql`sum(${journalLine.amountMinor})`) })
+    .select({
+      due: bigintSum(sql`sum(${journalLine.amountMinor})`),
+      base: bigintSum(sql`sum(${journalLine.baseMinor})`),
+    })
     .from(journalLine)
     .innerJoin(journalEntry, eq(journalEntry.id, journalLine.entryId))
     .innerJoin(ledgerAccount, eq(ledgerAccount.id, journalLine.accountId))
     .where(and(eq(journalEntry.invoiceId, invoiceId), eq(ledgerAccount.code, "receivable")));
-  return row?.due ?? 0;
+  return { due: row?.due ?? 0, base: row?.base ?? 0 };
 }
+
+/** The part of what is owed a payment of `amountMinor` settles, valued as the invoice carries it. */
+export const settledBase = (owed: { due: number; base: number }, amountMinor: number) =>
+  amountMinor === owed.due ? owed.base : proportion(owed.base, amountMinor, owed.due);
 
 /** Refuses dates the database would: an invoice is never due before it is issued. */
 function checkDates(issuedOn: string | null, due: string | null) {
@@ -638,7 +569,7 @@ const amounts = (rows: Array<{ currency: string; minor: number }>): Array<Amount
  * every line the workspace ever posted.
  */
 async function figures(tx: Transaction) {
-  const byCurrency = (code: Array<AccountCode>, where: SQL | undefined, sign: 1 | -1) =>
+  const byCurrency = (code: Array<string>, where: SQL | undefined, sign: 1 | -1) =>
     tx
       .select({
         currency: ledgerBalance.currency,
@@ -881,10 +812,12 @@ export const invoiceProcedures = {
         await post(tx, context, {
           postedOn: issuedOn,
           memo: `${invoiceLabel(next.number)} sent to ${who.name}`,
+          payee: who.name,
+          source: "invoice",
           invoiceId: row.id,
           lines: [
             {
-              accountId: await accountFor(tx, context, "receivable", who),
+              accountId: await accountFor(tx, context, "receivable", { company: who }),
               currency: row.currency,
               amountMinor: row.totalMinor,
             },
@@ -939,15 +872,21 @@ export const invoiceProcedures = {
               accountId: journalLine.accountId,
               currency: journalLine.currency,
               amountMinor: journalLine.amountMinor,
+              baseMinor: journalLine.baseMinor,
             })
             .from(journalLine)
             .where(eq(journalLine.entryId, sent.id));
           await post(tx, context, {
             postedOn: await today(tx),
             memo: `${invoiceLabel(row.number ?? 0)} voided: ${input.reason}`,
+            source: "reversal",
             invoiceId: row.id,
             reversesId: sent.id,
-            lines: lines.map((line) => ({ ...line, amountMinor: -line.amountMinor })),
+            lines: lines.map((line) => ({
+              ...line,
+              amountMinor: -line.amountMinor,
+              baseMinor: -line.baseMinor,
+            })),
           });
         }
         await tx
@@ -996,11 +935,11 @@ export const paymentProcedures = {
                 : "This invoice is void.",
           });
         }
-        const owed = await dueOn(tx, row.id);
-        if (input.amountMinor > owed) {
+        const owed = await owedOn(tx, row.id);
+        if (input.amountMinor > owed.due) {
           throw new ORPCError("BAD_REQUEST", {
             message:
-              owed <= 0 ? "This invoice is already paid." : "That is more than is owed on it.",
+              owed.due <= 0 ? "This invoice is already paid." : "That is more than is owed on it.",
           });
         }
         const receivedOn = input.receivedOn ?? (await today(tx));
@@ -1024,8 +963,14 @@ export const paymentProcedures = {
         await post(tx, context, {
           postedOn: receivedOn,
           memo: `Payment for ${invoiceLabel(row.number ?? 0)} from ${who.name}`,
+          payee: who.name,
+          reference: input.reference ?? "",
+          source: "payment",
           invoiceId: row.id,
           paymentId: made.id,
+          // The money is worth what it is on the day; the invoice is settled at what it was
+          // booked at. The difference is the realised exchange gain or loss.
+          settle: true,
           lines: [
             {
               accountId: await accountFor(tx, context, input.method === "cash" ? "cash" : "bank"),
@@ -1033,9 +978,10 @@ export const paymentProcedures = {
               amountMinor: input.amountMinor,
             },
             {
-              accountId: await accountFor(tx, context, "receivable", who),
+              accountId: await accountFor(tx, context, "receivable", { company: who }),
               currency: row.currency,
               amountMinor: -input.amountMinor,
+              baseMinor: -settledBase(owed, input.amountMinor),
             },
           ],
         });

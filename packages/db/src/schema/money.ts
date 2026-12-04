@@ -4,7 +4,8 @@
 //
 // The database guarantees the ledger itself (migration 0009): an entry balances in every currency
 // it touches, has at least two lines, and is never changed or deleted. A mistake is reversed by a
-// new entry. Amounts are integer minor units with their currency beside them; nothing is converted.
+// new entry. Amounts are integer minor units with their currency beside them, and every line also
+// carries its value in the workspace's base currency, so an entry balances in base (migration 0019).
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -83,6 +84,24 @@ export const ledgerAccount = pgTable(
     /** The company a receivable account is for. */
     companyId: uuid("company_id"),
     /**
+     * Its place in the chart, as a colon path such as `Assets:Bank:Main`: what ledger-cli calls the
+     * account, and how the chart is shown as a tree. Unique in the workspace.
+     */
+    path: text("path").notNull(),
+    /** The member it is for: what the workspace owes someone who paid for it themselves. */
+    memberId: uuid("member_id"),
+    /** A bank, cash, card or wallet account: what cash per account and cash flow read. */
+    cash: boolean("cash").default(false).notNull(),
+    /** The currency a bank or wallet account holds, when it holds one. */
+    currency: text("currency"),
+    /** Posting to it needs a receipt attached (CONTEXT.md, Receipt). */
+    receiptRequired: boolean("receipt_required").default(false).notNull(),
+    /** An expense the tax rules let the agency deduct. Donations, for one, are not. */
+    deductible: boolean("deductible").default(true).notNull(),
+    description: text("description").default("").notNull(),
+    /** Closed to new postings. Accounts are never deleted: their lines stay. */
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    /**
      * Partner capital, draws and pay: shown only to members with ledger.view.equity, so a
      * bookkeeper can keep the books without reading them (docs/database-roles.md).
      */
@@ -92,6 +111,20 @@ export const ledgerAccount = pgTable(
   (t) => [
     unique("ledger_account_workspace_id_key").on(t.workspaceId, t.id),
     unique("ledger_account_code_key").on(t.workspaceId, t.code, t.companyId).nullsNotDistinct(),
+    unique("ledger_account_path_key").on(t.workspaceId, t.path),
+    check(
+      "ledger_account_path_check",
+      sql`${t.path} ~ '^[^:]+(:[^:]+)*$' and char_length(${t.path}) <= 300`,
+    ),
+    check(
+      "ledger_account_currency_check",
+      sql`${t.currency} is null or ${t.currency} ~ '^[A-Z]{3}$'`,
+    ),
+    foreignKey({
+      name: "ledger_account_member_fk",
+      columns: [t.workspaceId, t.memberId],
+      foreignColumns: [membership.workspaceId, membership.id],
+    }),
     foreignKey({
       name: "ledger_account_company_fk",
       columns: [t.workspaceId, t.companyId],
@@ -122,9 +155,23 @@ export const journalEntry = pgTable(
   {
     id: id(),
     workspaceId: workspaceId(),
+    /**
+     * Its reference, numbered per month with no gaps, such as `JE-2026-12-001`; an imported entry
+     * keeps the code it had. Null only on entries posted before codes existed.
+     */
+    code: text("code"),
     /** The day it counts on, such as the invoice's issue date or the day a payment came in. */
     postedOn: date("posted_on", { mode: "string" }).notNull(),
     memo: text("memo").notNull(),
+    /** Who was paid or paid: a vendor, a client, a person. */
+    payee: text("payee").default("").notNull(),
+    notes: text("notes").default("").notNull(),
+    /** The bank's or platform's own reference, such as a transfer id. */
+    reference: text("reference").default("").notNull(),
+    /** What posted it: an invoice, a payment, a manual entry, an expense, an import. */
+    source: text("source").default("manual").notNull(),
+    /** An imported entry's key in its source, so importing it again changes nothing. */
+    importKey: text("import_key"),
     /** The invoice it posts for: its issue, a payment against it, or its void. */
     invoiceId: uuid("invoice_id"),
     /** The payment it posts for. */
@@ -137,6 +184,8 @@ export const journalEntry = pgTable(
   },
   (t) => [
     unique("journal_entry_workspace_id_key").on(t.workspaceId, t.id),
+    unique("journal_entry_code_key").on(t.workspaceId, t.code),
+    unique("journal_entry_import_key").on(t.workspaceId, t.importKey),
     index("journal_entry_invoice_idx").on(t.workspaceId, t.invoiceId),
     index("journal_entry_posted_idx").on(t.workspaceId, t.postedOn),
     foreignKey({
@@ -186,8 +235,18 @@ export const journalLine = pgTable(
     currency: currency(),
     /** Minor units: positive is a debit, negative a credit. Never zero. */
     amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
+    /**
+     * The same amount in the workspace's base currency, in its minor units: the exact amount
+     * settled when there was one (ledger-cli's `@@`), otherwise at the rate of the day. Equal to
+     * `amount_minor` on a line in the base currency; the database fills it in for those.
+     */
+    baseMinor: bigint("base_minor", { mode: "number" }).notNull(),
   },
   (t) => [
+    check(
+      "journal_line_base_sign_check",
+      sql`${t.baseMinor} = 0 or sign(${t.baseMinor}) = sign(${t.amountMinor})`,
+    ),
     index("journal_line_entry_idx").on(t.entryId),
     index("journal_line_account_idx").on(t.workspaceId, t.accountId, t.currency),
     currencyCheck("journal_line_currency_check", t.currency),
@@ -232,6 +291,8 @@ export const ledgerBalance = pgTable(
     month: date("month", { mode: "string" }).notNull(),
     /** The sum of the account's lines in that currency and month: debits positive. */
     amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
+    /** The same lines' base amounts. */
+    baseMinor: bigint("base_minor", { mode: "number" }).default(0).notNull(),
   },
   (t) => [
     primaryKey({ name: "ledger_balance_pkey", columns: [t.accountId, t.currency, t.month] }),

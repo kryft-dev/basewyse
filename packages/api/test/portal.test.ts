@@ -702,6 +702,13 @@ describe("the access matrix for client members", () => {
         "records.policies.acknowledge",
         () => errorCode(api.records.policies.acknowledge({ versionId: sent.versionId })),
       ],
+      // Finance: the agency's books, never a client's.
+      ["finance.settings", () => errorCode(api.finance.settings())],
+      ["finance.setup", () => errorCode(api.finance.setup({ reportingCurrency: "EUR" }))],
+      ["fx.list", () => errorCode(api.fx.list())],
+      ["fx.set", () => errorCode(api.fx.set({ currency: "EUR", on: "2026-01-01", rate: "1.1" }))],
+      ["fx.remove", () => errorCode(api.fx.remove({ id: f.x.id }))],
+      // FINANCE-MATRIX-END
       // Last: signing up switches the active workspace to the new one.
       ["workspace.create", () => errorCode(api.workspace.create({ name: "Mia's own" }))],
     ]);

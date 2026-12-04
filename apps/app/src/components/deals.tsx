@@ -24,6 +24,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import type { ApiClient } from "@basewyse/api/client";
+import { minorDigitsOf } from "@basewyse/db/currencies";
 
 import { client, orpc } from "#/lib/orpc.ts";
 
@@ -74,22 +75,9 @@ export function StagePill({ stage }: { stage: Stage }) {
 // ---------------------------------------------------------------------------------------------
 // Money: integer minor units with the currency beside them (ADR 0001).
 
-const digitsByCurrency = new Map<string, number>();
-
 /** How many minor units a currency has: 2 for USD, 0 for JPY. */
 export function minorDigits(currency: string) {
-  let digits = digitsByCurrency.get(currency);
-  if (digits === undefined) {
-    try {
-      digits =
-        new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions()
-          .maximumFractionDigits ?? 2;
-    } catch {
-      digits = 2;
-    }
-    digitsByCurrency.set(currency, digits);
-  }
-  return digits;
+  return minorDigitsOf(currency);
 }
 
 /** An amount for people to read. `whole` drops the cents, for cards and totals. */

@@ -236,7 +236,7 @@ Money out to a vendor, optionally on a project.
 _Avoid_: cost, purchase, bill
 
 **Ledger**:
-The double-entry record under every invoice, payment, expense, and payout. Each line keeps its own currency, and every journal entry balances in each currency it touches.
+The double-entry record under every invoice, payment, expense, and payout. Each line keeps its own currency and amount, and its value in the base currency beside it. Every journal entry balances in base, and one in a single currency also balances in it.
 _Avoid_: books, accounting, general ledger
 
 **Account**:
@@ -260,7 +260,19 @@ A record that money left the workspace to a member, made outside the app.
 _Avoid_: payment (payments come in), transfer, payroll run
 
 **Base currency**:
-The one currency the ledger will report in. Not built yet: until it is, nothing is converted, and figures show one amount per currency.
+The currency the ledger is kept in: every line is also valued in it, and statements are read in it. Set per workspace, and fixed once anything is posted.
+_Avoid_: home currency, functional currency, book currency
+
+**Reporting currency**:
+The currency a workspace sets its targets in, such as a yearly revenue target in USD while the ledger is in PKR. Actuals are converted into it from base.
+
+**Exchange rate**:
+What one unit of a currency was worth in the base currency on a day. A line takes the newest rate on or before its date, unless it carries the exact amount settled.
+_Avoid_: FX rate (in the UI), conversion rate
+
+**Exchange gain or loss**:
+The difference between what an invoice in another currency was booked at in base and what the money that settled it was worth. Posted with the payment, to its own account.
+_Avoid_: FX difference, revaluation
 
 ### Documents and files
 

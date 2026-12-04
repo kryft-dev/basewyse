@@ -129,9 +129,13 @@ describe("row-level security for staff", () => {
     expect(
       await failure(
         asStaff((tx) =>
-          tx
-            .insert(ledgerAccount)
-            .values({ workspaceId: ws.id, code: "mine", kind: "income", name: "Mine" }),
+          tx.insert(ledgerAccount).values({
+            workspaceId: ws.id,
+            code: "mine",
+            path: "Income:Mine",
+            kind: "income",
+            name: "Mine",
+          }),
         ),
       ),
     ).toMatch(/row-level security/);

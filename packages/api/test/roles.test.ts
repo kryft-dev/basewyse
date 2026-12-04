@@ -503,6 +503,7 @@ async function studio() {
     .values({
       workspaceId: ws.id,
       code: "capital",
+      path: "Equity:Partner capital",
       name: "Partner capital",
       kind: "equity",
       sensitive: true,
