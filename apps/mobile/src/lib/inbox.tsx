@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 import { describeError } from "./api";
 import type { InboxItem, MentionItem } from "./api";
+import type { Invoice } from "./money";
 import { useRealtime } from "./realtime";
 import type { SocketState } from "./realtime";
 import { useSession } from "./session";
@@ -14,6 +15,8 @@ interface InboxValue {
   waitingOnOthers: Array<InboxItem>;
   /** Needs you too: messages that mention the caller in channels they have not read since. */
   mentions: Array<MentionItem>;
+  /** Needs you too, for owners and admins: invoices past their due date. */
+  invoices: Array<Invoice>;
   /** Calls `listener` on every realtime event, reconnect and change made here, so other screens refetch. Returns the unsubscribe. */
   onChange: (listener: () => void) => () => void;
   /** The caller's membership, to tell their own tasks from others'. */
@@ -48,6 +51,7 @@ export function InboxProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<Array<InboxItem>>([]);
   const [waitingOnOthers, setWaitingOnOthers] = useState<Array<InboxItem>>([]);
   const [mentions, setMentions] = useState<Array<MentionItem>>([]);
+  const [invoices, setInvoices] = useState<Array<Invoice>>([]);
   const listeners = useRef(new Set<() => void>());
   const changed = useCallback(() => {
     for (const listener of listeners.current) {
@@ -82,6 +86,7 @@ export function InboxProvider({ children }: { children: ReactNode }) {
           inbox.waitingOnOthers.filter((item) => !completing.current.has(item.id)),
         );
         setMentions(inbox.mentions);
+        setInvoices(inbox.invoices);
         setMembershipId(inbox.membershipId);
         setError(null);
       }
@@ -153,6 +158,7 @@ export function InboxProvider({ children }: { children: ReactNode }) {
         items,
         waitingOnOthers,
         mentions,
+        invoices,
         onChange,
         membershipId,
         loaded,

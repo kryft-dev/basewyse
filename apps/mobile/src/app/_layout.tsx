@@ -60,6 +60,8 @@ function RootStack() {
           <Stack.Screen name="pipeline/index" />
           <Stack.Screen name="pipeline/[id]" options={overlay} />
           <Stack.Screen name="channels/[id]" />
+          <Stack.Screen name="money/[id]" />
+          <Stack.Screen name="money/pay" options={overlay} />
         </Stack.Protected>
       </Stack>
     </InboxProvider>

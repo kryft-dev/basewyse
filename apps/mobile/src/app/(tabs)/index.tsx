@@ -7,6 +7,8 @@ import { Glass } from "@/components/glass";
 import { Screen } from "@/components/screen";
 import { TaskRow, when } from "@/components/task-row";
 import { channelTitle } from "@/lib/chat";
+import { formatDay } from "@/lib/deals";
+import { formatAmount, invoiceLabel } from "@/lib/money";
 import { useInbox } from "@/lib/inbox";
 import { colors, shadow } from "@/lib/theme";
 
@@ -18,13 +20,14 @@ export default function Inbox() {
   const [view, setView] = useState<"needs-you" | "waiting">("needs-you");
   const list = view === "needs-you" ? inbox.items : inbox.waitingOnOthers;
   const mentions = view === "needs-you" ? inbox.mentions : [];
+  const invoices = view === "needs-you" ? inbox.invoices : [];
 
   return (
     <Screen title="Inbox" refreshing={inbox.refreshing} onRefresh={() => void inbox.refresh()}>
       <View style={styles.bar}>
         <Glass radius={20} style={styles.segments}>
           <Segment
-            label={`Needs you · ${inbox.items.length + inbox.mentions.length}`}
+            label={`Needs you · ${inbox.items.length + inbox.mentions.length + inbox.invoices.length}`}
             selected={view === "needs-you"}
             onPress={() => setView("needs-you")}
           />
@@ -50,6 +53,41 @@ export default function Inbox() {
       </View>
 
       {inbox.error ? <Text style={styles.error}>{inbox.error}</Text> : null}
+
+      {invoices.length > 0 ? (
+        <View style={styles.group}>
+          <Text style={styles.groupTitle}>Overdue invoices · {invoices.length}</Text>
+          <Glass radius={28} style={styles.list}>
+            {invoices.map((invoice, index) => (
+              <Pressable
+                key={invoice.id}
+                accessibilityRole="link"
+                accessibilityLabel={`${invoiceLabel(invoice)}, ${invoice.company.name}, ${formatAmount(invoice.dueMinor, invoice.currency)} overdue`}
+                onPress={() => router.push({ pathname: "/money/[id]", params: { id: invoice.id } })}
+                style={({ pressed }) => [
+                  styles.mention,
+                  index > 0 ? styles.rule : null,
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <View style={styles.late} />
+                <View style={styles.mentionText}>
+                  <Text style={styles.mentionWhere} numberOfLines={1}>
+                    {invoiceLabel(invoice)}
+                    {invoice.dueOn ? ` · was due ${formatDay(invoice.dueOn)}` : ""}
+                  </Text>
+                  <Text style={styles.invoiceCompany} numberOfLines={1}>
+                    {invoice.company.name}
+                  </Text>
+                </View>
+                <Text style={styles.invoiceAmount}>
+                  {formatAmount(invoice.dueMinor, invoice.currency)}
+                </Text>
+              </Pressable>
+            ))}
+          </Glass>
+        </View>
+      ) : null}
 
       {mentions.length > 0 ? (
         <View style={styles.group}>
@@ -96,7 +134,7 @@ export default function Inbox() {
         view === "needs-you" ? (
           <Glass radius={28} style={styles.empty}>
             <Text style={styles.emptyTitle}>
-              {mentions.length > 0 ? "No tasks need you" : "Nothing needs you"}
+              {mentions.length + invoices.length > 0 ? "No tasks need you" : "Nothing needs you"}
             </Text>
             <Text style={styles.emptyText}>Tasks put on you land here, as they happen.</Text>
             <Button
@@ -152,6 +190,14 @@ function Segment({
 }
 
 const styles = StyleSheet.create({
+  late: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.accent },
+  invoiceCompany: { fontSize: 15, fontWeight: "600", color: colors.ink },
+  invoiceAmount: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: colors.accentText,
+    fontVariant: ["tabular-nums"],
+  },
   bar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   segments: { flexDirection: "row", padding: 4 },
   segment: { height: 32, paddingHorizontal: 12, borderRadius: 16, justifyContent: "center" },
