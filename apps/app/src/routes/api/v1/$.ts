@@ -1,6 +1,7 @@
 import { openApiHandler, refuseForeignWrite } from "@basewyse/api";
 import { createFileRoute } from "@tanstack/react-router";
 
+import { callerAddress } from "#/server/address.ts";
 import { getAuth } from "#/server/auth.ts";
 import { apiContext, trustedOrigins } from "#/server/core.ts";
 
@@ -12,7 +13,7 @@ async function handle({ request }: { request: Request }) {
   }
   const { matched, response } = await openApiHandler.handle(request, {
     prefix: "/api/v1",
-    context: apiContext(request.headers, getAuth()),
+    context: { ...apiContext(request.headers, getAuth()), clientAddress: callerAddress(request) },
   });
   return matched ? response : new Response("Not found", { status: 404 });
 }

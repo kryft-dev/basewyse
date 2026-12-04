@@ -27,4 +27,9 @@ export interface ApiContext {
   mail: { sendInvitation: (mail: InvitationMail) => Promise<void> };
   /** Caps on what callers can make the instance do over and over, such as emailing invites. */
   limiter: Limiter;
+  /**
+   * The caller's address, as the HTTP entry point worked it out (`clientAddress` in http.ts).
+   * Calls made before signing in are rate-limited by it. Missing when not known.
+   */
+  clientAddress?: string;
 }

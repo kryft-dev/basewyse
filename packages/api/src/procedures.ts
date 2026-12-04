@@ -33,11 +33,64 @@ export async function findMembership(
   return row;
 }
 
-/** Procedures for a signed-in user. */
-export const authed = base.use(async ({ context, next }) => {
+/** A number of calls allowed in a fixed window. */
+interface Rate {
+  max: number;
+  windowSeconds: number;
+}
+
+/**
+ * How often the API may be called (docs/api.md, Rate limits). `default` counts every call per
+ * member: per user in their active workspace, which is one membership. `unsigned` counts calls
+ * without a session per address. The others are procedures people could use to flood a channel,
+ * the pipeline or the books; they count per member on top of `default`.
+ */
+export const API_LIMITS: Readonly<Record<string, Rate>> & {
+  default: Rate;
+  unsigned: Rate;
+} = {
+  default: { max: 300, windowSeconds: 60 },
+  unsigned: { max: 120, windowSeconds: 60 },
+  "message.send": { max: 30, windowSeconds: 60 },
+  "deal.create": { max: 60, windowSeconds: 60 },
+  "deal.update": { max: 60, windowSeconds: 60 },
+  "deal.move": { max: 60, windowSeconds: 60 },
+  "deal.win": { max: 60, windowSeconds: 60 },
+  "deal.lose": { max: 60, windowSeconds: 60 },
+  "invoice.create": { max: 60, windowSeconds: 60 },
+  "invoice.update": { max: 60, windowSeconds: 60 },
+  "invoice.send": { max: 60, windowSeconds: 60 },
+  "invoice.void": { max: 60, windowSeconds: 60 },
+  "payment.record": { max: 60, windowSeconds: 60 },
+};
+
+/** Counts one call under `key`, and refuses it past the rate. */
+async function within(context: ApiContext, key: string, rate: Rate) {
+  if (!(await context.limiter.allow(`api:${key}`, rate.max, rate.windowSeconds))) {
+    throw new ORPCError("TOO_MANY_REQUESTS", {
+      message: "Too many requests. Wait a minute and try again.",
+    });
+  }
+}
+
+/**
+ * Procedures for a signed-in user. Every call counts against the caller's rate limits first
+ * (`API_LIMITS`): a call without a session against its address, and stops there.
+ */
+export const authed = base.use(async ({ context, next, path }) => {
   const result = await context.auth.api.getSession({ headers: context.headers });
   if (!result) {
+    if (context.clientAddress) {
+      await within(context, `ip:${context.clientAddress}`, API_LIMITS.unsigned);
+    }
     throw new ORPCError("UNAUTHORIZED", { message: "Sign in first." });
+  }
+  const caller = `${result.user.id}:${result.session.activeOrganizationId ?? "none"}`;
+  await within(context, caller, API_LIMITS.default);
+  const name = path.join(".");
+  const strict = Object.hasOwn(API_LIMITS, name) ? API_LIMITS[name] : undefined;
+  if (strict && name !== "default" && name !== "unsigned") {
+    await within(context, `${name}:${caller}`, strict);
   }
   return next({ context: { session: result.session, user: result.user } });
 });

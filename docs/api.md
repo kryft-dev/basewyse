@@ -157,6 +157,18 @@ Deleting a workspace: not possible yet, on purpose. A workspace holds its ledger
 
 Branding (CONTEXT.md, Branding): the portal and the invite page show the workspace's `name`, `logo` and `accentColor` instead of Basewyse's. `logo` is an `https://` (or `http://`) address of at most 2000 characters, or an uploaded PNG, JPEG or WebP as a `data:` URL of at most 400,000 characters, checked by its bytes. `accentColor` is `#rrggbb`, lowercase, light enough that the dark ink text on accent buttons keeps a contrast of 4.5:1; send `null` for Basewyse's own.
 
+Rate limits: every call to `/api/rpc` and `/api/v1` counts against its caller, per member (a user in their active workspace), in fixed one-minute windows shared by every app instance through Valkey. Past a limit the answer is `TOO_MANY_REQUESTS` (HTTP 429) until the window ends. The numbers are `API_LIMITS` in `packages/api/src/procedures.ts`:
+
+| What                                                                                           | Per minute |
+| ---------------------------------------------------------------------------------------------- | ---------- |
+| Any call, per member                                                                           | 300        |
+| Calls without a session, per caller address (`TRUST_PROXY` says how to find it behind a proxy) | 120        |
+| `message.send`, per member, on top of the above                                                | 30         |
+| `deal.create`, `update`, `move`, `win`, `lose`, each per member                                | 60         |
+| `invoice.create`, `update`, `send`, `void` and `payment.record`, each per member               | 60         |
+
+Sign-in links, invites and typing on the socket have their own limits, above.
+
 Errors use oRPC's codes: `UNAUTHORIZED` (no session), `PRECONDITION_FAILED` (no active workspace), `FORBIDDEN`, `NOT_FOUND`, `BAD_REQUEST`, `CONFLICT`, `TOO_MANY_REQUESTS`, `BAD_GATEWAY`.
 
 ## Realtime
