@@ -37,6 +37,7 @@ import { Route as ApiV1SplatRouteImport } from './routes/api/v1/$'
 import { Route as PortalInvoicesInvoiceIdRouteImport } from './routes/portal/invoices/$invoiceId'
 import { Route as PortalProjectsProjectIdRouteImport } from './routes/portal/projects/$projectId'
 import { Route as PrintInvoicesInvoiceIdRouteImport } from './routes/print/invoices/$invoiceId'
+import { Route as PrintLinkTokenRouteImport } from './routes/print/link/$token'
 import { Route as PrintPortalInvoiceIdRouteImport } from './routes/print/portal/$invoiceId'
 
 const IndexRoute = IndexRouteImport.update({
@@ -178,6 +179,11 @@ const PrintInvoicesInvoiceIdRoute = PrintInvoicesInvoiceIdRouteImport.update({
   path: '/print/invoices/$invoiceId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PrintLinkTokenRoute = PrintLinkTokenRouteImport.update({
+  id: '/print/link/$token',
+  path: '/print/link/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PrintPortalInvoiceIdRoute = PrintPortalInvoiceIdRouteImport.update({
   id: '/print/portal/$invoiceId',
   path: '/print/portal/$invoiceId',
@@ -208,6 +214,7 @@ export interface FileRoutesByFullPath {
   '/portal/invoices/$invoiceId': typeof PortalInvoicesInvoiceIdRoute
   '/portal/projects/$projectId': typeof PortalProjectsProjectIdRoute
   '/print/invoices/$invoiceId': typeof PrintInvoicesInvoiceIdRoute
+  '/print/link/$token': typeof PrintLinkTokenRoute
   '/print/portal/$invoiceId': typeof PrintPortalInvoiceIdRoute
   '/channels/': typeof AppChannelsIndexRoute
   '/money/': typeof AppMoneyIndexRoute
@@ -236,6 +243,7 @@ export interface FileRoutesByTo {
   '/portal/invoices/$invoiceId': typeof PortalInvoicesInvoiceIdRoute
   '/portal/projects/$projectId': typeof PortalProjectsProjectIdRoute
   '/print/invoices/$invoiceId': typeof PrintInvoicesInvoiceIdRoute
+  '/print/link/$token': typeof PrintLinkTokenRoute
   '/print/portal/$invoiceId': typeof PrintPortalInvoiceIdRoute
   '/channels': typeof AppChannelsIndexRoute
   '/money': typeof AppMoneyIndexRoute
@@ -268,6 +276,7 @@ export interface FileRoutesById {
   '/portal/invoices/$invoiceId': typeof PortalInvoicesInvoiceIdRoute
   '/portal/projects/$projectId': typeof PortalProjectsProjectIdRoute
   '/print/invoices/$invoiceId': typeof PrintInvoicesInvoiceIdRoute
+  '/print/link/$token': typeof PrintLinkTokenRoute
   '/print/portal/$invoiceId': typeof PrintPortalInvoiceIdRoute
   '/_app/channels/': typeof AppChannelsIndexRoute
   '/_app/money/': typeof AppMoneyIndexRoute
@@ -300,6 +309,7 @@ export interface FileRouteTypes {
     | '/portal/invoices/$invoiceId'
     | '/portal/projects/$projectId'
     | '/print/invoices/$invoiceId'
+    | '/print/link/$token'
     | '/print/portal/$invoiceId'
     | '/channels/'
     | '/money/'
@@ -328,6 +338,7 @@ export interface FileRouteTypes {
     | '/portal/invoices/$invoiceId'
     | '/portal/projects/$projectId'
     | '/print/invoices/$invoiceId'
+    | '/print/link/$token'
     | '/print/portal/$invoiceId'
     | '/channels'
     | '/money'
@@ -359,6 +370,7 @@ export interface FileRouteTypes {
     | '/portal/invoices/$invoiceId'
     | '/portal/projects/$projectId'
     | '/print/invoices/$invoiceId'
+    | '/print/link/$token'
     | '/print/portal/$invoiceId'
     | '/_app/channels/'
     | '/_app/money/'
@@ -379,6 +391,7 @@ export interface RootRouteChildren {
   ApiRpcSplatRoute: typeof ApiRpcSplatRoute
   ApiV1SplatRoute: typeof ApiV1SplatRoute
   PrintInvoicesInvoiceIdRoute: typeof PrintInvoicesInvoiceIdRoute
+  PrintLinkTokenRoute: typeof PrintLinkTokenRoute
   PrintPortalInvoiceIdRoute: typeof PrintPortalInvoiceIdRoute
 }
 
@@ -580,6 +593,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PrintInvoicesInvoiceIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/print/link/$token': {
+      id: '/print/link/$token'
+      path: '/print/link/$token'
+      fullPath: '/print/link/$token'
+      preLoaderRoute: typeof PrintLinkTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/print/portal/$invoiceId': {
       id: '/print/portal/$invoiceId'
       path: '/print/portal/$invoiceId'
@@ -662,6 +682,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiRpcSplatRoute: ApiRpcSplatRoute,
   ApiV1SplatRoute: ApiV1SplatRoute,
   PrintInvoicesInvoiceIdRoute: PrintInvoicesInvoiceIdRoute,
+  PrintLinkTokenRoute: PrintLinkTokenRoute,
   PrintPortalInvoiceIdRoute: PrintPortalInvoiceIdRoute,
 }
 export const routeTree = rootRouteImport

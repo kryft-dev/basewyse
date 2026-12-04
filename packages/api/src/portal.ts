@@ -100,6 +100,41 @@ function owedOf(invoices: Array<InvoiceSummary>) {
     .sort((a, b) => a.currency.localeCompare(b.currency));
 }
 
+/**
+ * One of a company's sent invoices as its client members see it: without who made it, why it was
+ * voided, or the ledger's entries. NOT_FOUND for anything else, and for a client with no company.
+ */
+export async function portalInvoicePage(
+  tx: Transaction,
+  companyId: string | null,
+  invoiceId: string,
+) {
+  const [visible] = companyId
+    ? await tx
+        .select({ id: invoice.id })
+        .from(invoice)
+        .where(and(portalInvoices(companyId), eq(invoice.id, invoiceId)))
+    : [];
+  if (!visible) {
+    throw new ORPCError("NOT_FOUND", { message: "No such invoice in this portal." });
+  }
+  const {
+    entries: _entries,
+    createdBy: _createdBy,
+    voidReason: _reason,
+    ...page
+  } = await loadPage(tx, invoiceId);
+  return {
+    ...page,
+    payments: page.payments.map((one) => ({
+      id: one.id,
+      amountMinor: one.amountMinor,
+      receivedOn: one.receivedOn,
+      method: one.method,
+    })),
+  };
+}
+
 export const portalProcedures = {
   /**
    * The portal's front page: the client's company, its projects with their status and client
@@ -168,33 +203,6 @@ export const portalProcedures = {
     .input(z.object({ id: z.uuid() }))
     .output(PortalInvoicePage)
     .handler(({ input, context }) =>
-      context.inWorkspace(async (tx) => {
-        const companyId = companyOf(context);
-        const [visible] = companyId
-          ? await tx
-              .select({ id: invoice.id })
-              .from(invoice)
-              .where(and(portalInvoices(companyId), eq(invoice.id, input.id)))
-          : [];
-        if (!visible) {
-          throw new ORPCError("NOT_FOUND", { message: "No such invoice in this portal." });
-        }
-        // The page without what is the agency's own: who made it, and the ledger's entries.
-        const {
-          entries: _entries,
-          createdBy: _createdBy,
-          voidReason: _reason,
-          ...page
-        } = await loadPage(tx, input.id);
-        return {
-          ...page,
-          payments: page.payments.map((one) => ({
-            id: one.id,
-            amountMinor: one.amountMinor,
-            receivedOn: one.receivedOn,
-            method: one.method,
-          })),
-        };
-      }),
+      context.inWorkspace((tx) => portalInvoicePage(tx, companyOf(context), input.id)),
     ),
 };

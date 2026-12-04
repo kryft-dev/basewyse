@@ -428,6 +428,8 @@ const CLIENT_MAY = new Set([
   "portal.home",
   "portal.project",
   "portal.invoice",
+  "portal.printLink",
+  "print.invoice",
 ]);
 
 /** Every procedure's path in the router, such as `invoice.send`. */
@@ -514,6 +516,15 @@ describe("the access matrix for client members", () => {
       ["money.summary", () => errorCode(api.money.summary())],
       ["invoice.list", () => errorCode(api.invoice.list({}))],
       ["invoice.get", () => errorCode(api.invoice.get({ id: f.xInvoice.id }))],
+      ["invoice.printLink", () => errorCode(api.invoice.printLink({ id: f.xInvoice.id }))],
+      ["portal.printLink", () => errorCode(api.portal.printLink({ id: f.xInvoice.id }))],
+      [
+        "print.invoice",
+        async () => {
+          const { path } = await api.portal.printLink({ id: f.xInvoice.id });
+          return errorCode(api.print.invoice({ token: path.split("/").at(-1)! }));
+        },
+      ],
       ["invoice.create", () => errorCode(api.invoice.create({ companyId: f.x.id, lines }))],
       ["invoice.update", () => errorCode(api.invoice.update({ id: f.xDraft.id, notes: "Mine" }))],
       ["invoice.send", () => errorCode(api.invoice.send({ id: f.xDraft.id }))],

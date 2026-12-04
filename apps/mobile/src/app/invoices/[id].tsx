@@ -1,11 +1,11 @@
 import { useLocalSearchParams } from "expo-router";
 import { useCallback } from "react";
-import { ActivityIndicator, Linking, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 
-import { Button } from "@/components/button";
 import { Glass } from "@/components/glass";
 import { Icon } from "@/components/icon";
 import { InvoicePill } from "@/components/invoice-pill";
+import { PrintButton } from "@/components/print-button";
 import { Screen } from "@/components/screen";
 import type { ApiClient } from "@/lib/api";
 import { formatDay } from "@/lib/deals";
@@ -48,7 +48,7 @@ export default function PortalInvoiceScreen() {
 }
 
 function Details({ invoice }: { invoice: PortalInvoicePage }) {
-  const { instance } = useSession();
+  const { api } = useSession();
   const money = (minor: number) => formatAmount(minor, invoice.currency);
   const dates = [
     invoice.issuedOn ? `Issued ${formatDay(invoice.issuedOn)}` : null,
@@ -113,14 +113,7 @@ function Details({ invoice }: { invoice: PortalInvoicePage }) {
         </View>
       ) : null}
       {invoice.notes ? <Text style={styles.notes}>{invoice.notes}</Text> : null}
-      {instance ? (
-        <Button
-          variant="glass"
-          label="Print or save as PDF"
-          icon={<Icon name="arrow" size={20} />}
-          onPress={() => void Linking.openURL(`${instance}/print/portal/${invoice.id}`)}
-        />
-      ) : null}
+      {api ? <PrintButton ask={() => api.portal.printLink({ id: invoice.id })} /> : null}
     </>
   );
 }

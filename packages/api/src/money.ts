@@ -55,7 +55,7 @@ export const moneyProcedure = workspaceProcedure.use(({ context, next }) => {
 
 /** Where an invoice is, as people see it. Paid and partly paid come from the ledger. */
 export const INVOICE_STATES = ["draft", "sent", "partly_paid", "paid", "void"] as const;
-const InvoiceState = z.enum(INVOICE_STATES);
+export const InvoiceState = z.enum(INVOICE_STATES);
 const Method = z.enum(paymentMethod.enumValues);
 
 /** An amount in one currency. Totals across currencies are lists of these, never one sum. */

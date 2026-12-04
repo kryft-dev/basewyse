@@ -9,6 +9,7 @@ import { brandProcedures } from "./brand.ts";
 import { invitationProcedures, listPeople } from "./invitations.ts";
 import { removeMember } from "./members.ts";
 import { portalProcedures } from "./portal.ts";
+import { invoicePrintLink, portalPrintLink, printProcedures } from "./print.ts";
 import {
   InvoiceSummary,
   invoiceProcedures,
@@ -187,7 +188,8 @@ export const router = {
   myWork,
   member: { ...member, remove: removeMember, people: listPeople },
   invitation: invitationProcedures,
-  portal: portalProcedures,
+  portal: { ...portalProcedures, printLink: portalPrintLink },
+  print: printProcedures,
   company: companyProcedures,
   project: projectProcedures,
   task: taskProcedures,
@@ -195,7 +197,7 @@ export const router = {
   channel: channelProcedures,
   message: messageProcedures,
   money: moneyProcedures,
-  invoice: invoiceProcedures,
+  invoice: { ...invoiceProcedures, printLink: invoicePrintLink },
   payment: paymentProcedures,
 };
 

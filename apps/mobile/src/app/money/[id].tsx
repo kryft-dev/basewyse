@@ -6,6 +6,7 @@ import { Button } from "@/components/button";
 import { Glass } from "@/components/glass";
 import { Icon } from "@/components/icon";
 import { InvoicePill } from "@/components/invoice-pill";
+import { PrintButton } from "@/components/print-button";
 import { Screen } from "@/components/screen";
 import { when } from "@/components/task-row";
 import type { ApiClient } from "@/lib/api";
@@ -13,6 +14,7 @@ import { formatDay } from "@/lib/deals";
 import { useLiveQuery } from "@/lib/live-query";
 import { formatAmount, invoiceLabel, methodWords } from "@/lib/money";
 import type { InvoicePage } from "@/lib/money";
+import { useSession } from "@/lib/session";
 import { colors } from "@/lib/theme";
 
 /** One invoice: what it comes to, what is paid and owed, its lines and payments. Live. */
@@ -42,6 +44,7 @@ export default function InvoiceScreen() {
 }
 
 function Details({ invoice }: { invoice: InvoicePage }) {
+  const { api } = useSession();
   const money = (minor: number) => formatAmount(minor, invoice.currency);
   const open = invoice.state === "sent" || invoice.state === "partly_paid";
   const dates = [
@@ -123,6 +126,7 @@ function Details({ invoice }: { invoice: InvoicePage }) {
         </View>
       ) : null}
       {invoice.notes ? <Text style={styles.notes}>{invoice.notes}</Text> : null}
+      {api ? <PrintButton ask={() => api.invoice.printLink({ id: invoice.id })} /> : null}
     </>
   );
 }
