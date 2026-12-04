@@ -94,6 +94,10 @@ vp run dev
 
 Sign-in emails land in Mailpit at http://localhost:58025.
 
+### Documents
+
+Contracts and other documents are rendered to PDF by [Typst](https://typst.app) 0.15.1, which the Docker image carries. To develop without Docker, install the same version (`cargo install --locked typst-cli@0.15.1`, your package manager, or the release binary from GitHub) so `typst` is on your `PATH`, or set `TYPST_BIN` to it. Check with `typst --version`. The API tests render every starter template, so they need it too.
+
 See [AGENTS.md](AGENTS.md) for the layout and commands, [CONTEXT.md](CONTEXT.md) for the words the app uses, and [docs/adr](docs/adr) for why things are the way they are.
 
 ## Licence

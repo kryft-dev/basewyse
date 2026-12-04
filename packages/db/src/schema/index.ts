@@ -26,6 +26,7 @@ import {
 } from "./money.ts";
 import { company, project, projectMember, projectRole, projectStatus } from "./project.ts";
 import { task, taskAssignee, taskStatus } from "./task.ts";
+import { template, templateFile, templateKind, templateVersion } from "./templates.ts";
 
 export * from "./access.ts";
 export * from "./auth.ts";
@@ -35,6 +36,7 @@ export * from "./money.ts";
 export * from "./project.ts";
 export * from "./rls.ts";
 export * from "./task.ts";
+export * from "./templates.ts";
 
 export const schema = {
   user,
@@ -71,4 +73,8 @@ export const schema = {
   invoiceStatus,
   payment,
   paymentMethod,
+  template,
+  templateFile,
+  templateKind,
+  templateVersion,
 };

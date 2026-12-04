@@ -27,7 +27,7 @@ export const AREAS = [
   { key: "ledger", label: "Ledger and reports" },
   { key: "expenses", label: "Expenses", soon: true },
   { key: "earnings", label: "Pay and commission", soon: true },
-  { key: "documents", label: "Contracts and records", soon: true },
+  { key: "documents", label: "Contracts and records" },
   { key: "outreach", label: "Outreach", soon: true },
   { key: "production", label: "Production", soon: true },
   { key: "portal", label: "Client portal" },
@@ -219,7 +219,7 @@ const DEFINITIONS = {
     label: "Sign for the agency",
     reserved: true,
   },
-  "template.manage": { area: "documents", label: "Change templates", reserved: true },
+  "template.manage": { area: "documents", label: "Change templates" },
   "records.view": { area: "documents", label: "See the company records", reserved: true },
   "records.manage": { area: "documents", label: "Change the company records", reserved: true },
 
