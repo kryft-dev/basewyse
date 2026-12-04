@@ -23,7 +23,7 @@ An expense is claimed with its receipt and says who paid: one of the workspace's
 
 ## Tax as data
 
-A country pack (`packages/db/src/tax.ts`) holds withholding rates by what is paid for and the payee's filer status, taxes on fees, a cash-payment limit, the deposit day and the tax calendar; Pakistan's ships first. It is marked everywhere as not tax advice, is dated, and never stops anyone entering what was actually withheld. Filer status is public and lives on the company. The cash limit is a warning, not a block. The calendar's duties can go on the task list, once each; tasks have no due dates yet, so the date is in the title.
+A country pack (`packages/db/src/tax.ts`) holds withholding rates by what is paid for and the payee's filer status, taxes on fees, a cash-payment limit, the deposit day and the tax calendar; Pakistan's ships first. It is marked everywhere as not tax advice, is dated, and never stops anyone entering what was actually withheld. Filer status is public and lives on the company. The cash limit is a warning, not a block. The calendar's duties can go on the task list, once each, due on their day.
 
 ## Reports, exports and import
 
@@ -37,4 +37,4 @@ Statements (profit and loss, balance sheet, direct cash flow, trial balance), re
 
 ## Not yet
 
-Bank statement import and reconciliation, emailing invoices on send, clients paying online, contractor pay rules and commission statements, scheduled report snapshots, budgets and funds, and per-workspace tax packs.
+Bank statement import and reconciliation, emailing invoices on send, clients paying online, contractor pay rules other than commission (commission from net receipts came with sales, [ADR 0017](0017-sales-and-outreach.md)), payouts, scheduled report snapshots, budgets and funds, and per-workspace tax packs.

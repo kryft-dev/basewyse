@@ -88,23 +88,63 @@ _Avoid_: customer
 
 **Contact**:
 A person at a company. Becomes a client member when someone invites them to the portal.
-_Avoid_: lead, person (in code), stakeholder
+_Avoid_: person (in code), stakeholder. Someone the agency might work for, before there is a deal, is a lead.
 
 **Deal**:
-Work being pursued with a company. Moves through stages: lead, contacted, proposal, won, lost. Winning it offers to create the project.
-_Avoid_: opportunity, lead (as a noun for the deal), sale
+Work being pursued with a company. Moves through the workspace's stages to won or lost. It is won when its SOW or contract is signed, or by hand; winning it offers to create the project. Each job an agency partner sends is its own deal under that agency.
+_Avoid_: opportunity, lead (a lead comes before the deal), sale
 
 **Stage**:
-Where a deal is on the pipeline: lead, contacted, proposal, won, or lost. Won and lost close it; a lost deal says why.
+Where a deal is on the pipeline. Each workspace edits its open stages and how likely a deal in each is to be won (by default researched, contacted, replied, call booked, proposal sent, contract sent); won and lost are fixed and close it. A lost deal says why.
 _Avoid_: status (statuses belong to tasks), step, phase
+
+**Lost reason**:
+One of the workspace's list of reasons deals are lost, so they can be counted. A lost deal gives one, words, or both.
+_Avoid_: loss code, close reason
+
+**Source**:
+Where a lead or deal came from: a platform such as Upwork, hand-written outreach, the warm network, a referral, or an agency partner (which names its agency's company). An editable list.
+_Avoid_: channel (channels are for chat), origin, lead source
+
+**Lead**:
+Someone the agency might work for, kept apart from deals until they qualify. Only details they share in public. A rep works it; converting it makes its deal.
+_Avoid_: prospect, contact (contacts are people at a company), opportunity
+
+**Qualification check**:
+One thing a lead must pass before it becomes a deal, as the workspace words it, such as "reachable in writing".
+_Avoid_: criterion, score
+
+**Outreach log**:
+Every touch with a lead or deal: who, by which channel (email, LinkedIn DM, platform message, call…), which way, when, and proof. Append-only, since commission is attributed from it; a mistake is put right by a correcting touch. Nothing in Basewyse sends outreach: people write it.
+_Avoid_: activity (activities are the app's own history), sequence, campaign
+
+**Touch**:
+One entry in the outreach log.
+_Avoid_: interaction, contact attempt
+
+**Lead brief**:
+What an AI agent found out about a lead, with drafts for the rep to write from, landing in the rep's Inbox. The workspace takes a set number a day.
+_Avoid_: research note, AI summary
+
+**Funnel**:
+How many deals reached each stage, and the share that went on to the next.
+_Avoid_: conversion report
+
+**Forecast**:
+Gross revenue received this year plus the open deals expected to close this year, each weighted by its stage's probability, read against the revenue target.
+_Avoid_: projection, pipeline value
 
 **Deal owner**:
 The member pursuing a deal. Never a client. Some roles see only the deals they own, others see them all.
 _Avoid_: salesperson, rep, assignee (assignees belong to tasks)
 
 **Pipeline**:
-The board of deals by stage.
-_Avoid_: funnel, sales board
+The board of deals by stage, the Board on the sales dashboard.
+_Avoid_: sales board
+
+**Sales dashboard**:
+Sales in the app, which replaced the Pipeline tab: overview and forecast, the board, leads, the outreach log, commission and setup.
+_Avoid_: CRM
 
 **Portal**:
 The client-facing half of the app: their projects, milestones, the client channel, shared files, invoices, documents to see and sign. Never tasks, internal chat, or the ledger.
@@ -135,7 +175,7 @@ What the client sees instead of tasks. A named chunk of a project that can be do
 _Avoid_: phase, sprint, epic, deliverable
 
 **Task**:
-A piece of work on a person, a project, or both. Numbered per workspace, so it keeps its number when it moves.
+A piece of work on a person, a project, or both. Numbered per workspace (#142), so it keeps its number when it moves. It may have a due day, past which, while open, it is overdue and comes first in the Inbox.
 _Avoid_: ticket, todo, issue (an issue is the GitHub thing), card
 
 **Subtask**:
@@ -151,7 +191,7 @@ A member a task is on. A task can have several or none.
 _Avoid_: owner (of a task), assigned user
 
 **Reviewer**:
-The member who approves a task in review.
+The member who approves a task in review. A task in review waits in its reviewer's Inbox; they finish it or send it back.
 _Avoid_: approver
 
 **Open to anyone**:
@@ -296,8 +336,20 @@ Whether a party is on its tax authority's active taxpayer list. Public, and it s
 _Avoid_: ATL status, tax status
 
 **Pay rule**:
-How a member earns: salary, commission, project share, or hourly. A member can have several at once.
+How a member earns: salary, commission, project share, or hourly. A member can have several at once. A commission rule gives a percentage of net receipts by deal-value tier, an attribution window, and a referrer share, from a day on; a new rule ends the one before.
 _Avoid_: compensation, comp plan, contract
+
+**Commission**:
+What a member earns from the net receipts paid against the deals they own, if their own outreach with the deal falls in their rule's attribution window, and from the deals they referred. Earned is from payments received; expected is from open deals weighted by stage and what is left to pay on won ones. Each payment has a statement.
+_Avoid_: bonus, kickback
+
+**Attribution window**:
+How many days before a deal was won the owner must have logged a touch with it, or its lead, for its receipts to earn them commission.
+_Avoid_: lookback
+
+**Referrer**:
+The member who brought a deal in, who earns their referrer share of its net receipts.
+_Avoid_: introducer, source (sources are channels)
 
 **Earning**:
 An amount a member is owed under one pay rule, accrued as it happens.
