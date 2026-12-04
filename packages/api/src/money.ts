@@ -428,6 +428,13 @@ async function dueOn(tx: Transaction, invoiceId: string) {
   return row?.due ?? 0;
 }
 
+/** Refuses dates the database would: an invoice is never due before it is issued. */
+function checkDates(issuedOn: string | null, due: string | null) {
+  if (issuedOn && due && due < issuedOn) {
+    throw new ORPCError("BAD_REQUEST", { message: "It cannot be due before it is issued." });
+  }
+}
+
 /** Checks the company exists and the project, if any, is one of its projects. */
 async function checkCompanyAndProject(
   tx: Transaction,
@@ -654,6 +661,7 @@ export const invoiceProcedures = {
     .output(InvoicePage)
     .handler(({ input, context }) =>
       changeInvoice(context, async (tx) => {
+        checkDates(input.issuedOn ?? null, input.dueOn ?? null);
         await checkCompanyAndProject(tx, input.companyId, input.projectId ?? null);
         const [row] = await tx
           .insert(invoice)
@@ -700,6 +708,10 @@ export const invoiceProcedures = {
         const { id, lines, ...changes } = input;
         const companyId = changes.companyId ?? row.companyId;
         const projectId = changes.projectId === undefined ? row.projectId : changes.projectId;
+        checkDates(
+          changes.issuedOn === undefined ? row.issuedOn : changes.issuedOn,
+          changes.dueOn === undefined ? row.dueOn : changes.dueOn,
+        );
         await checkCompanyAndProject(tx, companyId, projectId);
         await tx
           .update(invoice)
@@ -733,9 +745,7 @@ export const invoiceProcedures = {
         }
         const issuedOn = input.issuedOn ?? row.issuedOn ?? (await today(tx));
         const due = input.dueOn ?? row.dueOn ?? addDays(issuedOn, 14);
-        if (due < issuedOn) {
-          throw new ORPCError("BAD_REQUEST", { message: "It cannot be due before it is issued." });
-        }
+        checkDates(issuedOn, due);
         // The next number, under the sequence row's lock: concurrent sends wait their turn, and
         // a send that fails after this gives the number back with its transaction.
         const [next] = await tx

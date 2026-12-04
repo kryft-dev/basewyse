@@ -334,6 +334,27 @@ describe("invoices", () => {
     expect((await owner.invoice.get({ id: draft.id })).totalMinor).toBe(900_000_000_000_000);
   });
 
+  it("refuses a due date before the issue date as a bad request, on drafts too", async () => {
+    const { owner, oro } = await books();
+    expect(
+      await errorCode(
+        owner.invoice.create({ companyId: oro.id, lines, issuedOn: day(5), dueOn: day(1) }),
+      ),
+    ).toBe("BAD_REQUEST");
+    const draft = await owner.invoice.create({ companyId: oro.id, lines, issuedOn: day(5) });
+    expect(await errorCode(owner.invoice.update({ id: draft.id, dueOn: day(1) }))).toBe(
+      "BAD_REQUEST",
+    );
+    const dated = await owner.invoice.update({ id: draft.id, dueOn: day(9) });
+    expect(await errorCode(owner.invoice.update({ id: dated.id, issuedOn: day(10) }))).toBe(
+      "BAD_REQUEST",
+    );
+    // Clearing one of them is always fine.
+    expect(await errorCode(owner.invoice.update({ id: dated.id, issuedOn: null }))).toBe(
+      "no error",
+    );
+  });
+
   it("links a project only of the invoice's own company", async () => {
     const { owner, oro } = await books();
     const other = await owner.company.create({ name: "Acme" });
