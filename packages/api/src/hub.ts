@@ -24,6 +24,9 @@ const Published = z
   })
   .loose();
 
+/** Events about a channel, which must carry `to`. */
+const CHAT_EVENT = /^(message\.|channel\.|typing$)/;
+
 /** What a client may send on the socket besides `ping`. */
 const ClientMessage = z.object({ type: z.literal("typing"), channelId: z.uuid() });
 
@@ -89,6 +92,10 @@ export function createHub(options: {
         return;
       }
       if (event.to === undefined) {
+        // A chat event always names its readers. One without them is a bug, and goes to nobody.
+        if (CHAT_EVENT.test(event.type)) {
+          return;
+        }
         for (const peer of peers.values()) {
           sendTo(peer, raw);
         }

@@ -161,13 +161,16 @@ describe("socket delivery", () => {
     expect(published).toEqual([]);
   });
 
-  it("delivers an addressed event with a malformed address to nobody", async () => {
+  it("delivers a chat event with a malformed or missing address to nobody", async () => {
     const team = await studio();
     const { hub, connect } = hubWithSockets();
     const owner = connect("owner", team.ws.id, team.ownerId);
     hub.deliver(
       JSON.stringify({ type: "message.created", workspaceId: team.ws.id, to: "everyone" }),
     );
+    // A chat event with no address at all is a bug, and goes nowhere rather than everywhere.
+    hub.deliver(JSON.stringify({ type: "message.created", workspaceId: team.ws.id }));
+    hub.deliver(JSON.stringify({ type: "typing", workspaceId: team.ws.id, membershipId: "x" }));
     expect(owner.received).toEqual([]);
   });
 });
