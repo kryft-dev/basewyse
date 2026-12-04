@@ -1,0 +1,2202 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Basewyse UI directions, December 2026</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      /*
+ * Four directions for the Basewyse interface, each switchable with six accent colours.
+ * Sample data is invented (Harbor Studio is the dev demo agency). Everything is rounded.
+ */
+
+      /* ---------- Directions ---------- */
+      :root,
+      [data-dir="calm"] {
+        --bg: #f6f5f1;
+        --bg-image: none;
+        --surface: #ffffff;
+        --surface-2: #f1f0ec;
+        --sidebar: transparent;
+        --sidebar-border: transparent;
+        --border: rgb(20 20 22 / 0.08);
+        --border-strong: rgb(20 20 22 / 0.14);
+        --text: #141416;
+        --muted: rgb(20 20 22 / 0.58);
+        --faint: rgb(20 20 22 / 0.38);
+        --r-card: 16px;
+        --r-ctrl: 10px;
+        --r-small: 8px;
+        --shadow: 0 1px 2px rgb(20 20 22 / 0.04), 0 0 0 1px var(--border);
+        --pop-shadow: 0 12px 40px rgb(20 20 22 / 0.14), 0 0 0 1px var(--border);
+        --blur: none;
+        --card-blur: none;
+        --head-font: "Geist", ui-sans-serif, system-ui, sans-serif;
+        --h1: 22px;
+        --h1-weight: 650;
+        --h1-track: -0.02em;
+        --kpi-font: "Geist", ui-sans-serif, sans-serif;
+        --kpi-size: 26px;
+        --gap: 12px;
+        --pad: 16px;
+        --row: 40px;
+        --nav-active: var(--surface);
+        --nav-active-shadow: 0 1px 2px rgb(20 20 22 / 0.06), 0 0 0 1px var(--border);
+        --chip-agent-bg: rgb(20 20 22 / 0.05);
+      }
+      [data-dir="glass"] {
+        --bg: #e9eaee;
+        --bg-image:
+          radial-gradient(
+            45% 55% at 8% 0%,
+            color-mix(in oklab, var(--accent) 22%, transparent),
+            transparent 70%
+          ),
+          radial-gradient(40% 50% at 100% 30%, rgb(180 190 210 / 0.55), transparent 70%),
+          radial-gradient(50% 50% at 60% 110%, rgb(255 255 255 / 0.9), transparent 70%);
+        --surface: rgb(255 255 255 / 0.74);
+        --surface-2: rgb(255 255 255 / 0.5);
+        --sidebar: rgb(255 255 255 / 0.45);
+        --sidebar-border: rgb(255 255 255 / 0.8);
+        --border: rgb(255 255 255 / 0.85);
+        --border-strong: rgb(20 20 22 / 0.1);
+        --text: #141416;
+        --muted: rgb(20 20 22 / 0.6);
+        --faint: rgb(20 20 22 / 0.4);
+        --r-card: 20px;
+        --r-ctrl: 12px;
+        --r-small: 10px;
+        --shadow:
+          0 6px 24px rgb(20 20 22 / 0.06), inset 0 1px 0 rgb(255 255 255 / 0.9),
+          0 0 0 1px var(--border);
+        --pop-shadow: 0 18px 50px rgb(20 20 22 / 0.18), inset 0 1px 0 rgb(255 255 255 / 0.9);
+        --blur: blur(28px) saturate(170%);
+        --card-blur: blur(18px) saturate(160%);
+        --head-font: "Geist", ui-sans-serif, sans-serif;
+        --h1: 24px;
+        --h1-weight: 650;
+        --h1-track: -0.025em;
+        --kpi-font: "Geist", ui-sans-serif, sans-serif;
+        --kpi-size: 28px;
+        --gap: 14px;
+        --pad: 18px;
+        --row: 42px;
+        --nav-active: rgb(255 255 255 / 0.85);
+        --nav-active-shadow: 0 2px 8px rgb(20 20 22 / 0.08), inset 0 1px 0 #fff;
+        --chip-agent-bg: rgb(255 255 255 / 0.7);
+      }
+      [data-dir="dark"] {
+        --bg: #0d0d0f;
+        --bg-image: none;
+        --surface: #161619;
+        --surface-2: #1e1e22;
+        --sidebar: #111114;
+        --sidebar-border: rgb(255 255 255 / 0.06);
+        --border: rgb(255 255 255 / 0.07);
+        --border-strong: rgb(255 255 255 / 0.14);
+        --text: #ededef;
+        --muted: rgb(237 237 239 / 0.6);
+        --faint: rgb(237 237 239 / 0.36);
+        --r-card: 14px;
+        --r-ctrl: 10px;
+        --r-small: 8px;
+        --shadow: 0 0 0 1px var(--border);
+        --pop-shadow: 0 20px 60px rgb(0 0 0 / 0.6), 0 0 0 1px var(--border-strong);
+        --blur: none;
+        --card-blur: none;
+        --head-font: "Geist", ui-sans-serif, sans-serif;
+        --h1: 20px;
+        --h1-weight: 600;
+        --h1-track: -0.015em;
+        --kpi-font: "Geist Mono", ui-monospace, monospace;
+        --kpi-size: 24px;
+        --gap: 10px;
+        --pad: 14px;
+        --row: 36px;
+        --nav-active: rgb(255 255 255 / 0.07);
+        --nav-active-shadow: none;
+        --chip-agent-bg: rgb(255 255 255 / 0.06);
+        color-scheme: dark;
+      }
+      [data-dir="editorial"] {
+        --bg: #efeadf;
+        --bg-image: none;
+        --surface: #fbf9f4;
+        --surface-2: #f3eee3;
+        --sidebar: transparent;
+        --sidebar-border: transparent;
+        --border: rgb(40 30 20 / 0.12);
+        --border-strong: rgb(40 30 20 / 0.22);
+        --text: #1b1714;
+        --muted: rgb(27 23 20 / 0.62);
+        --faint: rgb(27 23 20 / 0.4);
+        --r-card: 22px;
+        --r-ctrl: 999px;
+        --r-small: 12px;
+        --shadow: 0 0 0 1px var(--border);
+        --pop-shadow: 0 16px 48px rgb(40 30 20 / 0.16), 0 0 0 1px var(--border);
+        --blur: none;
+        --card-blur: none;
+        --head-font: "Instrument Serif", ui-serif, Georgia, serif;
+        --h1: 40px;
+        --h1-weight: 400;
+        --h1-track: -0.01em;
+        --kpi-font: "Instrument Serif", ui-serif, Georgia, serif;
+        --kpi-size: 38px;
+        --gap: 16px;
+        --pad: 22px;
+        --row: 44px;
+        --nav-active: var(--text);
+        --nav-active-shadow: none;
+        --chip-agent-bg: rgb(40 30 20 / 0.06);
+      }
+
+      /* ---------- Accents ---------- */
+      /* Text-safe version of the accent, for links and selected labels; overridden below where needed. */
+      [data-accent] {
+        --accent-text: var(--accent);
+        --accent-soft: color-mix(in oklab, var(--accent) 12%, transparent);
+      }
+      [data-accent="mono"] {
+        --accent: var(--text);
+        --on-accent: var(--bg);
+      }
+      [data-accent="cobalt"] {
+        --accent: #2f54eb;
+        --on-accent: #ffffff;
+      }
+      [data-accent="forest"] {
+        --accent: #1a6b4b;
+        --on-accent: #ffffff;
+      }
+      [data-accent="violet"] {
+        --accent: #6a4df4;
+        --on-accent: #ffffff;
+      }
+      [data-accent="lime"] {
+        --accent: #c8f031;
+        --on-accent: #141416;
+      }
+      [data-accent="orange"] {
+        --accent: #f2542d;
+        --on-accent: #141416;
+      }
+      [data-dir="dark"][data-accent="cobalt"] {
+        --accent: #5b7bff;
+      }
+      [data-dir="dark"][data-accent="forest"] {
+        --accent: #3dbe87;
+        --on-accent: #0d0d0f;
+      }
+      [data-dir="dark"][data-accent="violet"] {
+        --accent: #8e78ff;
+      }
+      [data-accent="lime"]:not([data-dir="dark"]) {
+        --accent-text: #4a6b00;
+        --accent-soft: color-mix(in oklab, #c8f031 45%, transparent);
+      }
+      [data-accent="mono"] {
+        --accent-soft: color-mix(in oklab, var(--text) 8%, transparent);
+      }
+
+      /* ---------- Base ---------- */
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+      }
+      body {
+        font-family: "Geist", ui-sans-serif, system-ui, sans-serif;
+        font-size: 14px;
+        line-height: 1.45;
+        color: var(--text);
+        background: var(--bg);
+        background-image: var(--bg-image);
+        background-attachment: fixed;
+        -webkit-font-smoothing: antialiased;
+        transition: background-color 200ms ease;
+      }
+      svg.i {
+        width: 16px;
+        height: 16px;
+        flex: none;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.75;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+      }
+
+      /* ---------- Prototype controls (not part of the design) ---------- */
+      .proto {
+        position: sticky;
+        top: 0;
+        z-index: 50;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px 22px;
+        align-items: center;
+        padding: 10px 18px;
+        background: #1b1b1e;
+        color: #e8e8ea;
+        font-size: 12.5px;
+        font-family: "Geist", sans-serif;
+      }
+      .proto b {
+        font-weight: 600;
+        color: #fff;
+        margin-right: 6px;
+      }
+      .proto .seg {
+        display: inline-flex;
+        gap: 2px;
+        padding: 3px;
+        background: #2a2a2e;
+        border-radius: 10px;
+      }
+      .proto .seg button {
+        border: 0;
+        background: transparent;
+        padding: 5px 10px;
+        border-radius: 7px;
+        cursor: pointer;
+        color: #bdbdc2;
+      }
+      .proto .seg button[aria-pressed="true"] {
+        background: #f0f0f2;
+        color: #141416;
+      }
+      .proto .sw {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 999px;
+        margin-right: 6px;
+        vertical-align: -1px;
+        box-shadow: 0 0 0 1px rgb(255 255 255 / 0.25);
+      }
+      .proto .note {
+        margin-left: auto;
+        color: #8e8e95;
+      }
+
+      /* ---------- Web shell ---------- */
+      .stage {
+        padding: 20px;
+      }
+      .app {
+        display: grid;
+        grid-template-columns: 248px 1fr;
+        gap: var(--gap);
+        max-width: 1440px;
+        margin: 0 auto;
+        min-height: calc(100dvh - 90px);
+        position: relative;
+      }
+      [data-dir="dark"] .app {
+        gap: 0;
+        background: var(--sidebar);
+        border-radius: 20px;
+        overflow: hidden;
+        box-shadow: 0 0 0 1px var(--border);
+      }
+      [data-dir="dark"] .main {
+        background: var(--bg);
+        border-radius: 18px;
+        margin: 6px;
+        box-shadow: 0 0 0 1px var(--border);
+      }
+
+      .side {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding: 12px 10px;
+        background: var(--sidebar);
+        border-radius: var(--r-card);
+        -webkit-backdrop-filter: var(--blur);
+        backdrop-filter: var(--blur);
+        box-shadow: 0 0 0 1px var(--sidebar-border);
+        position: sticky;
+        top: 70px;
+        height: calc(100dvh - 90px);
+      }
+      [data-dir="glass"] .side {
+        box-shadow:
+          0 8px 30px rgb(20 20 22 / 0.06),
+          inset 0 1px 0 #fff,
+          0 0 0 1px var(--sidebar-border);
+      }
+      [data-dir="dark"] .side {
+        border-radius: 0;
+        box-shadow: none;
+        position: static;
+        height: auto;
+      }
+
+      .agency {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 6px 8px 10px;
+      }
+      .agency .mark {
+        width: 30px;
+        height: 30px;
+        border-radius: 9px;
+        flex: none;
+        display: grid;
+        place-items: center;
+        background: var(--text);
+        color: var(--bg);
+        font-weight: 700;
+        font-size: 13px;
+        letter-spacing: -0.02em;
+      }
+      [data-dir="editorial"] .agency .mark {
+        border-radius: 999px;
+        font-family: var(--head-font);
+        font-size: 17px;
+        font-weight: 400;
+      }
+      .agency .name {
+        font-weight: 650;
+        font-size: 14.5px;
+        letter-spacing: -0.01em;
+      }
+      [data-dir="editorial"] .agency .name {
+        font-family: var(--head-font);
+        font-size: 22px;
+        font-weight: 400;
+      }
+
+      .switcher {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        padding: 8px 10px;
+        margin-bottom: 10px;
+        border: 0;
+        cursor: pointer;
+        text-align: left;
+        background: var(--surface);
+        border-radius: var(--r-ctrl);
+        box-shadow: var(--shadow);
+      }
+      [data-dir="editorial"] .switcher {
+        border-radius: 16px;
+      }
+      .switcher .dot {
+        width: 22px;
+        height: 22px;
+        border-radius: 7px;
+        display: grid;
+        place-items: center;
+        background: var(--accent);
+        color: var(--on-accent);
+      }
+      .switcher .dot svg {
+        width: 13px;
+        height: 13px;
+      }
+      .switcher .lbl {
+        flex: 1;
+      }
+      .switcher .lbl small {
+        display: block;
+        font-size: 11px;
+        color: var(--muted);
+        line-height: 1.2;
+      }
+      .switcher .lbl span {
+        font-weight: 600;
+      }
+
+      .nav-group {
+        margin-top: 12px;
+        padding: 0 10px 4px;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--faint);
+      }
+      [data-dir="editorial"] .nav-group {
+        text-transform: none;
+        letter-spacing: 0;
+        font-family: var(--head-font);
+        font-size: 15px;
+        font-weight: 400;
+        font-style: italic;
+        color: var(--muted);
+      }
+      .nav {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        height: 34px;
+        padding: 0 10px;
+        border-radius: var(--r-ctrl);
+        color: var(--muted);
+        cursor: pointer;
+        text-decoration: none;
+        font-weight: 500;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      [data-dir="editorial"] .nav {
+        height: 38px;
+        padding: 0 14px;
+      }
+      .nav:hover {
+        color: var(--text);
+        background: var(--accent-soft);
+      }
+      .nav[aria-current] {
+        color: var(--text);
+        background: var(--nav-active);
+        box-shadow: var(--nav-active-shadow);
+        font-weight: 600;
+      }
+      [data-dir="editorial"] .nav[aria-current] {
+        color: var(--bg);
+      }
+      .nav .count {
+        margin-left: auto;
+        font-size: 11.5px;
+        color: var(--faint);
+        font-variant-numeric: tabular-nums;
+      }
+      .nav .badge {
+        margin-left: auto;
+        min-width: 18px;
+        height: 18px;
+        padding: 0 5px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 700;
+        display: grid;
+        place-items: center;
+        background: var(--accent);
+        color: var(--on-accent);
+      }
+      .nav .view-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 999px;
+        margin: 0 4px;
+      }
+      .side .me {
+        margin-top: auto;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px;
+        border-radius: var(--r-ctrl);
+      }
+      .av {
+        width: 28px;
+        height: 28px;
+        border-radius: 999px;
+        flex: none;
+        display: grid;
+        place-items: center;
+        font-size: 11px;
+        font-weight: 650;
+        color: #fff;
+      }
+      .av.s {
+        width: 22px;
+        height: 22px;
+        font-size: 9.5px;
+      }
+      .me .who {
+        font-weight: 600;
+        font-size: 13px;
+        line-height: 1.2;
+      }
+      .me .who small {
+        display: block;
+        color: var(--muted);
+        font-weight: 400;
+      }
+
+      /* Dashboard switcher popover */
+      .pop {
+        position: absolute;
+        z-index: 30;
+        top: 104px;
+        left: 10px;
+        width: 280px;
+        padding: 6px;
+        background: var(--surface);
+        border-radius: calc(var(--r-card) - 2px);
+        box-shadow: var(--pop-shadow);
+        -webkit-backdrop-filter: var(--blur);
+        backdrop-filter: var(--blur);
+        display: none;
+      }
+      [data-dir="glass"] .pop {
+        background: rgb(255 255 255 / 0.82);
+      }
+      [data-dir="editorial"] .pop {
+        border-radius: 20px;
+      }
+      .pop.open {
+        display: block;
+      }
+      .pop .row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 10px;
+        border-radius: var(--r-small);
+        cursor: pointer;
+      }
+      .pop .row:hover {
+        background: var(--accent-soft);
+      }
+      .pop .row small {
+        margin-left: auto;
+        color: var(--faint);
+        font-size: 11.5px;
+      }
+      .pop .row .check {
+        margin-left: auto;
+        color: var(--accent-text);
+      }
+      .pop hr {
+        border: 0;
+        height: 1px;
+        background: var(--border-strong);
+        margin: 6px 8px;
+        opacity: 0.6;
+      }
+      .pop .label {
+        padding: 6px 10px 2px;
+        font-size: 11px;
+        color: var(--faint);
+        font-weight: 600;
+      }
+
+      /* Main */
+      .main {
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+      }
+      .top {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 6px 4px 16px;
+      }
+      [data-dir="dark"] .top {
+        padding: 12px 18px;
+        border-bottom: 1px solid var(--border);
+      }
+      .crumbs {
+        color: var(--muted);
+        font-size: 13px;
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      .crumbs b {
+        color: var(--text);
+        font-weight: 600;
+      }
+      .search {
+        margin-left: auto;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 340px;
+        height: 36px;
+        padding: 0 12px;
+        border-radius: var(--r-ctrl);
+        background: var(--surface);
+        box-shadow: var(--shadow);
+        color: var(--faint);
+        -webkit-backdrop-filter: var(--card-blur);
+        backdrop-filter: var(--card-blur);
+      }
+      .search kbd {
+        margin-left: auto;
+        font-family: "Geist Mono", monospace;
+        font-size: 11px;
+        padding: 1px 6px;
+        border-radius: 6px;
+        background: var(--surface-2);
+        color: var(--muted);
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        height: 36px;
+        padding: 0 14px;
+        border: 0;
+        cursor: pointer;
+        border-radius: var(--r-ctrl);
+        font-weight: 600;
+        font-size: 13.5px;
+        white-space: nowrap;
+      }
+      .btn.primary {
+        background: var(--accent);
+        color: var(--on-accent);
+      }
+      .btn.ghost {
+        background: var(--surface);
+        box-shadow: var(--shadow);
+      }
+      .btn.icon {
+        width: 36px;
+        padding: 0;
+        justify-content: center;
+      }
+      .content {
+        padding: 0 4px 28px;
+        display: flex;
+        flex-direction: column;
+        gap: var(--gap);
+      }
+      [data-dir="dark"] .content {
+        padding: 18px;
+      }
+
+      .page-head {
+        display: flex;
+        align-items: flex-end;
+        gap: 12px;
+        margin: 4px 0 6px;
+      }
+      .page-head h1 {
+        margin: 0;
+        font-family: var(--head-font);
+        font-size: var(--h1);
+        font-weight: var(--h1-weight);
+        letter-spacing: var(--h1-track);
+        line-height: 1.1;
+      }
+      .page-head p {
+        margin: 4px 0 0;
+        color: var(--muted);
+      }
+      .page-head .actions {
+        margin-left: auto;
+        display: flex;
+        gap: 8px;
+      }
+
+      .card {
+        background: var(--surface);
+        border-radius: var(--r-card);
+        box-shadow: var(--shadow);
+        padding: var(--pad);
+        -webkit-backdrop-filter: var(--card-blur);
+        backdrop-filter: var(--card-blur);
+        min-width: 0;
+      }
+      .card h3 {
+        margin: 0 0 10px;
+        font-size: 13px;
+        font-weight: 600;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      [data-dir="editorial"] .card h3 {
+        font-family: var(--head-font);
+        font-size: 21px;
+        font-weight: 400;
+        margin-bottom: 12px;
+      }
+      .card h3 .more {
+        margin-left: auto;
+        font-weight: 500;
+        color: var(--muted);
+        font-size: 12.5px;
+        font-family: "Geist", sans-serif;
+      }
+
+      .grid {
+        display: grid;
+        gap: var(--gap);
+        grid-template-columns: repeat(12, minmax(0, 1fr));
+      }
+      .span-3 {
+        grid-column: span 3;
+      }
+      .span-4 {
+        grid-column: span 4;
+      }
+      .span-5 {
+        grid-column: span 5;
+      }
+      .span-6 {
+        grid-column: span 6;
+      }
+      .span-7 {
+        grid-column: span 7;
+      }
+      .span-8 {
+        grid-column: span 8;
+      }
+      .span-12 {
+        grid-column: span 12;
+      }
+
+      .kpi .k {
+        color: var(--muted);
+        font-size: 12.5px;
+        font-weight: 500;
+      }
+      .kpi .v {
+        font-family: var(--kpi-font);
+        font-size: var(--kpi-size);
+        font-weight: 600;
+        letter-spacing: -0.02em;
+        margin-top: 6px;
+        font-variant-numeric: tabular-nums;
+        line-height: 1.1;
+      }
+      [data-dir="editorial"] .kpi .v {
+        font-weight: 400;
+      }
+      .kpi .d {
+        margin-top: 6px;
+        font-size: 12px;
+        color: var(--muted);
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      .kpi .d .up {
+        color: #1f8a57;
+        font-weight: 600;
+      }
+      [data-dir="dark"] .kpi .d .up {
+        color: #4acb8c;
+      }
+      .kpi .d .warn {
+        color: var(--accent-text);
+        font-weight: 600;
+      }
+      .spark {
+        height: 28px;
+        width: 100%;
+        margin-top: 10px;
+      }
+
+      .list {
+        display: flex;
+        flex-direction: column;
+      }
+      .li {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: var(--row);
+        padding: 6px 0;
+        border-top: 1px solid var(--border-strong);
+      }
+      [data-dir="glass"] .li {
+        border-top-color: rgb(20 20 22 / 0.07);
+      }
+      .li:first-child {
+        border-top: 0;
+      }
+      .li .t {
+        flex: 1;
+        min-width: 0;
+      }
+      .li .t div {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        font-weight: 500;
+      }
+      .li .t small {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .li .r {
+        color: var(--muted);
+        font-size: 12px;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+      .ico {
+        width: 28px;
+        height: 28px;
+        border-radius: 9px;
+        display: grid;
+        place-items: center;
+        background: var(--surface-2);
+        color: var(--muted);
+        flex: none;
+      }
+      [data-dir="editorial"] .ico {
+        border-radius: 999px;
+      }
+
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        height: 22px;
+        padding: 0 8px;
+        border-radius: 999px;
+        font-size: 11.5px;
+        font-weight: 600;
+        background: var(--surface-2);
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      .pill.accent {
+        background: var(--accent-soft);
+        color: var(--accent-text);
+      }
+      .pill.ok {
+        background: rgb(31 138 87 / 0.12);
+        color: #1f7a4f;
+      }
+      [data-dir="dark"] .pill.ok {
+        color: #4acb8c;
+      }
+      .pill.wait {
+        background: rgb(200 140 20 / 0.14);
+        color: #94650a;
+      }
+      [data-dir="dark"] .pill.wait {
+        color: #e5b44a;
+      }
+      .pill .dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 999px;
+        background: currentColor;
+      }
+
+      /* Agent attribution chip: a distinct shape so agents never look like people. */
+      .agent {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        height: 22px;
+        padding: 0 8px 0 3px;
+        border-radius: 999px;
+        font-size: 11.5px;
+        font-weight: 500;
+        color: var(--text);
+        background: var(--chip-agent-bg);
+        box-shadow: inset 0 0 0 1px var(--border-strong);
+        white-space: nowrap;
+      }
+      .agent .bot {
+        width: 16px;
+        height: 16px;
+        border-radius: 6px;
+        display: grid;
+        place-items: center;
+        background: var(--text);
+        color: var(--bg);
+      }
+      .agent .bot svg {
+        width: 10px;
+        height: 10px;
+        stroke-width: 2.2;
+      }
+      .agent em {
+        font-style: normal;
+        color: var(--muted);
+      }
+
+      /* Chart */
+      .chart {
+        width: 100%;
+        height: 190px;
+        display: block;
+      }
+      .legend {
+        display: flex;
+        gap: 14px;
+        font-size: 12px;
+        color: var(--muted);
+        margin-top: 6px;
+      }
+      .legend i {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 4px;
+        margin-right: 6px;
+        vertical-align: -1px;
+      }
+
+      .bar-track {
+        height: 8px;
+        border-radius: 999px;
+        background: var(--surface-2);
+        overflow: hidden;
+      }
+      .bar-fill {
+        height: 100%;
+        border-radius: 999px;
+        background: var(--accent);
+      }
+
+      .tabs {
+        display: flex;
+        gap: 4px;
+        padding: 4px;
+        border-radius: calc(var(--r-ctrl) + 4px);
+        background: var(--surface-2);
+        width: max-content;
+      }
+      [data-dir="glass"] .tabs {
+        background: rgb(255 255 255 / 0.45);
+        box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.8);
+      }
+      .tabs button {
+        border: 0;
+        background: transparent;
+        height: 30px;
+        padding: 0 12px;
+        border-radius: var(--r-ctrl);
+        cursor: pointer;
+        color: var(--muted);
+        font-weight: 500;
+      }
+      .tabs button[aria-pressed="true"] {
+        background: var(--surface);
+        color: var(--text);
+        box-shadow:
+          var(--nav-active-shadow),
+          0 0 0 1px var(--border);
+        font-weight: 600;
+      }
+      [data-dir="dark"] .tabs button[aria-pressed="true"] {
+        background: rgb(255 255 255 / 0.1);
+      }
+
+      .client-hero {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+      }
+      .client-hero .logo {
+        width: 56px;
+        height: 56px;
+        border-radius: 16px;
+        display: grid;
+        place-items: center;
+        font-weight: 700;
+        font-size: 20px;
+        color: #fff;
+        background: #3a2a1e;
+      }
+      [data-dir="editorial"] .client-hero .logo {
+        border-radius: 999px;
+        font-family: var(--head-font);
+        font-weight: 400;
+        font-size: 28px;
+      }
+      .meta {
+        display: flex;
+        gap: 18px;
+        color: var(--muted);
+        font-size: 12.5px;
+        margin-top: 4px;
+        flex-wrap: wrap;
+      }
+
+      .prog {
+        border-radius: calc(var(--r-card) - 4px);
+        background: var(--surface-2);
+        padding: 12px 14px;
+      }
+      [data-dir="glass"] .prog {
+        background: rgb(255 255 255 / 0.5);
+      }
+      .prog + .prog {
+        margin-top: 10px;
+      }
+      .prog-head {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .prog-head b {
+        font-weight: 600;
+      }
+      [data-dir="editorial"] .prog-head b {
+        font-family: var(--head-font);
+        font-weight: 400;
+        font-size: 19px;
+      }
+      .proj {
+        display: grid;
+        grid-template-columns: 1fr 120px 110px 90px;
+        align-items: center;
+        gap: 12px;
+        padding: 8px 0;
+        border-top: 1px solid var(--border-strong);
+        font-size: 13px;
+      }
+      [data-dir="glass"] .proj {
+        border-top-color: rgb(20 20 22 / 0.07);
+      }
+      .proj:first-of-type {
+        margin-top: 8px;
+      }
+      .proj .n {
+        font-weight: 500;
+      }
+      .avs {
+        display: flex;
+      }
+      .avs .av {
+        box-shadow: 0 0 0 2px var(--surface);
+        margin-left: -6px;
+      }
+      .avs .av:first-child {
+        margin-left: 0;
+      }
+
+      /* ---------- Phone ---------- */
+      .phones {
+        display: flex;
+        gap: 40px;
+        justify-content: center;
+        flex-wrap: wrap;
+        padding: 10px 0 30px;
+      }
+      .phone-wrap {
+        text-align: center;
+      }
+      .phone-wrap figcaption {
+        margin-top: 12px;
+        color: var(--muted);
+        font-size: 12.5px;
+      }
+      .phone {
+        width: 375px;
+        height: 780px;
+        border-radius: 54px;
+        padding: 12px;
+        background: #0b0b0c;
+        position: relative;
+        box-shadow: 0 30px 80px rgb(20 20 22 / 0.25);
+      }
+      .screen {
+        width: 100%;
+        height: 100%;
+        border-radius: 44px;
+        overflow: hidden;
+        position: relative;
+        background: var(--bg);
+        background-image: var(--bg-image);
+        display: flex;
+        flex-direction: column;
+        text-align: left;
+      }
+      .status {
+        height: 46px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 30px 0 34px;
+        font-weight: 600;
+        font-size: 14px;
+        flex: none;
+      }
+      .p-head {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 6px 16px 10px;
+        flex: none;
+      }
+      .p-switch {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 40px;
+        padding: 0 12px 0 6px;
+        border-radius: 999px;
+        border: 0;
+        background: var(--surface);
+        box-shadow: var(--shadow);
+        font-weight: 600;
+        -webkit-backdrop-filter: var(--blur);
+        backdrop-filter: var(--blur);
+      }
+      .p-switch .mark {
+        width: 28px;
+        height: 28px;
+        border-radius: 999px;
+        background: var(--text);
+        color: var(--bg);
+        display: grid;
+        place-items: center;
+        font-size: 11px;
+        font-weight: 700;
+      }
+      .p-switch small {
+        color: var(--muted);
+        font-weight: 500;
+      }
+      .p-body {
+        flex: 1;
+        overflow: hidden;
+        padding: 4px 16px 120px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .p-body h2 {
+        margin: 6px 2px 2px;
+        font-family: var(--head-font);
+        font-size: calc(var(--h1) + 4px);
+        font-weight: var(--h1-weight);
+        letter-spacing: var(--h1-track);
+      }
+      .p-kpis {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+      }
+      .p-kpis .card {
+        padding: 12px 14px;
+      }
+      .p-kpis .kpi .v {
+        font-size: calc(var(--kpi-size) - 4px);
+      }
+      .tabbar {
+        position: absolute;
+        left: 14px;
+        right: 14px;
+        bottom: 22px;
+        height: 64px;
+        border-radius: 999px;
+        display: flex;
+        align-items: center;
+        justify-content: space-around;
+        padding: 0 6px;
+        background: var(--surface);
+        box-shadow:
+          0 10px 30px rgb(20 20 22 / 0.14),
+          0 0 0 1px var(--border);
+        -webkit-backdrop-filter: var(--blur);
+        backdrop-filter: var(--blur);
+      }
+      [data-dir="glass"] .tabbar {
+        background: rgb(255 255 255 / 0.6);
+      }
+      [data-dir="dark"] .tabbar {
+        background: #1c1c20;
+        box-shadow:
+          0 10px 30px rgb(0 0 0 / 0.5),
+          0 0 0 1px var(--border-strong);
+      }
+      .tab {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 2px;
+        font-size: 10.5px;
+        font-weight: 600;
+        color: var(--muted);
+        width: 60px;
+        padding: 6px 0;
+        border-radius: 999px;
+      }
+      .tab svg {
+        width: 20px;
+        height: 20px;
+      }
+      .tab[aria-current] {
+        color: var(--accent-text);
+        background: var(--accent-soft);
+      }
+      [data-accent="mono"] .tab[aria-current] {
+        color: var(--text);
+      }
+      .home-ind {
+        position: absolute;
+        bottom: 8px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 130px;
+        height: 5px;
+        border-radius: 999px;
+        background: var(--text);
+        opacity: 0.85;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 1100px) {
+        .span-3 {
+          grid-column: span 6;
+        }
+        .span-4,
+        .span-5,
+        .span-7,
+        .span-8 {
+          grid-column: span 12;
+        }
+        .search {
+          width: 220px;
+        }
+      }
+    </style>
+  </head>
+  <body data-dir="calm" data-accent="mono">
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="home" viewBox="0 0 24 24">
+        <path
+          d="M4 11.5 12 5l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5h-3.5v-5h-6v5H5.5A1.5 1.5 0 0 1 4 19z"
+        />
+      </symbol>
+      <symbol id="inbox" viewBox="0 0 24 24">
+        <path
+          d="M4 13.5 6.2 6.3A2 2 0 0 1 8.1 5h7.8a2 2 0 0 1 1.9 1.3L20 13.5V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"
+        />
+        <path d="M4 13.5h4.5l1.5 2.5h4l1.5-2.5H20" />
+      </symbol>
+      <symbol id="check" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="8.5" />
+        <path d="m8.5 12.2 2.4 2.4 4.8-5" />
+      </symbol>
+      <symbol id="folder" viewBox="0 0 24 24">
+        <path
+          d="M3.5 7.5A2 2 0 0 1 5.5 5.5h3.6l2 2h7.4a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"
+        />
+      </symbol>
+      <symbol id="users" viewBox="0 0 24 24">
+        <circle cx="9" cy="9" r="3.2" />
+        <path d="M3.5 19c.6-3 2.9-4.8 5.5-4.8s4.9 1.8 5.5 4.8" />
+        <circle cx="16.5" cy="8.5" r="2.6" />
+        <path d="M16 13.6c2.4 0 4 1.5 4.5 4.4" />
+      </symbol>
+      <symbol id="chat" viewBox="0 0 24 24">
+        <path d="M5 17.5 4 20.5l3.5-1.5A8 8 0 1 0 5 17.5z" />
+      </symbol>
+      <symbol id="coin" viewBox="0 0 24 24">
+        <rect x="3.5" y="6" width="17" height="12" rx="3" />
+        <circle cx="12" cy="12" r="2.5" />
+      </symbol>
+      <symbol id="doc" viewBox="0 0 24 24">
+        <path
+          d="M7 3.5h6.5L18 8v11a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 19V5a1.5 1.5 0 0 1 1-1.5z"
+        />
+        <path d="M13 3.5V8h5M9 13h6M9 16.5h4" />
+      </symbol>
+      <symbol id="film" viewBox="0 0 24 24">
+        <rect x="3.5" y="5" width="17" height="14" rx="3" />
+        <path d="m10.5 9.5 4 2.5-4 2.5z" />
+      </symbol>
+      <symbol id="chev" viewBox="0 0 24 24"><path d="m8 10 4 4 4-4" /></symbol>
+      <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5.5v13M5.5 12h13" /></symbol>
+      <symbol id="search" viewBox="0 0 24 24">
+        <circle cx="11" cy="11" r="6" />
+        <path d="m15.5 15.5 4 4" />
+      </symbol>
+      <symbol id="bot" viewBox="0 0 24 24">
+        <rect x="5" y="8" width="14" height="11" rx="4" />
+        <path d="M12 4.5V8M9.5 13v1M14.5 13v1" />
+      </symbol>
+      <symbol id="grid" viewBox="0 0 24 24">
+        <rect x="4" y="4" width="7" height="7" rx="2" />
+        <rect x="13" y="4" width="7" height="7" rx="2" />
+        <rect x="4" y="13" width="7" height="7" rx="2" />
+        <rect x="13" y="13" width="7" height="7" rx="2" />
+      </symbol>
+      <symbol id="book" viewBox="0 0 24 24">
+        <path d="M5 5.5A1.5 1.5 0 0 1 6.5 4H19v14H6.5A1.5 1.5 0 0 0 5 19.5z" />
+        <path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19" />
+      </symbol>
+      <symbol id="target" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="8.5" />
+        <circle cx="12" cy="12" r="4.5" />
+        <circle cx="12" cy="12" r="0.8" />
+      </symbol>
+      <symbol id="cal" viewBox="0 0 24 24">
+        <rect x="4" y="5.5" width="16" height="14.5" rx="3" />
+        <path d="M4 10h16M8.5 3.5v4M15.5 3.5v4" />
+      </symbol>
+      <symbol id="dots" viewBox="0 0 24 24">
+        <circle cx="6" cy="12" r="1.2" />
+        <circle cx="12" cy="12" r="1.2" />
+        <circle cx="18" cy="12" r="1.2" />
+      </symbol>
+      <symbol id="arrow" viewBox="0 0 24 24"><path d="M6 12h12M13 7l5 5-5 5" /></symbol>
+      <symbol id="sign" viewBox="0 0 24 24">
+        <path d="M4 18c3-1 4-6 6-6s0 5 2 5 2-3 4-3 2 2 4 2" />
+      </symbol>
+      <symbol id="gear" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="3" />
+        <path
+          d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4 18 18M6 18l1.6-1.6M16.4 7.6 18 6"
+        />
+      </symbol>
+    </svg>
+
+    <div class="proto" role="toolbar" aria-label="Prototype controls">
+      <span
+        ><b>Direction</b>
+        <span class="seg" data-set="dir">
+          <button data-v="calm" aria-pressed="true">A · Calm and solid</button>
+          <button data-v="glass">B · Glass, toned down</button>
+          <button data-v="dark">C · Dark-first</button>
+          <button data-v="editorial">D · Warm editorial</button>
+        </span>
+      </span>
+      <span
+        ><b>Colour</b>
+        <span class="seg" data-set="accent">
+          <button data-v="mono" aria-pressed="true">
+            <i class="sw" style="background: linear-gradient(90deg, #141416 50%, #fff 50%)"></i>Mono
+          </button>
+          <button data-v="cobalt"><i class="sw" style="background: #2f54eb"></i>Cobalt</button>
+          <button data-v="forest"><i class="sw" style="background: #1a6b4b"></i>Forest</button>
+          <button data-v="violet"><i class="sw" style="background: #6a4df4"></i>Violet</button>
+          <button data-v="lime"><i class="sw" style="background: #c8f031"></i>Lime</button>
+          <button data-v="orange">
+            <i class="sw" style="background: #f2542d"></i>Orange (today)
+          </button>
+        </span>
+      </span>
+      <span
+        ><b>Screen</b>
+        <span class="seg" data-set="screen">
+          <button data-v="home" aria-pressed="true">Dashboard home</button>
+          <button data-v="client">Client page</button>
+          <button data-v="phone">Phone</button>
+        </span>
+      </span>
+      <span class="note">Sample data. Click the dashboard switcher to open it.</span>
+    </div>
+
+    <div class="stage">
+      <!-- ================= WEB ================= -->
+      <div class="app" id="web">
+        <aside class="side" aria-label="Work dashboard">
+          <div class="agency">
+            <span class="mark">HS</span><span class="name">Harbor Studio</span>
+          </div>
+          <button class="switcher" id="switcher" aria-haspopup="menu" aria-expanded="false">
+            <span class="dot"
+              ><svg class="i"><use href="#grid" /></svg
+            ></span>
+            <span class="lbl"><small>Dashboard</small><span id="dash-name">Work</span></span>
+            <svg class="i"><use href="#chev" /></svg>
+          </button>
+          <div class="pop" id="pop" role="menu">
+            <div class="label">Your dashboards</div>
+            <div class="row" data-dash="Work">
+              <svg class="i"><use href="#check" /></svg>Work<span class="check">●</span>
+            </div>
+            <div class="row" data-dash="Clients">
+              <svg class="i"><use href="#users" /></svg>Clients
+            </div>
+            <div class="row" data-dash="Sales">
+              <svg class="i"><use href="#target" /></svg>Sales
+            </div>
+            <div class="row" data-dash="Finance">
+              <svg class="i"><use href="#coin" /></svg>Finance
+            </div>
+            <div class="row" data-dash="Production">
+              <svg class="i"><use href="#film" /></svg>Production
+            </div>
+            <div class="row" data-dash="Contracts & records">
+              <svg class="i"><use href="#doc" /></svg>Contracts &amp; records
+            </div>
+            <div class="row" data-dash="Admin">
+              <svg class="i"><use href="#gear" /></svg>Admin
+            </div>
+            <hr />
+            <div class="label">Personal</div>
+            <div class="row" data-dash="Hammad's Monday">
+              <svg class="i"><use href="#cal" /></svg>Hammad's Monday<small>only you</small>
+            </div>
+            <hr />
+            <div class="row">
+              <svg class="i"><use href="#plus" /></svg>New dashboard
+            </div>
+          </div>
+
+          <a class="nav" aria-current="page" data-go="home"
+            ><svg class="i"><use href="#home" /></svg>Home</a
+          >
+          <a class="nav" data-go="home"
+            ><svg class="i"><use href="#inbox" /></svg>Inbox<span class="badge">6</span></a
+          >
+          <a class="nav" data-go="home"
+            ><svg class="i"><use href="#check" /></svg>My work<span class="count">14</span></a
+          >
+          <a class="nav" data-go="client"
+            ><svg class="i"><use href="#users" /></svg>Clients<span class="count">9</span></a
+          >
+          <a class="nav" data-go="home"
+            ><svg class="i"><use href="#folder" /></svg>Projects<span class="count">31</span></a
+          >
+          <a class="nav" data-go="home"
+            ><svg class="i"><use href="#chat" /></svg>Channels<span class="count">3</span></a
+          >
+          <div class="nav-group">Saved views</div>
+          <a class="nav"
+            ><i class="view-dot" style="background: #c98a2b"></i>Lumen · open productions</a
+          >
+          <a class="nav"><i class="view-dot" style="background: #3e8e6a"></i>Due this week</a>
+          <a class="nav"><i class="view-dot" style="background: #7a6fd0"></i>Waiting on clients</a>
+          <div class="nav-group">Links</div>
+          <a class="nav"
+            ><svg class="i"><use href="#book" /></svg>Guides</a
+          >
+          <div class="me">
+            <span class="av" style="background: #3b3b44">HM</span>
+            <span class="who">Hammad Majid<small>CEO · owner</small></span>
+          </div>
+        </aside>
+
+        <main class="main">
+          <div class="top">
+            <div class="crumbs">
+              <span id="crumb-dash">Work</span><span>/</span><b id="crumb-page">Home</b>
+            </div>
+            <div class="search">
+              <svg class="i"><use href="#search" /></svg>Search, or ask an agent<kbd>⌘K</kbd>
+            </div>
+            <button class="btn ghost icon" aria-label="Inbox">
+              <svg class="i"><use href="#inbox" /></svg>
+            </button>
+            <button class="btn primary">
+              <svg class="i"><use href="#plus" /></svg>New
+            </button>
+          </div>
+
+          <!-- Dashboard home -->
+          <div class="content" id="screen-home">
+            <div class="page-head">
+              <div>
+                <h1>Good morning, Hammad</h1>
+                <p>Friday 5 December · 6 things need you, 2 from agents</p>
+              </div>
+              <div class="actions"><button class="btn ghost">Edit widgets</button></div>
+            </div>
+            <div class="grid">
+              <div class="card kpi span-3">
+                <div class="k">Revenue this month</div>
+                <div class="v">$48,210</div>
+                <div class="d"><span class="up">+12%</span> vs November</div>
+                <svg class="spark" viewBox="0 0 100 28" preserveAspectRatio="none">
+                  <path
+                    d="M0 22 L12 19 L24 21 L36 15 L48 16 L60 11 L72 12 L84 7 L100 4"
+                    fill="none"
+                    stroke="var(--accent)"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    vector-effect="non-scaling-stroke"
+                  />
+                </svg>
+              </div>
+              <div class="card kpi span-3">
+                <div class="k">Owed to us</div>
+                <div class="v">$21,900</div>
+                <div class="d"><span class="warn">$6,400 overdue</span> · 3 invoices</div>
+                <div class="bar-track" style="margin-top: 16px">
+                  <div class="bar-fill" style="width: 29%"></div>
+                </div>
+              </div>
+              <div class="card kpi span-3">
+                <div class="k">Open tasks</div>
+                <div class="v">142</div>
+                <div class="d">18 due this week · 4 overdue</div>
+                <svg class="spark" viewBox="0 0 100 28" preserveAspectRatio="none">
+                  <g fill="var(--accent-soft)">
+                    <rect x="0" y="12" width="10" height="16" rx="3" />
+                    <rect x="14" y="8" width="10" height="20" rx="3" />
+                    <rect x="28" y="14" width="10" height="14" rx="3" />
+                    <rect x="42" y="6" width="10" height="22" rx="3" />
+                    <rect x="56" y="10" width="10" height="18" rx="3" />
+                    <rect x="70" y="16" width="10" height="12" rx="3" />
+                  </g>
+                  <rect x="84" y="4" width="10" height="24" rx="3" fill="var(--accent)" />
+                </svg>
+              </div>
+              <div class="card kpi span-3">
+                <div class="k">Pipeline, weighted</div>
+                <div class="v">$86,500</div>
+                <div class="d">11 open deals · 3 proposals out</div>
+                <div class="bar-track" style="margin-top: 16px">
+                  <div class="bar-fill" style="width: 62%"></div>
+                </div>
+              </div>
+
+              <div class="card span-7">
+                <h3>
+                  Inbox<span class="pill accent">6</span><span class="more">Open inbox →</span>
+                </h3>
+                <div class="list">
+                  <div class="li">
+                    <span class="ico"
+                      ><svg class="i"><use href="#coin" /></svg
+                    ></span>
+                    <div class="t">
+                      <div>Approve: post November bank fees to the ledger</div>
+                      <small
+                        ><span class="agent"
+                          ><span class="bot"
+                            ><svg class="i"><use href="#bot" /></svg></span
+                          >Harbor agent · Bookkeeping <em>(set up by Hammad)</em></span
+                        ></small
+                      >
+                    </div>
+                    <span class="pill wait">Needs approval</span>
+                  </div>
+                  <div class="li">
+                    <span class="ico"
+                      ><svg class="i"><use href="#chat" /></svg
+                    ></span>
+                    <div class="t">
+                      <div>Send revised storyboard to Lumen Coffee</div>
+                      <small
+                        ><span class="agent"
+                          ><span class="bot"
+                            ><svg class="i"><use href="#bot" /></svg></span
+                          >Hammad's agent <em>· laptop</em></span
+                        ></small
+                      >
+                    </div>
+                    <span class="pill wait">Needs approval</span>
+                  </div>
+                  <div class="li">
+                    <span class="ico"
+                      ><svg class="i"><use href="#sign" /></svg
+                    ></span>
+                    <div class="t">
+                      <div>Sign SOW · Northfield Clinic, Q1 retainer</div>
+                      <small>Sent by Sara Qureshi · 2 of 3 signed</small>
+                    </div>
+                    <span class="r">today</span>
+                  </div>
+                  <div class="li">
+                    <span class="ico"
+                      ><svg class="i"><use href="#check" /></svg
+                    ></span>
+                    <div class="t">
+                      <div>#418 Review colour grade, Lumen holiday spot</div>
+                      <small>Ali Raza asked you to review</small>
+                    </div>
+                    <span class="r">2h</span>
+                  </div>
+                  <div class="li">
+                    <span class="ico"
+                      ><svg class="i"><use href="#doc" /></svg
+                    ></span>
+                    <div class="t">
+                      <div>Invoice INV-2026-0141 is 12 days overdue</div>
+                      <small>Atlas Freight · $4,200</small>
+                    </div>
+                    <span class="r">Dec 3</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card span-5">
+                <h3>Revenue against target<span class="more">2026</span></h3>
+                <svg
+                  class="chart"
+                  viewBox="0 0 400 190"
+                  preserveAspectRatio="none"
+                  aria-label="Monthly revenue bars against target line"
+                >
+                  <g stroke="var(--border-strong)" stroke-width="1">
+                    <line x1="0" y1="40" x2="400" y2="40" />
+                    <line x1="0" y1="95" x2="400" y2="95" />
+                    <line x1="0" y1="150" x2="400" y2="150" />
+                  </g>
+                  <g fill="var(--accent-soft)">
+                    <rect x="6" y="110" width="22" height="70" rx="6" />
+                    <rect x="39" y="96" width="22" height="84" rx="6" />
+                    <rect x="72" y="104" width="22" height="76" rx="6" />
+                    <rect x="105" y="84" width="22" height="96" rx="6" />
+                    <rect x="138" y="90" width="22" height="90" rx="6" />
+                    <rect x="171" y="72" width="22" height="108" rx="6" />
+                    <rect x="204" y="80" width="22" height="100" rx="6" />
+                    <rect x="237" y="64" width="22" height="116" rx="6" />
+                    <rect x="270" y="70" width="22" height="110" rx="6" />
+                    <rect x="303" y="56" width="22" height="124" rx="6" />
+                    <rect x="336" y="50" width="22" height="130" rx="6" />
+                  </g>
+                  <rect x="369" y="44" width="22" height="136" rx="6" fill="var(--accent)" />
+                  <path
+                    d="M6 100 L400 40"
+                    stroke="var(--text)"
+                    stroke-width="1.5"
+                    stroke-dasharray="4 5"
+                    fill="none"
+                    opacity="0.5"
+                  />
+                </svg>
+                <div class="legend">
+                  <span><i style="background: var(--accent)"></i>Revenue</span
+                  ><span><i style="background: var(--text); opacity: 0.5"></i>Target</span
+                  ><span style="margin-left: auto">$412k of $520k</span>
+                </div>
+              </div>
+
+              <div class="card span-8">
+                <h3>Clients · active work<span class="more">All clients →</span></h3>
+                <div class="list">
+                  <div class="li">
+                    <span class="av" style="background: #3a2a1e; border-radius: 9px">LC</span>
+                    <div class="t">
+                      <div>Lumen Coffee Co.</div>
+                      <small>2 programmes · 7 projects · next delivery Dec 9</small>
+                    </div>
+                    <span class="pill ok"><span class="dot"></span>On track</span
+                    ><span class="r" style="width: 70px; text-align: right">$18.4k</span>
+                  </div>
+                  <div class="li">
+                    <span class="av" style="background: #2d5a7b; border-radius: 9px">NC</span>
+                    <div class="t">
+                      <div>Northfield Clinic</div>
+                      <small>Q1 retainer · 4 projects · SOW out for signature</small>
+                    </div>
+                    <span class="pill wait"><span class="dot"></span>Waiting</span
+                    ><span class="r" style="width: 70px; text-align: right">$12.0k</span>
+                  </div>
+                  <div class="li">
+                    <span class="av" style="background: #5b4b8a; border-radius: 9px">JL</span>
+                    <div class="t">
+                      <div>Juniper Labs</div>
+                      <small>Website rebuild · 3 projects</small>
+                    </div>
+                    <span class="pill ok"><span class="dot"></span>On track</span
+                    ><span class="r" style="width: 70px; text-align: right">$9.6k</span>
+                  </div>
+                  <div class="li">
+                    <span class="av" style="background: #6b6b3a; border-radius: 9px">AF</span>
+                    <div class="t">
+                      <div>Atlas Freight</div>
+                      <small>1 project · invoice overdue</small>
+                    </div>
+                    <span class="pill accent"><span class="dot"></span>Overdue</span
+                    ><span class="r" style="width: 70px; text-align: right">$4.2k</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card span-4">
+                <h3>Activity<span class="more">All →</span></h3>
+                <div class="list">
+                  <div class="li">
+                    <span class="agent"
+                      ><span class="bot"
+                        ><svg class="i"><use href="#bot" /></svg></span
+                      >Harbor agent</span
+                    >
+                    <div class="t"><small>matched 14 bank lines</small></div>
+                    <span class="r">9m</span>
+                  </div>
+                  <div class="li">
+                    <span class="av s" style="background: #7b3b5a">SQ</span>
+                    <div class="t">
+                      <small
+                        ><b style="color: var(--text); font-weight: 600">Sara</b> moved Juniper to
+                        Review</small
+                      >
+                    </div>
+                    <span class="r">25m</span>
+                  </div>
+                  <div class="li">
+                    <span class="agent"
+                      ><span class="bot"
+                        ><svg class="i"><use href="#bot" /></svg></span
+                      >Hammad's agent</span
+                    >
+                    <div class="t"><small>drafted 3 lead briefs</small></div>
+                    <span class="r">1h</span>
+                  </div>
+                  <div class="li">
+                    <span class="av s" style="background: #2e6b5a">AR</span>
+                    <div class="t">
+                      <small
+                        ><b style="color: var(--text); font-weight: 600">Ali</b> uploaded 4
+                        renders</small
+                      >
+                    </div>
+                    <span class="r">2h</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Client page -->
+          <div class="content" id="screen-client" hidden>
+            <div class="page-head">
+              <div class="client-hero">
+                <span class="logo">LC</span>
+                <div>
+                  <h1>Lumen Coffee Co.</h1>
+                  <div class="meta">
+                    <span>Client since March 2024</span><span>Account manager: Sara Qureshi</span
+                    ><span>Portal: 3 contacts</span>
+                  </div>
+                </div>
+              </div>
+              <div class="actions">
+                <button class="btn ghost">
+                  <svg class="i"><use href="#chat" /></svg>Chat</button
+                ><button class="btn primary">
+                  <svg class="i"><use href="#plus" /></svg>New project
+                </button>
+              </div>
+            </div>
+            <div class="tabs" role="tablist">
+              <button aria-pressed="true">Work</button><button>Documents</button
+              ><button>Invoices</button><button>Contacts</button><button>Chat</button
+              ><button>Brand kit</button>
+            </div>
+            <div class="grid">
+              <div class="span-8" style="display: flex; flex-direction: column; gap: var(--gap)">
+                <div class="card">
+                  <h3>Programmes and projects<span class="more">Group by status ▾</span></h3>
+                  <div class="prog">
+                    <div class="prog-head">
+                      <svg class="i"><use href="#folder" /></svg><b>2026 social retainer</b
+                      ><span class="pill">Programme</span
+                      ><span class="pill ok" style="margin-left: auto"
+                        ><span class="dot"></span>4 active</span
+                      >
+                    </div>
+                    <div class="proj">
+                      <span class="n">Holiday spot · 30s + cutdowns</span
+                      ><span class="pill accent">In review</span
+                      ><span class="avs"
+                        ><span class="av s" style="background: #2e6b5a">AR</span
+                        ><span class="av s" style="background: #7b3b5a">SQ</span></span
+                      ><span class="r">Dec 9</span>
+                    </div>
+                    <div class="proj">
+                      <span class="n">January menu launch reels</span><span class="pill">Brief</span
+                      ><span class="avs"
+                        ><span class="av s" style="background: #7b3b5a">SQ</span></span
+                      ><span class="r">Jan 6</span>
+                    </div>
+                    <div class="proj">
+                      <span class="n">Monthly content · December</span
+                      ><span class="pill ok">In production</span
+                      ><span class="avs"
+                        ><span class="av s" style="background: #2e6b5a">AR</span
+                        ><span class="av s" style="background: #3b3b44">HM</span
+                        ><span class="av s" style="background: #9a6a2a">MK</span></span
+                      ><span class="r">Dec 20</span>
+                    </div>
+                    <div class="proj">
+                      <span class="n">Barista training series, ep. 4–6</span
+                      ><span class="pill ok">In production</span
+                      ><span class="avs"
+                        ><span class="av s" style="background: #9a6a2a">MK</span></span
+                      ><span class="r">Dec 18</span>
+                    </div>
+                  </div>
+                  <div class="prog">
+                    <div class="prog-head">
+                      <svg class="i"><use href="#folder" /></svg><b>Store openings framework</b
+                      ><span class="pill">Programme</span
+                      ><span class="pill" style="margin-left: auto">2 active · 5 done</span>
+                    </div>
+                    <div class="proj">
+                      <span class="n">Karachi flagship opening film</span
+                      ><span class="pill ok">In production</span
+                      ><span class="avs"
+                        ><span class="av s" style="background: #2e6b5a">AR</span></span
+                      ><span class="r">Dec 14</span>
+                    </div>
+                    <div class="proj">
+                      <span class="n">Lahore signage photography</span
+                      ><span class="pill wait">Waiting on client</span
+                      ><span class="avs"
+                        ><span class="av s" style="background: #7b3b5a">SQ</span></span
+                      ><span class="r">—</span>
+                    </div>
+                  </div>
+                  <div class="prog" style="background: transparent; padding: 4px 0 0">
+                    <div class="prog-head">
+                      <span style="color: var(--muted); font-size: 12.5px">Not in a programme</span>
+                    </div>
+                    <div class="proj">
+                      <span class="n">Packaging refresh, coffee bags</span
+                      ><span class="pill">On hold</span
+                      ><span class="avs"
+                        ><span class="av s" style="background: #5b4b8a">ZA</span></span
+                      ><span class="r">—</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="span-4" style="display: flex; flex-direction: column; gap: var(--gap)">
+                <div class="card kpi">
+                  <div class="k">Billed in 2026</div>
+                  <div class="v">$118,400</div>
+                  <div class="d"><span class="up">+31%</span> vs 2025 · margin 42%</div>
+                </div>
+                <div class="card">
+                  <h3>Money<span class="more">Invoices →</span></h3>
+                  <div class="list">
+                    <div class="li">
+                      <div class="t">
+                        <div>INV-2026-0152</div>
+                        <small>December retainer</small>
+                      </div>
+                      <span class="pill wait">Sent</span><span class="r">$9,200</span>
+                    </div>
+                    <div class="li">
+                      <div class="t">
+                        <div>INV-2026-0139</div>
+                        <small>Holiday spot, 50%</small>
+                      </div>
+                      <span class="pill ok">Paid</span><span class="r">$7,500</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="card">
+                  <h3>Documents<span class="more">All →</span></h3>
+                  <div class="list">
+                    <div class="li">
+                      <span class="ico"
+                        ><svg class="i"><use href="#doc" /></svg
+                      ></span>
+                      <div class="t">
+                        <div>MSA · Lumen Coffee</div>
+                        <small>Executed Mar 2024</small>
+                      </div>
+                    </div>
+                    <div class="li">
+                      <span class="ico"
+                        ><svg class="i"><use href="#doc" /></svg
+                      ></span>
+                      <div class="t">
+                        <div>SOW · 2026 retainer</div>
+                        <small
+                          ><span class="agent"
+                            ><span class="bot"
+                              ><svg class="i"><use href="#bot" /></svg></span
+                            >Harbor agent <em>drafted</em></span
+                          ></small
+                        >
+                      </div>
+                      <span class="pill ok">Signed</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="card">
+                  <h3>Contacts</h3>
+                  <div class="list">
+                    <div class="li">
+                      <span class="av s" style="background: #8a5a3a">NK</span>
+                      <div class="t">
+                        <div>Nadia Khan</div>
+                        <small>Marketing lead · portal admin</small>
+                      </div>
+                    </div>
+                    <div class="li">
+                      <span class="av s" style="background: #4a6a8a">OB</span>
+                      <div class="t">
+                        <div>Omar Butt</div>
+                        <small>Ops · sees Store openings only</small>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+
+      <!-- ================= PHONE ================= -->
+      <div class="phones" id="phone" hidden>
+        <figure class="phone-wrap" style="margin: 0">
+          <div class="phone">
+            <div class="screen">
+              <div class="status"><span>9:41</span><span>●●● 100%</span></div>
+              <div class="p-head">
+                <button class="p-switch"><span class="mark">HS</span>Work<small>▾</small></button>
+                <span
+                  style="margin-left: auto; width: 36px; height: 36px; background: #3b3b44"
+                  class="av"
+                  title="Hammad"
+                  >HM</span
+                >
+              </div>
+              <div class="p-body">
+                <h2>Good morning</h2>
+                <div class="p-kpis">
+                  <div class="card kpi">
+                    <div class="k">Revenue, Dec</div>
+                    <div class="v">$48.2k</div>
+                    <div class="d"><span class="up">+12%</span></div>
+                  </div>
+                  <div class="card kpi">
+                    <div class="k">Owed to us</div>
+                    <div class="v">$21.9k</div>
+                    <div class="d"><span class="warn">$6.4k late</span></div>
+                  </div>
+                </div>
+                <div class="card">
+                  <h3>Inbox<span class="pill accent">6</span></h3>
+                  <div class="list">
+                    <div class="li">
+                      <div class="t">
+                        <div>Post November bank fees</div>
+                        <small
+                          ><span class="agent"
+                            ><span class="bot"
+                              ><svg class="i"><use href="#bot" /></svg></span
+                            >Harbor agent · Bookkeeping</span
+                          ></small
+                        >
+                      </div>
+                      <span class="pill wait">Approve</span>
+                    </div>
+                    <div class="li">
+                      <div class="t">
+                        <div>Send storyboard to Lumen</div>
+                        <small
+                          ><span class="agent"
+                            ><span class="bot"
+                              ><svg class="i"><use href="#bot" /></svg></span
+                            >Hammad's agent</span
+                          ></small
+                        >
+                      </div>
+                      <span class="pill wait">Approve</span>
+                    </div>
+                    <div class="li">
+                      <div class="t">
+                        <div>Sign SOW · Northfield Clinic</div>
+                        <small>2 of 3 signed</small>
+                      </div>
+                      <span class="r">today</span>
+                    </div>
+                    <div class="li">
+                      <div class="t">
+                        <div>#418 Review colour grade</div>
+                        <small>Ali asked you</small>
+                      </div>
+                      <span class="r">2h</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <nav class="tabbar">
+                <span class="tab" aria-current="page"
+                  ><svg class="i"><use href="#home" /></svg>Home</span
+                >
+                <span class="tab"
+                  ><svg class="i"><use href="#inbox" /></svg>Inbox</span
+                >
+                <span class="tab"
+                  ><svg class="i"><use href="#check" /></svg>My work</span
+                >
+                <span class="tab"
+                  ><svg class="i"><use href="#users" /></svg>Clients</span
+                >
+                <span class="tab"
+                  ><svg class="i"><use href="#dots" /></svg>More</span
+                >
+              </nav>
+              <div class="home-ind"></div>
+            </div>
+          </div>
+          <figcaption>
+            Dashboard home · switcher in the header, first four sidebar items + More
+          </figcaption>
+        </figure>
+
+        <figure class="phone-wrap" style="margin: 0">
+          <div class="phone">
+            <div class="screen">
+              <div class="status"><span>9:41</span><span>●●● 100%</span></div>
+              <div class="p-head">
+                <button class="p-switch" style="padding-left: 12px">‹ Clients</button>
+                <button
+                  class="p-switch"
+                  style="margin-left: auto; width: 40px; padding: 0; justify-content: center"
+                >
+                  <svg class="i"><use href="#dots" /></svg>
+                </button>
+              </div>
+              <div class="p-body">
+                <div class="client-hero">
+                  <span class="logo" style="width: 48px; height: 48px; font-size: 17px">LC</span>
+                  <div>
+                    <h2 style="margin: 0">Lumen Coffee</h2>
+                    <div class="meta" style="margin-top: 0">Sara Qureshi · since 2024</div>
+                  </div>
+                </div>
+                <div class="tabs" style="width: 100%">
+                  <button aria-pressed="true" style="flex: 1">Work</button
+                  ><button style="flex: 1">Docs</button><button style="flex: 1">Money</button
+                  ><button style="flex: 1">Chat</button>
+                </div>
+                <div class="card" style="padding: 12px 14px">
+                  <div class="prog-head">
+                    <b>2026 social retainer</b
+                    ><span class="pill ok" style="margin-left: auto">4 active</span>
+                  </div>
+                  <div class="list" style="margin-top: 6px">
+                    <div class="li">
+                      <div class="t">
+                        <div>Holiday spot · 30s</div>
+                        <small>Dec 9 · Ali, Sara</small>
+                      </div>
+                      <span class="pill accent">In review</span>
+                    </div>
+                    <div class="li">
+                      <div class="t">
+                        <div>Monthly content · Dec</div>
+                        <small>Dec 20 · 3 people</small>
+                      </div>
+                      <span class="pill ok">Production</span>
+                    </div>
+                    <div class="li">
+                      <div class="t">
+                        <div>January menu reels</div>
+                        <small>Jan 6 · Sara</small>
+                      </div>
+                      <span class="pill">Brief</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="card" style="padding: 12px 14px">
+                  <div class="prog-head">
+                    <b>Store openings</b
+                    ><span class="pill" style="margin-left: auto">2 active</span>
+                  </div>
+                  <div class="list" style="margin-top: 6px">
+                    <div class="li">
+                      <div class="t">
+                        <div>Karachi flagship film</div>
+                        <small>Dec 14 · Ali</small>
+                      </div>
+                      <span class="pill ok">Production</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <nav class="tabbar">
+                <span class="tab"
+                  ><svg class="i"><use href="#home" /></svg>Home</span
+                >
+                <span class="tab"
+                  ><svg class="i"><use href="#inbox" /></svg>Inbox</span
+                >
+                <span class="tab"
+                  ><svg class="i"><use href="#check" /></svg>My work</span
+                >
+                <span class="tab" aria-current="page"
+                  ><svg class="i"><use href="#users" /></svg>Clients</span
+                >
+                <span class="tab"
+                  ><svg class="i"><use href="#dots" /></svg>More</span
+                >
+              </nav>
+              <div class="home-ind"></div>
+            </div>
+          </div>
+          <figcaption>Client page · programmes group the client's projects</figcaption>
+        </figure>
+      </div>
+    </div>
+
+    <script>
+      const body = document.body;
+      const state = { dir: "calm", accent: "mono", screen: "home" };
+      const params = new URLSearchParams(location.hash.slice(1));
+      for (const k of Object.keys(state)) if (params.get(k)) state[k] = params.get(k);
+
+      function render() {
+        body.dataset.dir = state.dir;
+        body.dataset.accent = state.accent;
+        document.querySelectorAll(".seg").forEach((seg) => {
+          seg
+            .querySelectorAll("button")
+            .forEach((b) =>
+              b.setAttribute("aria-pressed", String(b.dataset.v === state[seg.dataset.set])),
+            );
+        });
+        document.getElementById("web").hidden = state.screen === "phone";
+        document.getElementById("phone").hidden = state.screen !== "phone";
+        document.getElementById("screen-home").hidden = state.screen !== "home";
+        document.getElementById("screen-client").hidden = state.screen !== "client";
+        document.querySelectorAll(".side .nav").forEach((n) => n.removeAttribute("aria-current"));
+        const label = state.screen === "client" ? "Clients" : "Home";
+        [...document.querySelectorAll(".side .nav")]
+          .find((n) => n.textContent.trim().startsWith(label))
+          ?.setAttribute("aria-current", "page");
+        document.getElementById("crumb-page").textContent =
+          state.screen === "client" ? "Clients / Lumen Coffee Co." : "Home";
+        history.replaceState(null, "", "#" + new URLSearchParams(state));
+      }
+      document.querySelectorAll(".seg button").forEach((b) =>
+        b.addEventListener("click", () => {
+          state[b.parentElement.dataset.set] = b.dataset.v;
+          render();
+        }),
+      );
+      document.querySelectorAll("[data-go]").forEach((n) =>
+        n.addEventListener("click", () => {
+          state.screen = n.dataset.go;
+          render();
+        }),
+      );
+
+      const pop = document.getElementById("pop"),
+        sw = document.getElementById("switcher");
+      sw.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const open = pop.classList.toggle("open");
+        sw.setAttribute("aria-expanded", String(open));
+      });
+      document.addEventListener("click", () => {
+        pop.classList.remove("open");
+        sw.setAttribute("aria-expanded", "false");
+      });
+      pop.querySelectorAll("[data-dash]").forEach((r) =>
+        r.addEventListener("click", () => {
+          document.getElementById("dash-name").textContent = r.dataset.dash;
+          document.getElementById("crumb-dash").textContent = r.dataset.dash;
+          pop.querySelectorAll(".check").forEach((c) => c.remove());
+          r.insertAdjacentHTML("beforeend", '<span class="check">●</span>');
+        }),
+      );
+      render();
+    </script>
+  </body>
+</html>
