@@ -38,19 +38,20 @@ A client member's transaction also sets `app.client_company_id` to their company
 
 Everyone who is not a client member is a team member, and what their transaction sees comes from their roles ([ADR 0014](adr/0014-roles-and-permissions.md)). For each request the API works out their permissions and turns them into one visibility setting per area (`visibilityOf` in `packages/db/src/permissions.ts`), which `withWorkspace` sets for the transaction alongside `app.membership_id`:
 
-| Setting                    | Values                          | From                                                              |
-| -------------------------- | ------------------------------- | ----------------------------------------------------------------- |
-| `app.scope.projects`       | `none`, `member`, `all`         | `project.view.project`, `project.view.all`                        |
-| `app.scope.tasks`          | `none`, `own`, `project`, `all` | `task.view.own`, `task.view.project`, `task.view.all`             |
-| `app.scope.deals`          | `none`, `own`, `all`            | `deal.view.own`, `deal.view.all`                                  |
-| `app.scope.money`          | `none`, `project`, `all`        | `invoice.view.project`, `invoice.view.all`                        |
-| `app.scope.ledger`         | `none`, `all`                   | `ledger.view`                                                     |
-| `app.scope.equity`         | `none`, `all`                   | `ledger.view.equity`                                              |
-| `app.scope.documents`      | `none`, `own`, `project`, `all` | `document.view.own`, `document.view.project`, `document.view.all` |
-| `app.scope.records`        | `none`, `all`                   | `records.view`                                                    |
-| `app.scope.party_tax`      | `none`, `all`                   | `party.tax.view`                                                  |
-| `app.scope.party_identity` | `none`, `all`                   | `party.identity.view`                                             |
-| `app.scope.audit`          | `none`, `all`                   | `audit.view`                                                      |
+| Setting                    | Values                          | From                                                                                   |
+| -------------------------- | ------------------------------- | -------------------------------------------------------------------------------------- |
+| `app.scope.projects`       | `none`, `member`, `all`         | `project.view.project`, `project.view.all`                                             |
+| `app.scope.tasks`          | `none`, `own`, `project`, `all` | `task.view.own`, `task.view.project`, `task.view.all`                                  |
+| `app.scope.deals`          | `none`, `own`, `all`            | `deal.view.own`, `deal.view.all`                                                       |
+| `app.scope.money`          | `none`, `project`, `all`        | `invoice.view.project`, `invoice.view.all`                                             |
+| `app.scope.ledger`         | `none`, `all`                   | `ledger.view`                                                                          |
+| `app.scope.equity`         | `none`, `all`                   | `ledger.view.equity`                                                                   |
+| `app.scope.documents`      | `none`, `own`, `project`, `all` | `document.view.own`, `document.view.project`, `document.view.all`                      |
+| `app.scope.records`        | `none`, `all`                   | `records.view`                                                                         |
+| `app.scope.party_tax`      | `none`, `all`                   | `party.tax.view`                                                                       |
+| `app.scope.party_identity` | `none`, `all`                   | `party.identity.view`                                                                  |
+| `app.scope.audit`          | `none`, `all`                   | `audit.view`                                                                           |
+| `app.scope.expenses`       | `none`, `own`, `project`, `all` | `expense.submit.own` or `expense.view.own`, `expense.view.project`, `expense.view.all` |
 
 A setting that is not set reads as empty, which no policy accepts: a transaction that forgets them sees nothing of those areas. The server's own work (`withWorkspace` with no scope, or `enterWorkspace`) sets every area to `all`. Every table the API narrows has a second RESTRICTIVE policy, `forStaff(name, visible)` in `packages/db/src/schema/rls.ts` (the `_staff` names are kept from when only staff were narrowed), so a forgetful query still gets only what the API would show:
 
@@ -59,6 +60,7 @@ A setting that is not set reads as empty, which no policy accepts: a transaction
 - Deals: every one with `all`, the ones they own with `own`.
 - Money: every invoice with `all`; with `project` those of the projects they are on. Their lines and payments follow, and so does invoice numbering for anyone who sees some money.
 - Ledger: with `ledger` all, the whole journal and every account; otherwise only the entries and accounts behind the invoices they see. `ledger_balance` needs `ledger` or every invoice. An account marked `sensitive` (partner capital, draws and pay) is hidden, with its lines and balances, without `equity`, so a bookkeeper keeps the books without reading them.
+- Finance (migrations 0019 to 0024): `finance_settings` is read by every team member and written with `ledger` or money; `fx_rate` and `revenue_target` follow `ledger` or money. `period_lock` and `entry_sequence` are readable by every team member, since whoever posts must know a month is closed and take the next code; `period_event` needs `ledger`. `entry_receipt` and `payment_leg` follow their entry and payment. Expense claims: every one with `expenses` all (or `ledger` all); with `own` or `project` their own claims and those they paid; with `project` also those of their projects; `expense_line` follows. Vendor bills and subscriptions need `expenses` all or `ledger` all. Never for clients. The database also refuses an entry that does not balance in base, any entry dated in a closed month, and a change to a closed month's receipts, whoever writes; `payment_leg`, `expense_line` and `period_event` are append-only.
 - Documents: every one with `all`; with `own` those they made and those of deals they own; with `project` also those of the projects they are on. Their versions, signers, signatures, comments and events follow the document. Clients see their own company's documents once sent, never drafts, reviews or comments.
 - Records (legal profile, statutory records, resolutions) with `records`. Templates still read the legal profile through `record_facts_on` (migration 0018), a `SECURITY DEFINER` function for the current workspace only. Policies and their acknowledgements are for every team member.
 - Parties' restricted numbers: identity numbers with `party_identity`, tax numbers with `party_tax`. Never for clients. The audit log with `audit`; anyone may add their own line.

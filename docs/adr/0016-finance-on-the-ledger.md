@@ -1,0 +1,40 @@
+# Finance on the ledger
+
+Basewyse keeps an agency's whole ledger, so that an agency keeping its books in a plain-text ledger-cli repository (Kryft's own was the model) can import its history and retire the repository. This records how the finance module sits on the ledger of [ADR 0001](0001-double-entry-ledger-under-the-money-documents.md), which is amended for base currency, and what it decided.
+
+## Currencies
+
+Each workspace has a base currency, which the ledger is kept and statements are read in, and a reporting currency, which targets are set in (`finance_settings`). Every line keeps its own currency and amount and carries its exact value in base; an entry balances in base, and one in a single currency also balances in it. Rates (`fx_rate`) are what one unit is worth in base on a day; a line takes the newest on or before its date unless it carries the amount settled, as ledger-cli's `@@` does. Settling a receivable or a payable credits or debits it at the value it was booked at, and the difference posts on its own to exchange gains and losses: the realised FX gain or loss. Amounts follow ISO 4217's exponents, so PKR keeps its paisa as ledger-cli journals write them, although browsers' CLDR data shows PKR without decimals.
+
+## Payment routes
+
+A payment keeps the gross the client paid against the invoice, then each leg in order (platform fee, withdrawal fee, conversion with the rate the two amounts imply, transfer fee, tax withheld), then the net that landed in a bank, cash or wallet account (`payment_leg`). The legs must add up: each fee is taken in the currency the money is in at that point, never all of what is left, and a conversion takes all of it. Everything before a conversion is valued at the rate it implies, so a USD fee taken before the money became PKR is worth what the conversion actually gave. Each fee or withholding posts to its own account in the payment's one entry. The payment keeps its gross, net and FX in base, which give gross revenue (for targets), net receipts (for commission) and fees and FX by route.
+
+## The ledger itself
+
+- **An editable chart** seeded from a template (a generic agency, or one in Pakistan with its tax accounts), each account a colon path. The app finds the accounts it posts to by code, so a seeded chart and the accounts the app opens on its own are the same accounts. Accounts are archived, never deleted. Equity is sensitive by default: shown only with `ledger.view.equity`.
+- **Manual entries and reversals** (`ledger.post`), numbered per month without gaps (`JE-2026-12-001`), each with a payee, notes, a reference and receipts. An account may require a receipt; nothing posts to it without one. An invoice's own entries are changed by voiding the invoice, never by reversing them.
+- **Closed months.** Closing a month (`period.close`) keeps the SHA-256 of its entries (`period_hash`), and the database refuses any entry dated in it and any change to its receipts. Only an owner reopens one (`period.reopen`), with a reason; both are kept in `period_event` and the audit log. This is Kryft's `LOCKED_PERIODS` check, enforced by the database instead of a script.
+- **Customer advances** are income when invoiced, or a liability until recognised (`invoice.recognise`), as the workspace sets.
+
+## Expenses, bills and subscriptions
+
+An expense is claimed with its receipt and says who paid: one of the workspace's accounts, or a member's own money, which the workspace then owes them (`Liabilities:Due to:<them>`) until it is reimbursed. Someone else approves it, never the claimant or whoever paid (`refuseOwnClaim`), and approving posts it, split across accounts if needed, with the receipt going to the entry. Approving and reimbursing post as the server's own work once the permission is checked, so an approver need not read the whole ledger. Vendor bills are owed until paid, with tax withheld from the vendor. Subscriptions are kept for the forecast and are not posted on their own. Expenses have their own visibility area (`app.scope.expenses`).
+
+## Tax as data
+
+A country pack (`packages/db/src/tax.ts`) holds withholding rates by what is paid for and the payee's filer status, taxes on fees, a cash-payment limit, the deposit day and the tax calendar; Pakistan's ships first. It is marked everywhere as not tax advice, is dated, and never stops anyone entering what was actually withheld. Filer status is public and lives on the company. The cash limit is a warning, not a block. The calendar's duties can go on the task list, once each; tasks have no due dates yet, so the date is in the title.
+
+## Reports, exports and import
+
+Statements (profit and loss, balance sheet, direct cash flow, trial balance), receivables aging, fees and FX by route, people costs and revenue against target are read from the ledger in base by `report.*` (`reports.financial.view`). They read the whole ledger, but sensitive accounts only with `ledger.view.equity`, and say when they left something out. Exports (`reports.export`) are CSV, Excel (a small writer of our own, no dependency) and PDF (Typst on the server, as for documents). The journal exports as a ledger-cli journal that hledger reads and that imports back to the same text; exporting it needs `ledger.view.equity`, since without partners' accounts it would not balance. Importing reads ledger-cli and hledger journals with includes, codes, tags, `@` and `@@` prices, an elided amount and `P` prices; it is all or nothing, refuses closed months, never posts an entry twice (by its code, or its text), and records receipt paths it cannot bring as missing receipts. Periodic transactions are skipped.
+
+## Considered
+
+- **Converting at report time instead of storing base on each line.** Rejected: a statement would change when a rate is corrected, and the exact settled amount (`@@`) would be lost.
+- **One entry per leg of a payment route.** Rejected: one entry per payment keeps the receivable settled once and the FX difference in one place; the legs table keeps the detail.
+- **Closing months by refusing posts in the API only.** Rejected for the same reason as the ledger's balance check: the database is the last line, whoever posts.
+
+## Not yet
+
+Bank statement import and reconciliation, emailing invoices on send, clients paying online, contractor pay rules and commission statements, scheduled report snapshots, budgets and funds, and per-workspace tax packs.
