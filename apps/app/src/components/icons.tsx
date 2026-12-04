@@ -4,6 +4,7 @@ const paths = {
   check: "M5 12l4 4 10-10",
   pipeline: "M4 6h16M7 12h10M10 18h4",
   projects: "M3 7h7l2 2h9v10H3z",
+  film: "M4 5h16v14H4zM8 5v14M16 5v14M4 9h4M4 15h4M16 9h4M16 15h4",
   channels: "M4 5h16v11H9l-5 4z",
   money: "M4 7h16v10H4zM12 9v6",
   print: "M7 9V4h10v5M7 17H5v-6h14v6h-2M7 14h10v6H7z",

@@ -62,6 +62,7 @@ export function AppShell({
   const has = (...wanted: Array<string>) => wanted.some((one) => permissions.includes(one));
   const pages = {
     projects: has("project.view.project"),
+    production: has("production.view.project"),
     sales: has("deal.view.own", "lead.view.own"),
     finance: has(
       "invoice.view.project",
@@ -86,7 +87,8 @@ export function AppShell({
       inbox.data.mentions.length +
       inbox.data.invoices.length +
       inbox.data.reviews.length +
-      inbox.data.briefs.length
+      inbox.data.briefs.length +
+      inbox.data.approvals.length
     : undefined;
   const channels = useQuery(orpc.channel.list.queryOptions());
   const unread = (channels.data?.channels ?? []).reduce((sum, one) => sum + one.unreadCount, 0);
@@ -116,6 +118,7 @@ export function AppShell({
             { to: "/inbox", label: "Inbox", show: true },
             { to: "/my-work", label: "My work", show: true },
             { to: "/projects", label: "Projects", show: pages.projects },
+            { to: "/production", label: "Production", show: pages.production },
             { to: "/sales", label: "Sales", show: pages.sales },
             { to: "/channels", label: "Channels", show: true },
             { to: "/finance", label: "Finance", show: pages.finance },
@@ -164,6 +167,12 @@ export function AppShell({
           <Link to="/projects" className="nav-link" activeProps={{ "aria-current": "page" }}>
             <Icon name="projects" />
             <span className="flex-1">Projects</span>
+          </Link>
+        )}
+        {pages.production && (
+          <Link to="/production" className="nav-link" activeProps={{ "aria-current": "page" }}>
+            <Icon name="film" />
+            <span className="flex-1">Production</span>
           </Link>
         )}
         {pages.sales && (
