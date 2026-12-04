@@ -30,6 +30,9 @@ import {
 import { memberAccessProcedures, roleProcedures } from "./roles.ts";
 import { templateProcedures } from "./templates.ts";
 import { auditProcedures, partyProcedures } from "./parties.ts";
+import { documentProcedures } from "./documents.ts";
+import { documentLinkProcedures, portalDocumentLinkProcedures } from "./document-links.ts";
+import { portalDocumentProcedures } from "./portal-documents.ts";
 import {
   companyProcedures,
   displayName,
@@ -246,7 +249,11 @@ export const router = {
   member: { ...member, ...memberAccessProcedures, remove: removeMember, people: listPeople },
   role: roleProcedures,
   invitation: invitationProcedures,
-  portal: { ...portalProcedures, printLink: portalPrintLink },
+  portal: {
+    ...portalProcedures,
+    printLink: portalPrintLink,
+    documents: { ...portalDocumentProcedures, ...portalDocumentLinkProcedures },
+  },
   print: printProcedures,
   company: companyProcedures,
   project: projectProcedures,
@@ -260,6 +267,7 @@ export const router = {
   template: templateProcedures,
   party: partyProcedures,
   audit: auditProcedures,
+  document: { ...documentProcedures, ...documentLinkProcedures },
 };
 
 export type Router = typeof router;

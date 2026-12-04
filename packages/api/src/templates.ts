@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 import type { Transaction } from "@basewyse/db";
 import { FIELD_KEY, FIELD_KINDS, TEMPLATE_KINDS } from "@basewyse/db/documents";
 import type { FieldDefinition } from "@basewyse/db/documents";
-import { template, templateFile, templateVersion } from "@basewyse/db/schema";
+import { document, template, templateFile, templateVersion } from "@basewyse/db/schema";
 import { ORPCError } from "@orpc/server";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -329,11 +329,19 @@ export const templateProcedures = {
           .from(templateVersion)
           .where(eq(templateVersion.templateId, input.id))
           .orderBy(desc(templateVersion.version));
+        const counts = await tx
+          .select({ id: document.templateVersionId, n: sql<number>`count(*)::int` })
+          .from(document)
+          .innerJoin(templateVersion, eq(templateVersion.id, document.templateVersionId))
+          .where(eq(templateVersion.templateId, input.id))
+          .groupBy(document.templateVersionId);
         return {
           ...summary,
           versions: versions.map(({ source: _source, ...rest }) => rest),
           source: versions[0]?.source ?? "",
-          documentCounts: {},
+          documentCounts: Object.fromEntries(
+            counts.map((one): [string, number] => [one.id ?? "", one.n]),
+          ),
         };
       });
     }),

@@ -1,0 +1,408 @@
+// Documents and signing (docs/adr/0015-documents-and-signing.md): statuses and their moves, the
+// hash lock on executed documents, who may sign, AI agents refused, and what clients see.
+import { DOCUMENT_MOVES, DOCUMENT_STATUSES } from "@basewyse/db/documents";
+import { document, documentVersion } from "@basewyse/db/schema";
+import { eq, sql } from "drizzle-orm";
+import { createHash } from "node:crypto";
+import { afterAll, describe, expect, it } from "vite-plus/test";
+
+import { AGENT_HEADER } from "../src/index.ts";
+import { agency, clientFor, closeAll, database, errorCode } from "./harness.ts";
+
+afterAll(closeAll);
+
+const sha = (bytes: ArrayBuffer | Uint8Array) =>
+  createHash("sha256").update(new Uint8Array(bytes)).digest("hex");
+
+/** The database's own message behind a failed query. */
+const failure = (promise: Promise<unknown>) =>
+  promise.then(
+    () => "no error",
+    (error: unknown) => {
+      const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
+      return cause instanceof Error ? cause.message : String(cause);
+    },
+  );
+
+/** An agency with the starters, a client company with a client admin, and an NDA drafted. */
+async function setUp() {
+  const team = await agency("Docs");
+  const starters = await team.owner.template.addStarters({});
+  const nda = starters.find((one) => one.key === "nda")!;
+  const oro = await team.owner.company.create({ name: "Oro Ltd" });
+  await team.owner.party.update({ id: oro.id, country: "GB", signatoryName: "Olive Oro" });
+  const acme = await team.owner.company.create({ name: "Acme" });
+  const client = await team.join("client", ["client_admin"], oro.id);
+  const viewer = await team.join("viewer", ["client_viewer"], oro.id);
+  const other = await team.join("other", ["client_admin"], acme.id);
+  const draft = await team.owner.document.create({
+    templateVersionId: nda.latestVersionId,
+    companyId: oro.id,
+    title: "NDA with Oro",
+    fields: {
+      "effective-date": "2026-12-04",
+      purpose: "discuss a new website",
+      "governing-law": "England and Wales",
+    },
+  });
+  return { ...team, starters, nda, oro, acme, client, viewer, other, draft };
+}
+
+describe("document statuses", () => {
+  it("moves only as DOCUMENT_MOVES says, in the API and in the database", async () => {
+    // The database's function agrees with the table in code, pair by pair.
+    for (const from of DOCUMENT_STATUSES) {
+      for (const to of DOCUMENT_STATUSES) {
+        const [row] = await database.db.execute<{ ok: boolean }>(
+          sql`select document_status_moves(${from}, ${to}) as ok`,
+        );
+        expect(row?.ok, `${from} → ${to}`).toBe(DOCUMENT_MOVES[from].includes(to));
+      }
+    }
+  });
+
+  it("goes draft → in review → sent → partly signed → executed", async () => {
+    const { owner, client, draft } = await setUp();
+    expect(draft.status).toBe("draft");
+    expect(draft.signersList.map((one) => one.side)).toEqual(["agency", "party"]);
+    expect(draft.values.counterparty).toBe(draft.company?.id);
+
+    const inReview = await owner.document.requestReview({ id: draft.id });
+    expect(inReview.status).toBe("in_review");
+    // A red review stops it going out.
+    await owner.document.review({ id: draft.id, flag: "red", comment: "Purpose is too broad" });
+    expect(await errorCode(owner.document.send({ id: draft.id }))).toBe("CONFLICT");
+    await owner.document.review({ id: draft.id, flag: "green" });
+
+    const sent = await owner.document.send({ id: draft.id });
+    expect(sent.status).toBe("sent");
+    expect(sent.versions).toHaveLength(1);
+    expect(sent.versions[0].kind).toBe("rendered");
+    // Out for signing, it keeps its terms.
+    expect(await errorCode(owner.document.update({ id: draft.id, title: "Changed" }))).toBe(
+      "CONFLICT",
+    );
+
+    await client.api.portal.documents.sign({
+      id: draft.id,
+      typedName: "Olive Oro",
+      consent: true,
+    });
+    const partly = await owner.document.get({ id: draft.id });
+    expect(partly.status).toBe("partly_signed");
+    expect(partly.signers).toEqual({ signed: 1, total: 2 });
+
+    const executed = await owner.document.sign({
+      id: draft.id,
+      typedName: "Agency Owner",
+      consent: true,
+    });
+    expect(executed.status).toBe("executed");
+    expect(executed.executedSha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(executed.versions[0].kind).toBe("executed");
+    expect(executed.events.map((one) => one.type)).toEqual(
+      expect.arrayContaining(["created", "reviewed", "sent", "signed", "executed"]),
+    );
+    // Finished: it cannot be voided, only superseded or expired.
+    expect(await errorCode(owner.document.void({ id: draft.id, reason: "No" }))).toBe("CONFLICT");
+  }, 60_000);
+
+  it("withdraws to draft, voids, and refuses moves the table does not allow", async () => {
+    const { owner, draft } = await setUp();
+    await owner.document.send({ id: draft.id });
+    const back = await owner.document.withdraw({ id: draft.id });
+    expect(back.status).toBe("draft");
+    const voided = await owner.document.void({ id: draft.id, reason: "Not needed" });
+    expect(voided.status).toBe("void");
+    expect(await errorCode(owner.document.send({ id: draft.id }))).toBe("CONFLICT");
+    // The database refuses a move even to the owner of the tables.
+    expect(
+      await failure(
+        database.db.update(document).set({ status: "draft" }).where(eq(document.id, draft.id)),
+      ),
+    ).toMatch(/never changed|never moves/);
+  }, 60_000);
+
+  it("needs every required field before it is sent", async () => {
+    const { owner, nda, oro } = await setUp();
+    const empty = await owner.document.create({
+      templateVersionId: nda.latestVersionId,
+      companyId: oro.id,
+    });
+    expect(await errorCode(owner.document.send({ id: empty.id }))).toBe("BAD_REQUEST");
+    // A draft renders anyway, with DRAFT across it and the empty fields named.
+    const pdf = await owner.document.pdf({ id: empty.id });
+    expect(pdf.type).toBe("application/pdf");
+  }, 60_000);
+});
+
+describe("the hash lock", () => {
+  it("locks an executed document: its PDF, its hash and its row", async () => {
+    const { owner, client, draft } = await setUp();
+    await owner.document.send({ id: draft.id });
+    await client.api.portal.documents.sign({ id: draft.id, typedName: "Olive Oro", consent: true });
+    const done = await owner.document.sign({ id: draft.id, typedName: "Owner", consent: true });
+
+    // What is handed out is what was hashed.
+    const pdf = await owner.document.pdf({ id: draft.id });
+    expect(sha(await pdf.arrayBuffer())).toBe(done.executedSha256);
+    const portalPdf = await client.api.portal.documents.pdf({ id: draft.id });
+    expect(sha(await portalPdf.arrayBuffer())).toBe(done.executedSha256);
+
+    // Nobody changes it: not the PDF, not the row, not by deleting it.
+    expect(
+      await failure(
+        database.db
+          .update(documentVersion)
+          .set({ fileName: "other.pdf" })
+          .where(eq(documentVersion.documentId, draft.id)),
+      ),
+    ).toMatch(/never changed or deleted/);
+    expect(
+      await failure(
+        database.db.update(document).set({ title: "Rewritten" }).where(eq(document.id, draft.id)),
+      ),
+    ).toMatch(/locked/);
+    expect(await failure(database.db.delete(document).where(eq(document.id, draft.id)))).toMatch(
+      /only a draft/,
+    );
+    // A version whose bytes do not match its hash is refused at the door.
+    expect(
+      await failure(
+        database.db.insert(documentVersion).values({
+          workspaceId: (await owner.me()).activeWorkspaceId!,
+          documentId: draft.id,
+          number: 99,
+          kind: "uploaded",
+          fileName: "x.pdf",
+          pdf: new TextEncoder().encode("%PDF-1.7 fake"),
+          sha256: "0".repeat(64),
+        }),
+      ),
+    ).toMatch(/document_version_hash_check/);
+  }, 60_000);
+
+  it("files a signed scan as the executed copy, superseding and winning the deal", async () => {
+    const { owner, starters, oro, client } = await setUp();
+    const deal = await owner.deal.create({
+      companyId: oro.id,
+      title: "Website",
+      valueMinor: 500_000,
+      currency: "USD",
+    });
+    const sow = starters.find((one) => one.key === "sow")!;
+    const first = await owner.document.create({
+      templateVersionId: sow.latestVersionId,
+      companyId: oro.id,
+      dealId: deal.id,
+    });
+    expect(first.winsDeal).toBe(true);
+    const scan = new File([Buffer.from("%PDF-1.4\n% a signed scan\n")], "sow-signed.pdf", {
+      type: "application/pdf",
+    });
+    const executed = await owner.document.uploadSigned({ id: first.id, file: scan });
+    expect(executed.status).toBe("executed");
+    expect(executed.executedSha256).toBe(sha(await scan.arrayBuffer()));
+    expect(executed.versions[0]).toMatchObject({ kind: "signed_scan", fileName: "sow-signed.pdf" });
+    expect((await owner.deal.get({ id: deal.id })).stage).toBe("won");
+
+    // A later document that supersedes it makes it superseded once executed.
+    const second = await owner.document.create({
+      templateVersionId: sow.latestVersionId,
+      companyId: oro.id,
+      supersedesId: first.id,
+    });
+    await owner.document.uploadSigned({ id: second.id, file: scan });
+    expect((await owner.document.get({ id: first.id })).status).toBe("superseded");
+    expect((await owner.document.get({ id: first.id })).supersededBy?.id).toBe(second.id);
+    // Clients see executed documents of their company.
+    expect((await client.api.portal.documents.list()).map((one) => one.id)).toEqual(
+      expect.arrayContaining([first.id, second.id]),
+    );
+  }, 60_000);
+});
+
+describe("who signs", () => {
+  it("signs for the agency only with document.sign_on_behalf, and never as an AI agent", async () => {
+    const { owner, ownerHeaders, join, draft } = await setUp();
+    const coo = await join("coo", ["coo"]);
+    await owner.document.send({ id: draft.id });
+    // The COO sends documents but does not sign for the agency.
+    expect(
+      await errorCode(coo.api.document.sign({ id: draft.id, typedName: "Coo", consent: true })),
+    ).toBe("FORBIDDEN");
+    // The owner may, but not through an AI agent's request.
+    const asAgent = new Headers(ownerHeaders);
+    asAgent.set(AGENT_HEADER, "contract-reviewer");
+    const agent = clientFor(asAgent);
+    expect(
+      await errorCode(agent.document.sign({ id: draft.id, typedName: "Owner", consent: true })),
+    ).toBe("FORBIDDEN");
+    expect(
+      await errorCode(
+        agent.document.uploadSigned({ id: draft.id, file: new File(["%PDF-1.4"], "s.pdf") }),
+      ),
+    ).toBe("FORBIDDEN");
+    const signed = await owner.document.sign({ id: draft.id, typedName: "Owner", consent: true });
+    expect(signed.status).toBe("partly_signed");
+    // Signing again: no line left.
+    expect(
+      await errorCode(owner.document.sign({ id: draft.id, typedName: "Owner", consent: true })),
+    ).toBe("FORBIDDEN");
+  }, 60_000);
+
+  it("lets an AI agent draft review comments, marked, but not send or flag", async () => {
+    const { ownerHeaders, draft } = await setUp();
+    const asAgent = new Headers(ownerHeaders);
+    asAgent.set(AGENT_HEADER, "contract-reviewer");
+    const agent = clientFor(asAgent);
+    const comment = await agent.document.comment({
+      id: draft.id,
+      body: "Term looks short",
+      flag: "yellow",
+    });
+    expect(comment.byAgent).toBe(true);
+    expect(await errorCode(agent.document.review({ id: draft.id, flag: "green" }))).toBe(
+      "FORBIDDEN",
+    );
+    expect(await errorCode(agent.document.send({ id: draft.id }))).toBe("FORBIDDEN");
+  });
+
+  it("lets a client sign only for their company, with portal.documents.sign", async () => {
+    const { owner, client, viewer, other, draft } = await setUp();
+    // A draft is not in the portal at all.
+    expect(await client.api.portal.documents.list()).toEqual([]);
+    expect(await errorCode(client.api.portal.documents.get({ id: draft.id }))).toBe("NOT_FOUND");
+    await owner.document.send({ id: draft.id });
+    expect((await client.api.portal.documents.list()).map((one) => one.id)).toEqual([draft.id]);
+    // A client viewer sees it but may not sign.
+    expect((await viewer.api.portal.documents.get({ id: draft.id })).mySignerId).toBeNull();
+    expect(
+      await errorCode(
+        viewer.api.portal.documents.sign({ id: draft.id, typedName: "Viewer", consent: true }),
+      ),
+    ).toBe("FORBIDDEN");
+    // Another company's client sees nothing of it.
+    expect(await other.api.portal.documents.list()).toEqual([]);
+    expect(
+      await errorCode(
+        other.api.portal.documents.sign({ id: draft.id, typedName: "Other", consent: true }),
+      ),
+    ).toBe("NOT_FOUND");
+    // Team members do not sign on a party's line, nor clients on the agency's.
+    const page = await client.api.portal.documents.get({ id: draft.id });
+    expect(page.mySignerId).not.toBeNull();
+    expect(page.signersList.find((one) => one.side === "party")?.signature).toBeNull();
+    const signed = await client.api.portal.documents.sign({
+      id: draft.id,
+      typedName: "Olive Oro",
+      consent: true,
+    });
+    expect(signed.status).toBe("partly_signed");
+    // What they signed is recorded with their address and the hash of the version.
+    const trail = await owner.document.get({ id: draft.id });
+    const signature = trail.events.find((one) => one.type === "signed");
+    expect(signature?.detail.sha256).toBe(trail.versions.at(-1)?.sha256);
+  }, 60_000);
+});
+
+describe("what clients see", () => {
+  it("holds clients to their company's sent documents, even by raw query", async () => {
+    const { owner, client, draft, nda, acme } = await setUp();
+    const theirs = await owner.document.create({
+      templateVersionId: nda.latestVersionId,
+      companyId: acme.id,
+    });
+    await owner.document.uploadSigned({ id: theirs.id, file: new File(["%PDF-1.4 x"], "x.pdf") });
+    const workspaceId = (await owner.me()).activeWorkspaceId!;
+    const seen = await database.withWorkspace(
+      workspaceId,
+      (tx) => tx.select({ id: document.id }).from(document),
+      {
+        membershipId: client.id,
+        client: true,
+        clientCompanyId: (await client.api.me()).membership!.companyId,
+      },
+    );
+    // Neither the draft for their own company nor anyone else's executed document.
+    expect(seen.map((one) => one.id)).not.toContain(draft.id);
+    expect(seen.map((one) => one.id)).not.toContain(theirs.id);
+    const versions = await database.withWorkspace(
+      workspaceId,
+      (tx) => tx.select({ id: documentVersion.id }).from(documentVersion),
+      {
+        membershipId: client.id,
+        client: true,
+        clientCompanyId: (await client.api.me()).membership!.companyId,
+      },
+    );
+    expect(versions).toEqual([]);
+  }, 60_000);
+
+  it("shows team members only the documents their roles reach", async () => {
+    const { owner, join, draft, nda, oro } = await setUp();
+    const rep = await join("rep", ["sales_rep"]);
+    const dev = await join("dev", ["developer"]);
+    expect(await errorCode(dev.api.document.list({}))).toBe("FORBIDDEN");
+    // A sales rep sees the documents they made, not the owner's.
+    expect(await errorCode(rep.api.document.get({ id: draft.id }))).toBe("NOT_FOUND");
+    const repDeal = await rep.api.deal.create({
+      companyId: oro.id,
+      title: "Rep's deal",
+      valueMinor: 0,
+      currency: "USD",
+    });
+    const forDeal = await owner.document.create({
+      templateVersionId: nda.latestVersionId,
+      companyId: oro.id,
+      dealId: repDeal.id,
+    });
+    // ...and those of the deals they own, even if someone else made them.
+    expect((await rep.api.document.list({})).map((one) => one.id)).toEqual([forDeal.id]);
+  }, 60_000);
+});
+
+describe("documents and identity numbers", () => {
+  it("puts a party's identity number in only for those who may see it", async () => {
+    const { owner, join, oro } = await setUp();
+    await owner.party.restricted.add({
+      companyId: oro.id,
+      kind: "identity",
+      label: "Passport",
+      value: "P1234567",
+      reason: "Named in the agreement",
+    });
+    const made = await owner.template.create({
+      key: "id_letter",
+      name: "ID letter",
+      source:
+        '#let render(who: (name: "")) = [#who.name holds #who.at("id_number", default: "none")]',
+      fields: [{ key: "who", label: "Who", kind: "party", required: true }],
+    });
+    const lead = await join("lead", ["sales_lead"]);
+    const doc = await lead.api.document.create({
+      templateVersionId: made.latestVersionId,
+      companyId: oro.id,
+    });
+    const masked = await lead.api.document.send({ id: doc.id });
+    expect(masked.status).toBe("sent");
+    const raw = await database.db
+      .select({ pdf: documentVersion.pdf })
+      .from(documentVersion)
+      .where(eq(documentVersion.documentId, doc.id));
+    expect(Buffer.from(raw[0].pdf).includes("P1234567")).toBe(false);
+    const audit = await owner.audit.list({ subjectType: "company", subjectId: oro.id });
+    expect(audit.some((one) => one.action === "party.restricted.used")).toBe(false);
+
+    const own = await owner.document.create({
+      templateVersionId: made.latestVersionId,
+      companyId: oro.id,
+    });
+    await owner.document.send({ id: own.id });
+    expect(
+      (await owner.audit.list({ subjectType: "company", subjectId: oro.id })).some(
+        (one) => one.action === "party.restricted.used",
+      ),
+    ).toBe(true);
+  }, 60_000);
+});

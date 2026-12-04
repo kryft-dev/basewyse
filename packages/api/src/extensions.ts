@@ -34,6 +34,11 @@ export interface AccessExtension {
   ) => Promise<number>;
   /** When a member's hold on a role ends, or null for never. The core's answer is never. */
   roleExpiresAt?: (tx: Transaction, membershipId: string, roleId: string) => Promise<Date | null>;
+  /**
+   * Whether a request is an AI agent's, made with a per-agent token: its name, or null for a
+   * person. The core also treats any request carrying the `Basewyse-Agent` header as an agent's.
+   */
+  identifyAgent?: (headers: Headers) => Promise<string | null>;
 }
 
 let extension: AccessExtension = {};
@@ -45,6 +50,22 @@ export function extendAccess(added: AccessExtension) {
 
 /** The hooks ee/ provided, if any. */
 export const accessExtension = (): Readonly<AccessExtension> => extension;
+
+/** The header an AI agent's client sends with every request, naming the agent. */
+export const AGENT_HEADER = "basewyse-agent";
+
+/**
+ * The AI agent behind a request, or null for a person. Agents may draft and comment, but never
+ * sign or send (docs/adr/0015-documents-and-signing.md): the procedures that do call this and
+ * refuse. An agent client says what it is with the header; ee/'s per-agent tokens say it too.
+ */
+export async function agentBehind(headers: Headers): Promise<string | null> {
+  const declared = headers.get(AGENT_HEADER)?.trim();
+  if (declared) {
+    return declared.slice(0, 80);
+  }
+  return (await extension.identifyAgent?.(headers)) ?? null;
+}
 
 /** The error for a paid feature that this instance does not have. */
 export function paidFeature(what: string) {

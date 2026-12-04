@@ -12,6 +12,19 @@ import {
 } from "./chat.ts";
 import { deal, dealStage } from "./deal.ts";
 import {
+  document,
+  documentComment,
+  documentEvent,
+  documentSignature,
+  documentSigner,
+  documentStatus,
+  documentVersion,
+  reviewFlag,
+  signerSide,
+  signMethod,
+  versionKind,
+} from "./documents.ts";
+import {
   accountKind,
   invoice,
   invoiceLine,
@@ -40,6 +53,7 @@ export * from "./access.ts";
 export * from "./auth.ts";
 export * from "./chat.ts";
 export * from "./deal.ts";
+export * from "./documents.ts";
 export * from "./money.ts";
 export * from "./parties.ts";
 export * from "./project.ts";
@@ -90,4 +104,15 @@ export const schema = {
   templateFile,
   templateKind,
   templateVersion,
+  document,
+  documentComment,
+  documentEvent,
+  documentSignature,
+  documentSigner,
+  documentStatus,
+  documentVersion,
+  reviewFlag,
+  signerSide,
+  signMethod,
+  versionKind,
 };

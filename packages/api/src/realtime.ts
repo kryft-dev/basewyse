@@ -9,6 +9,8 @@ export type WorkspaceEvent =
   | { type: "project.changed"; workspaceId: string; projectId: string }
   | { type: "company.changed"; workspaceId: string; companyId: string }
   | { type: "deal.changed"; workspaceId: string; dealId: string }
+  /** A document changed: drafted, edited, sent, signed, executed, voided. */
+  | { type: "document.changed"; workspaceId: string; documentId: string }
   /** The hub also closes the removed member's own sockets when it delivers this. */
   | { type: "member.removed"; workspaceId: string; membershipId: string }
   /**
@@ -26,12 +28,10 @@ export type WorkspaceEvent =
  * never to a client's socket; a client hears about their own company's projects through these,
  * addressed by `to` like chat events.
  */
-export type PortalEvent = {
-  type: "project.changed";
-  workspaceId: string;
-  projectId: string;
-  to: Array<string>;
-};
+export type PortalEvent =
+  | { type: "project.changed"; workspaceId: string; projectId: string; to: Array<string> }
+  /** One of their company's documents was sent, signed, executed or voided. */
+  | { type: "document.changed"; workspaceId: string; documentId: string; to: Array<string> };
 
 /**
  * Chat events (docs/api.md). They name a channel, so they go only to the people who may read it:

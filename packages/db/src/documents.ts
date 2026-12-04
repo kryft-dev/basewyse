@@ -61,6 +61,9 @@ export interface MoneyValue {
 /** A filled field: text, rich text and dates as strings, money as an amount, a party by id. */
 export type FieldValue = string | MoneyValue;
 
+/** A document's filled fields, by key. */
+export type FilledFields = Record<string, FieldValue>;
+
 /** What a template is for. A document takes its kind from its template. */
 export const TEMPLATE_KINDS = [
   "contract",

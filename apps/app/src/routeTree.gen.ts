@@ -39,6 +39,7 @@ import { Route as PortalProjectsProjectIdRouteImport } from './routes/portal/pro
 import { Route as PrintInvoicesInvoiceIdRouteImport } from './routes/print/invoices/$invoiceId'
 import { Route as PrintLinkTokenRouteImport } from './routes/print/link/$token'
 import { Route as PrintPortalInvoiceIdRouteImport } from './routes/print/portal/$invoiceId'
+import { Route as ApiDocumentsFileTokenRouteImport } from './routes/api/documents/file/$token'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -189,6 +190,11 @@ const PrintPortalInvoiceIdRoute = PrintPortalInvoiceIdRouteImport.update({
   path: '/print/portal/$invoiceId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiDocumentsFileTokenRoute = ApiDocumentsFileTokenRouteImport.update({
+  id: '/api/documents/file/$token',
+  path: '/api/documents/file/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -220,6 +226,7 @@ export interface FileRoutesByFullPath {
   '/money/': typeof AppMoneyIndexRoute
   '/pipeline/': typeof AppPipelineIndexRoute
   '/projects/': typeof AppProjectsIndexRoute
+  '/api/documents/file/$token': typeof ApiDocumentsFileTokenRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -249,6 +256,7 @@ export interface FileRoutesByTo {
   '/money': typeof AppMoneyIndexRoute
   '/pipeline': typeof AppPipelineIndexRoute
   '/projects': typeof AppProjectsIndexRoute
+  '/api/documents/file/$token': typeof ApiDocumentsFileTokenRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -282,6 +290,7 @@ export interface FileRoutesById {
   '/_app/money/': typeof AppMoneyIndexRoute
   '/_app/pipeline/': typeof AppPipelineIndexRoute
   '/_app/projects/': typeof AppProjectsIndexRoute
+  '/api/documents/file/$token': typeof ApiDocumentsFileTokenRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -315,6 +324,7 @@ export interface FileRouteTypes {
     | '/money/'
     | '/pipeline/'
     | '/projects/'
+    | '/api/documents/file/$token'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -344,6 +354,7 @@ export interface FileRouteTypes {
     | '/money'
     | '/pipeline'
     | '/projects'
+    | '/api/documents/file/$token'
   id:
     | '__root__'
     | '/'
@@ -376,6 +387,7 @@ export interface FileRouteTypes {
     | '/_app/money/'
     | '/_app/pipeline/'
     | '/_app/projects/'
+    | '/api/documents/file/$token'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -393,6 +405,7 @@ export interface RootRouteChildren {
   PrintInvoicesInvoiceIdRoute: typeof PrintInvoicesInvoiceIdRoute
   PrintLinkTokenRoute: typeof PrintLinkTokenRoute
   PrintPortalInvoiceIdRoute: typeof PrintPortalInvoiceIdRoute
+  ApiDocumentsFileTokenRoute: typeof ApiDocumentsFileTokenRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -607,6 +620,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PrintPortalInvoiceIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/documents/file/$token': {
+      id: '/api/documents/file/$token'
+      path: '/api/documents/file/$token'
+      fullPath: '/api/documents/file/$token'
+      preLoaderRoute: typeof ApiDocumentsFileTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -684,6 +704,7 @@ const rootRouteChildren: RootRouteChildren = {
   PrintInvoicesInvoiceIdRoute: PrintInvoicesInvoiceIdRoute,
   PrintLinkTokenRoute: PrintLinkTokenRoute,
   PrintPortalInvoiceIdRoute: PrintPortalInvoiceIdRoute,
+  ApiDocumentsFileTokenRoute: ApiDocumentsFileTokenRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

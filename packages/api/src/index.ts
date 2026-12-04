@@ -6,6 +6,8 @@ export { type Limiter, valkeyLimiter } from "./limits.ts";
 export { forgetAccess, valkeyAccessCache, type AccessCache } from "./access.ts";
 export { accessExtension, extendAccess, type AccessExtension } from "./extensions.ts";
 export { findMembership } from "./procedures.ts";
+export { openDocumentLink } from "./document-links.ts";
+export { AGENT_HEADER } from "./extensions.ts";
 export {
   type Publisher,
   type RealtimeEvent,
