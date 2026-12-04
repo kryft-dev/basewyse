@@ -2,11 +2,11 @@
 
 Basewyse uses three Postgres roles. The app server never connects as a superuser or as the owner of the tables, so a bug or a breach in the app cannot change the schema or get around row-level security.
 
-| Role              | Who uses it                     | What it can do                                                                                                                                                             |
-| ----------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| the owner         | the migrator only               | Owns every table. Runs migrations. In the bundled Postgres it is `basewyse`, the superuser from `POSTGRES_USER`; on Neon it is the database's owner role.                  |
-| `basewyse_server` | the app server (`DATABASE_URL`) | Signs in. Reads and writes Better Auth's tables (`user`, `account`, `workspace`, `membership`, `invitation`) and nothing else. No superuser, no `BYPASSRLS`, owns nothing. |
-| `basewyse_app`    | every workspace query           | Cannot sign in. `withWorkspace` switches to it with `SET LOCAL ROLE`, and row-level security limits it to the workspace in `app.workspace_id`.                             |
+| Role              | Who uses it                     | What it can do                                                                                                                                                                                                                                                                                                                                 |
+| ----------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| the owner         | the migrator only               | Owns every table. Runs migrations. In the bundled Postgres it is `basewyse`, the superuser from `POSTGRES_USER`; on Neon it is the database's owner role.                                                                                                                                                                                      |
+| `basewyse_server` | the app server (`DATABASE_URL`) | Signs in. Reads and writes Better Auth's tables (`user`, `account`, `workspace`, `membership`, `invitation`), reads `role` and reads and writes `membership_role` (a member's permissions are worked out before any workspace transaction, and accepting an invite gives roles), and nothing else. No superuser, no `BYPASSRLS`, owns nothing. |
+| `basewyse_app`    | every workspace query           | Cannot sign in. `withWorkspace` switches to it with `SET LOCAL ROLE`, and row-level security limits it to the workspace in `app.workspace_id`.                                                                                                                                                                                                 |
 
 So workspace data such as tasks, companies and projects is reachable only through `withWorkspace` (`packages/db/src/index.ts`). Querying `task` as `basewyse_server` directly fails with "permission denied".
 
@@ -28,31 +28,50 @@ So workspace data such as tasks, companies and projects is reachable only throug
 A client member's transaction also sets `app.client_company_id` to their company (`withWorkspace(db, workspaceId, fn, { client: true, clientCompanyId })`; a client with no company gets the nil UUID, which matches nothing). Every workspace table then has a RESTRICTIVE policy for `basewyse_app` on top of `inWorkspace`, so a row must pass both:
 
 - `forClients(name, visible)` in `packages/db/src/schema/rls.ts`: the row is visible when `app.client_company_id` is unset (anyone who does the work) or `visible` holds. `notForClients(name)` hides the whole table from clients.
-- Clients see their own company, its projects and their members, the client channels of those projects with their messages, reads and mentions, the company's sent invoices with their lines and payments, and the journal entries and lines behind those invoices (so paid and owed add up), and the ledger accounts that belong to their company or to none. Tasks, deals, invoice numbering, channel membership and invitations are hidden. `membership_client` shows them their own company's client members and everyone who is not a client, so names in a client channel resolve.
+- Clients see their own company, its projects and their members, the client channels of those projects with their messages, reads and mentions, the company's sent invoices with their lines and payments, and the journal entries and lines behind those invoices (so paid and owed add up), and the ledger accounts that belong to their company or to none. Tasks, deals, invoice numbering, channel membership and invitations are hidden, and so are sensitive ledger accounts (`ledger_account.sensitive`). Of the roles they see the client roles, and of who holds what only their own. `membership_client` shows them their own company's client members and everyone who is not a client, so names in a client channel resolve.
 
 `packages/api/test/portal.test.ts` checks these policies with raw queries as a client, apart from the API's own checks.
 
 `membership.company_id` and `invitation.company_id` reference `company`, but those foreign keys are written by hand at the end of `0010_portal.sql` rather than in the schema: declaring them would make `auth.ts` and `project.ts` import each other. Keep them when regenerating migrations.
 
-## Staff
+## Team members
 
-A staff member's transaction (someone who does the work but is neither an owner nor an admin) sets `app.staff_membership_id` to their membership (`withWorkspace(db, workspaceId, fn, { staffMembershipId })`, which `workspaceProcedure` passes for staff). Owners, admins and clients leave it empty. Every table the API narrows for staff has a second RESTRICTIVE policy, `forStaff(name, visible)` in `packages/db/src/schema/rls.ts`, so a forgetful query still gets only what the API would show them (docs/api.md, "Who sees what"):
+Everyone who is not a client member is a team member, and what their transaction sees comes from their roles ([ADR 0014](adr/0014-roles-and-permissions.md)). For each request the API works out their permissions and turns them into one visibility setting per area (`visibilityOf` in `packages/db/src/permissions.ts`), which `withWorkspace` sets for the transaction alongside `app.membership_id`:
 
-- Money: `ledger_account`, `journal_entry`, `journal_line`, `invoice`, `invoice_line`, `invoice_sequence`, `payment` and `ledger_balance` are hidden entirely (`notForStaff`). Only owners and admins handle money.
-- Projects: the ones they are on, plus the name of a project a task of theirs or a deal they own is on (the API shows it beside those). `project_member`: the members of the projects they are on.
-- Tasks: those on the projects they are on, and any task they made or that is on them. `task_assignee` follows the task.
-- Deals: the ones they own.
-- Channels: public general channels, the private ones they are in, and the internal and client channels of the projects they are on. Messages, mentions, reads and channel members follow the channel. They may start a general channel, private ones too, before anyone is in it.
+| Setting              | Values                          | From                                                  |
+| -------------------- | ------------------------------- | ----------------------------------------------------- |
+| `app.scope.projects` | `none`, `member`, `all`         | `project.view.project`, `project.view.all`            |
+| `app.scope.tasks`    | `none`, `own`, `project`, `all` | `task.view.own`, `task.view.project`, `task.view.all` |
+| `app.scope.deals`    | `none`, `own`, `all`            | `deal.view.own`, `deal.view.all`                      |
+| `app.scope.money`    | `none`, `project`, `all`        | `invoice.view.project`, `invoice.view.all`            |
+| `app.scope.ledger`   | `none`, `all`                   | `ledger.view`                                         |
+| `app.scope.equity`   | `none`, `all`                   | `ledger.view.equity`                                  |
 
-The checks that would read a table whose own policy reads back (project and its members, task and its assignees, channel and its members) call `staff_on_project`, `staff_sees_project`, `staff_assigned` and `staff_in_channel` from migration `0012_staff_rls.sql`. They are `SECURITY DEFINER`, so they read past row-level security and the policies cannot loop, and they answer only about the staff member the transaction is for.
+A setting that is not set reads as empty, which no policy accepts: a transaction that forgets them sees nothing of those areas. The server's own work (`withWorkspace` with no scope, or `enterWorkspace`) sets every area to `all`. Every table the API narrows has a second RESTRICTIVE policy, `forStaff(name, visible)` in `packages/db/src/schema/rls.ts` (the `_staff` names are kept from when only staff were narrowed), so a forgetful query still gets only what the API would show:
 
-Companies and memberships are not narrowed: staff see every company and every member, with their email addresses, as the agency's own people.
+- Projects: every one with `all`; with `member` the ones they are on, plus the name of a project a task of theirs or a deal they own is on. `project_member` follows.
+- Tasks: every one with `all`; with `project` those of the projects they are on; with `own` or `project` any task they made or that is on them. `task_assignee` follows the task.
+- Deals: every one with `all`, the ones they own with `own`.
+- Money: every invoice with `all`; with `project` those of the projects they are on. Their lines and payments follow, and so does invoice numbering for anyone who sees some money.
+- Ledger: with `ledger` all, the whole journal and every account; otherwise only the entries and accounts behind the invoices they see. `ledger_balance` needs `ledger` or every invoice. An account marked `sensitive` (partner capital, draws and pay) is hidden, with its lines and balances, without `equity`, so a bookkeeper keeps the books without reading them.
+- Channels: public general channels, the private ones they are in, and the channels of the projects they are on, or of every project with `projects = all`. Messages, mentions, reads and channel members follow the channel.
 
-`packages/api/test/staff.test.ts` checks these policies with raw queries as staff.
+Client policies never read these settings: a client's transaction is held to `app.client_company_id` by its own policies, whatever else is set (ADR 0003). `packages/api/test/roles.test.ts` checks both with raw queries.
+
+The checks that would read a table whose own policy reads back (project and its members, task and its assignees, channel and its members) call `staff_on_project`, `staff_sees_project`, `staff_assigned` and `staff_in_channel` (migrations 0012 and 0014). They are `SECURITY DEFINER`, so they read past row-level security and the policies cannot loop, and they answer only about the member in `app.membership_id`. `member_holds(membership_id, permissions)` (migration 0014) answers the same way whether another member holds a permission, for the API's questions about other people, such as who may read a channel.
+
+Companies and memberships are not narrowed: team members see every company and every member, with their email addresses, as the agency's own people.
+
+## Roles, owners and Better Auth
+
+- `role` holds each workspace's roles and their permissions as a `text[]`; `membership_role` says who holds which. A CHECK (`role_permissions_ok`) keeps client roles to `portal.*` permissions and team roles away from them, and `membership_role` references both the member and the role with their `client` flag, so a client role can only go to a client member and a team role only to a team member.
+- `membership.owner` is the owner flag. A trigger (`membership_keeps_an_owner`) refuses to unflag or remove a workspace's last owner.
+- `membership.client` marks a client member. It is set by the invite they accepted and changes only when a removed member comes back through an invite of the other kind.
+- Better Auth's organization plugin still needs `membership.role`. It now only mirrors the flags: `owner`, `member` or `client`, kept by the trigger `membership_kind_sync`, which also sets `owner` when Better Auth inserts a workspace's creator as `owner`. The app never reads it, and the Better Auth endpoints that would change it are refused.
 
 ## Adding a table
 
-- A workspace table: a row-level security policy for `basewyse_app` in its schema (`inWorkspace` in `packages/db/src/schema/rls.ts`), a `forClients` or `notForClients` policy saying what client members see of it, a `forStaff` or `notForStaff` policy if staff see less than everything, and a grant to `basewyse_app` in its migration. No grant to `basewyse_server`.
+- A workspace table: a row-level security policy for `basewyse_app` in its schema (`inWorkspace` in `packages/db/src/schema/rls.ts`), a `forClients` or `notForClients` policy saying what client members see of it, a `forStaff` policy reading the `app.scope.*` setting of its area if team members see less than everything, and a grant to `basewyse_app` in its migration. No grant to `basewyse_server`.
 - A table Better Auth manages: a grant to `basewyse_server` and, if row-level security is on, a `serverManages` policy.
 - A table the database keeps for the app, such as `ledger_balance` (each account's balance per currency and month, kept by a trigger on `journal_line` as the tables' owner, migration `0013_ledger_balance.sql`): grant `basewyse_app` only `SELECT`.
 - An append-only table, such as the ledger's `journal_entry` and `journal_line` and `payment`: grant `basewyse_app` only `SELECT, INSERT`, and add a trigger that refuses updates and deletes to every role (see `0009_money.sql`).

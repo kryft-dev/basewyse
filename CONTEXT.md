@@ -15,7 +15,7 @@ The sign-in identity behind a person. Global, one per email address. Appears in 
 _Avoid_: account, profile, login
 
 **Membership**:
-A user inside a workspace, with a role. Every "who did it" in the app points at a membership.
+A user inside a workspace, with their roles. Every "who did it" in the app points at a membership.
 
 **Remove** (a member):
 Ending someone's membership. They lose all access at once, but the membership stays, so everything they did keeps their name.
@@ -25,15 +25,32 @@ _Avoid_: delete (a member), kick, deactivate
 Anyone with a membership, whichever role they hold. Clients are members too.
 _Avoid_: user (on screen), teammate, seat
 
-**Role**:
-What a member can do in a workspace: owner, admin, staff, or client.
+**Permission**:
+One thing a member may do, named `area.action[.scope]`, such as `deal.view.own` or `invoice.send`. Scopes are own, project, company and all; a wider one includes the narrower ones.
+_Avoid_: right, privilege, access level
 
-**Staff**:
-The workspace role for people who do the work. They see the projects and tasks they are on and their own earnings.
-_Avoid_: member (as a role), employee
+**Role**:
+A named set of permissions in one workspace, such as CEO, Bookkeeper or Developer. A member can hold several; what they may do is everything any of them allows, with no deny rules.
+_Avoid_: group, profile, title
+
+**Preset role**:
+One of the roles every workspace starts with. Its permissions can be changed, and put back as they came.
+_Avoid_: default role, template role
+
+**Client role**:
+A role for client members, holding only portal permissions: Client viewer, Client contributor, Client admin, Agency partner.
+_Avoid_: portal role, guest role
+
+**Owner**:
+A flag on a membership, not a role: an owner may do everything. A workspace always has at least one.
+_Avoid_: admin, superuser
+
+**Team member**:
+A member who is not a client: someone who does the agency's work, whatever their roles.
+_Avoid_: staff (no longer a role), employee, internal user
 
 **Client member**:
-A member with the client role. Sees the portal only, on behalf of one company.
+A member who sees the portal only, on behalf of one company, with client roles.
 _Avoid_: client user, customer login
 
 **People**:
@@ -45,7 +62,7 @@ Creating a new workspace and becoming its first owner. Anyone can do it.
 _Avoid_: register, onboarding, create account (an account is created on sign in too)
 
 **Invite**:
-A link an existing member sends that brings someone into their workspace with a role. Following it signs the person in, creating their user if needed. Owners and admins send them: to teammates as admin or staff, and to clients as client members of one company. A link works once and for seven days; resending makes a new one. Inviting a removed member brings back their own membership.
+A link an existing member sends that brings someone into their workspace with one or more roles. Following it signs the person in, creating their user if needed. Team members with the invite permissions send them: to team members with team roles, and to clients as client members of one company with client roles. A link works once and for seven days; resending makes a new one. Inviting a removed member brings back their own membership.
 _Avoid_: invitation email, add user, seat
 
 **Sign in**:
@@ -82,7 +99,7 @@ Where a deal is on the pipeline: lead, contacted, proposal, won, or lost. Won an
 _Avoid_: status (statuses belong to tasks), step, phase
 
 **Deal owner**:
-The member pursuing a deal. Never a client. Staff see the deals they own; owners and admins see them all.
+The member pursuing a deal. Never a client. Some roles see only the deals they own, others see them all.
 _Avoid_: salesperson, rep, assignee (assignees belong to tasks)
 
 **Pipeline**:
@@ -202,7 +219,7 @@ A sent invoice with some payments against it and something still owed. Read from
 _Avoid_: partial, part-paid
 
 **Overdue** (invoice):
-A sent invoice, not fully paid, past its due date. Puts it in Needs you for owners and admins.
+A sent invoice, not fully paid, past its due date. Puts it in Needs you for the members who see every invoice.
 _Avoid_: late, past due
 _Avoid_: bill
 

@@ -1,0 +1,29 @@
+# Roles and permissions
+
+Basewyse replaces its four fixed workspace roles (owner, admin, staff, client) with role-based access control that matches how small agencies are organised. A permission is a named action, `area.action[.scope]`, such as `deal.view.own` or `invoice.send`, with scopes own, project, company and all, a wider scope implying the narrower ones. A role is a named set of permissions stored per workspace. A member holds any number of roles and may do what any of them allows; there are no deny rules, because they make a union hard to read and a small agency rarely needs them. Owner is a flag on the membership, not a role: it grants every permission, and a workspace always keeps one, so nobody can lock everyone out by editing roles.
+
+The permission catalogue is code (`packages/db/src/permissions.ts`), not data: code checks permissions by name, so a permission no code knows would do nothing. Names for modules still to come (documents, expenses, outreach, production, pay) are reserved now, so presets can carry them and those modules only add code.
+
+Every workspace starts with preset roles: CEO, COO, CTO, CFO, Bookkeeper, Accountant, Sales lead, Sales rep, Account manager, Project manager, Developer, Designer, Editor, Contractor and Observer. Client roles are a separate list (Client viewer, Client contributor, Client admin, Agency partner) that can hold only portal permissions and go only to client members. That keeps [ADR 0003](0003-clients-reach-projects-through-their-company.md)'s boundary: no role edit can give a client a team permission, the API checks it, and the database refuses it too.
+
+## How it is enforced
+
+- **The API checks the exact permission.** One helper, `requirePermission`, answers 403 naming the missing permission. Money steps are separate permissions (create, send, void, record, and later approve and close), so the work can be split, and nobody approves their own claim (`refuseOwnClaim`).
+- **Row-level security stays coarse.** Instead of a staff/client switch, each request sets one visibility setting per area (`app.scope.projects`, `tasks`, `deals`, `money`, `ledger`, `equity`) worked out from the member's permissions, and each policy reads the one for its area. An unset setting sees nothing. Client policies read only `app.client_company_id`, never these.
+- **Nobody hands out more than they hold.** Without the owner flag, adding a permission to a role or giving someone a role needs every permission it adds.
+- **Changes take effect at once.** Effective permissions are cached in Valkey per workspace and forgotten on any change; the sockets of the members it touches close, as on removal, and reconnect.
+- **Project roles stay.** Manager, contributor and viewer still say what a member does on one project; `.project` permissions apply through them, `.all` permissions reach every project.
+
+## Moving existing workspaces
+
+Migration 0014 seeds the presets into every workspace and moves each member: owner to the owner flag plus CEO; admin to COO and CFO, which between them do what an admin could; staff to Developer, plus Sales rep for those who owned a deal; client to Client contributor, which is what the portal let every client do. Pending invites keep what they offered. Better Auth's organization plugin still needs `membership.role`, so the column stays, holding only `owner`, `member` or `client` as a mirror of the flags, kept by a trigger; the app never reads it and Better Auth's endpoints that would change it are refused.
+
+## Open core
+
+In the AGPL core: the presets, several roles per member, client roles, and changing a preset's permissions (or putting it back). In `ee/` ([ADR 0004](0004-agpl-core-paid-features-in-ee.md)): making brand-new roles, approval thresholds, time-limited access, and per-agent tokens. The core exposes these through `extendAccess` (`packages/api/src/extensions.ts`); without it, `role.create` answers 402.
+
+## Consequences
+
+- A new procedure decides its permission and calls `requirePermission` before it acts; a new workspace table says which `app.scope.*` setting it follows (docs/database-roles.md).
+- Changing a preset in `PRESET_ROLES` changes only new workspaces. Existing ones keep theirs until someone changes them, or a migration does.
+- A Sales rep no longer wins deals, as staff could: winning needs `deal.win`, which the Sales lead holds.

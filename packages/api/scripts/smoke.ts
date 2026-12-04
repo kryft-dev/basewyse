@@ -293,7 +293,9 @@ assert(
 );
 const teammateId = (await teammate.inbox.list()).membershipId;
 await api.project.addMember({ projectId: project.id, membershipId: teammateId });
-step(`invited ${teammateEmail} as staff by email, accepted from Mailpit, put them on the project`);
+step(
+  `invited ${teammateEmail} as a Developer by email, accepted from Mailpit, put them on the project`,
+);
 
 const projectPage = await api.project.get({ id: project.id });
 const internal = projectPage.channels.find((one) => one.kind === "project");
@@ -422,7 +424,9 @@ const staffMoney = await teammate.money.summary().then(
   () => "refused",
 );
 assert(staffMoney === "refused", "staff cannot see the money figures");
-step("recorded a $1,000.00 payment: partly paid, figures updated live; staff heard nothing");
+step(
+  "recorded a $1,000.00 payment: partly paid, figures updated live; the Developer heard nothing",
+);
 
 // Removing the teammate: their history stays, their socket closes at once.
 const closed = new Promise<boolean>((resolve) => {
