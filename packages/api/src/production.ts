@@ -22,6 +22,7 @@ import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 
+import { BrandKit, loadBrandKit } from "./brand-kits.ts";
 import { createProjectChannels } from "./channels.ts";
 import type { ApiContext } from "./context.ts";
 import { Day } from "./pipeline.ts";
@@ -241,6 +242,8 @@ export async function announceProduction(
 export const ProductionPage = ProductionSummary.extend({
   brief: z.string(),
   deliverables: z.array(Deliverable),
+  /** The company's brand kit, for everyone on it and the AI agents working on it. */
+  brandKit: BrandKit.nullable(),
   canManage: z.boolean(),
 });
 
@@ -260,6 +263,7 @@ export async function productionPage(tx: Transaction, caller: Caller, projectId:
     ...summary,
     brief: access.row.brief,
     deliverables: await loadDeliverables(tx, projectId, access.project.name),
+    brandKit: access.project.companyId ? await loadBrandKit(tx, access.project.companyId) : null,
     canManage: access.canManage,
   };
 }

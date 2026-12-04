@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 import {
   check,
   date,
+  jsonb,
   foreignKey,
   index,
   integer,
@@ -17,8 +18,8 @@ import type { AnyPgColumn } from "drizzle-orm/pg-core";
 
 import { membership } from "./auth.ts";
 import { createdAt, id, updatedAt, workspaceId } from "./columns.ts";
-import { project } from "./project.ts";
-import { forClients, forStaff, inWorkspace } from "./rls.ts";
+import { company, project } from "./project.ts";
+import { clientCompanyId, forClients, forStaff, inWorkspace } from "./rls.ts";
 
 /** What kind of piece a production makes. */
 export const PRODUCTION_FORMATS = [
@@ -124,5 +125,63 @@ export const deliverable = pgTable(
     inWorkspace("deliverable_in_workspace", t.workspaceId),
     forClients("deliverable_client", followsProject(t.projectId)),
     forStaff("deliverable_staff", followsProject(t.projectId)),
+  ],
+);
+
+/** One colour of a brand kit: what it is called and its `#rrggbb`. */
+export interface BrandColour {
+  name: string;
+  hex: string;
+}
+
+/** One typeface of a brand kit, and what it is used for (headings, body, captions). */
+export interface BrandFont {
+  name: string;
+  use: string;
+}
+
+/**
+ * A company's brand kit (CONTEXT.md, Brand kit): colours, fonts, logo and the rules its work
+ * must keep. Shown on every production for the company and read by AI agents through the API.
+ */
+export const brandKit = pgTable(
+  "brand_kit",
+  {
+    companyId: uuid("company_id").primaryKey(),
+    workspaceId: workspaceId(),
+    colours: jsonb("colours").$type<Array<BrandColour>>().default([]).notNull(),
+    fonts: jsonb("fonts").$type<Array<BrandFont>>().default([]).notNull(),
+    /** Things the work must do, one per line, such as "Navy and cyan only". */
+    dos: text("dos")
+      .array()
+      .default(sql`'{}'::text[]`)
+      .notNull(),
+    /** Things it must never do, such as "No prices anywhere". */
+    donts: text("donts")
+      .array()
+      .default(sql`'{}'::text[]`)
+      .notNull(),
+    notes: text("notes").default("").notNull(),
+    /** The logo's bytes in the file store (storage.ts). */
+    logoKey: text("logo_key"),
+    logoName: text("logo_name"),
+    logoType: text("logo_type"),
+    updatedById: uuid("updated_by_id").notNull(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: "brand_kit_company_fk",
+      columns: [t.workspaceId, t.companyId],
+      foreignColumns: [company.workspaceId, company.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "brand_kit_updated_by_fk",
+      columns: [t.workspaceId, t.updatedById],
+      foreignColumns: [membership.workspaceId, membership.id],
+    }),
+    inWorkspace("brand_kit_in_workspace", t.workspaceId),
+    // A client sees their own company's kit, never another's.
+    forClients("brand_kit_client", sql`${t.companyId} = ${clientCompanyId}`),
   ],
 );

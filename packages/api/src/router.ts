@@ -7,6 +7,7 @@ import { z } from "zod";
 import { createGeneralChannel } from "./channels.ts";
 import { channelProcedures, MentionItem, mentionsFor, messageProcedures } from "./chat.ts";
 import { brandProcedures } from "./brand.ts";
+import { brandKitProcedures } from "./brand-kits.ts";
 import { financeProcedures, fxProcedures } from "./finance.ts";
 import { ledgerProcedures, periodProcedures } from "./books.ts";
 import { taxProcedures } from "./tax.ts";
@@ -295,6 +296,7 @@ export const router = {
   company: companyProcedures,
   project: projectProcedures,
   production: productionCoreProcedures,
+  brandKit: brandKitProcedures,
   task: taskProcedures,
   deal: dealProcedures,
   pipeline: pipelineProcedures,

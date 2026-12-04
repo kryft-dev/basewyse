@@ -70,7 +70,13 @@ import {
   resolution,
   resolutionLink,
 } from "./records.ts";
-import { deliverable, production, productionFormat, productionStage } from "./production.ts";
+import {
+  brandKit,
+  deliverable,
+  production,
+  productionFormat,
+  productionStage,
+} from "./production.ts";
 import { lead, leadBrief, outreachTouch, salesSettings } from "./outreach.ts";
 import { dealStageLog, lostReason, pipelineStage, salesSource } from "./sales.ts";
 import { task, taskAssignee, taskSequence, taskStatus } from "./task.ts";
@@ -116,6 +122,7 @@ export const schema = {
   productionFormat,
   productionStage,
   deliverable,
+  brandKit,
   task,
   taskAssignee,
   taskSequence,

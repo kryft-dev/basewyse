@@ -2,7 +2,8 @@
 // assets and the NDA flag; render runs and their costs; approvals; tasks shown to clients.
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
-import { agency, closeAll, errorCode } from "./harness.ts";
+import { AGENT_HEADER } from "../src/index.ts";
+import { agency, clientFor, closeAll, errorCode } from "./harness.ts";
 
 afterAll(closeAll);
 
@@ -99,5 +100,48 @@ describe("productions", () => {
     await pm.api.production.removeDeliverable({ id });
     expect((await pm.api.production.get({ projectId })).deliverables).toEqual([]);
     expect(await errorCode(pm.api.production.create({ projectId }))).toBe("CONFLICT");
+  });
+});
+
+describe("brand kits", () => {
+  it("are kept by designers, shown on the company's productions and read by agents", async () => {
+    const { pm, designer, developer, acme } = await studio();
+    expect(
+      await errorCode(pm.api.brandKit.save({ companyId: acme.id, donts: ["No prices anywhere"] })),
+    ).toBe("FORBIDDEN");
+    await designer.api.brandKit.save({
+      companyId: acme.id,
+      colours: [
+        { name: "Navy", hex: "#0B1F3A" },
+        { name: "Cyan", hex: "#22d3ee" },
+      ],
+      fonts: [{ name: "Inter", use: "Body" }],
+      dos: ["Navy and cyan only"],
+      donts: ["No prices anywhere"],
+    });
+    expect(
+      await errorCode(
+        designer.api.brandKit.save({ companyId: acme.id, colours: [{ name: "x", hex: "blue" }] }),
+      ),
+    ).toBe("BAD_REQUEST");
+    const png = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3])], "acme.png", {
+      type: "image/png",
+    });
+    await designer.api.brandKit.uploadLogo({ companyId: acme.id, file: png });
+    const logo = await developer.api.brandKit.logo({ companyId: acme.id });
+    expect(logo.size).toBe(7);
+    const { projectId } = await pm.api.production.create({ name: "Reel", companyId: acme.id });
+    const agentHeaders = new Headers(pm.headers);
+    agentHeaders.set(AGENT_HEADER, "storyboarder");
+    const page = await clientFor(agentHeaders).production.get({ projectId });
+    expect(page.brandKit).toMatchObject({
+      companyName: "Acme Coffee",
+      colours: [
+        { name: "Navy", hex: "#0b1f3a" },
+        { name: "Cyan", hex: "#22d3ee" },
+      ],
+      donts: ["No prices anywhere"],
+      logo: { name: "acme.png", type: "image/png" },
+    });
   });
 });
