@@ -16,8 +16,11 @@ import { ORPCError } from "@orpc/server";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 
+import { COUNTRY_RULES_DISCLAIMER, countryChecks, ruleFor } from "@basewyse/db/countries";
+
 import type { ApiContext } from "./context.ts";
-import { can, requirePermission, teamProcedure } from "./procedures.ts";
+import { agencyCountry } from "./records.ts";
+import { can, requireAny, requirePermission, teamProcedure } from "./procedures.ts";
 import type { PartyData } from "./render.ts";
 import { announce, displayName, Name } from "./work.ts";
 import type { Caller } from "./work.ts";
@@ -237,7 +240,66 @@ export function partyData(
 // ---------------------------------------------------------------------------------------------
 // Procedures
 
+const Rule = z.object({
+  name: z.string(),
+  personalFieldsAcceptable: z.array(z.string()),
+  personalFieldsRestricted: z.array(z.string()),
+  notes: z.array(z.string()),
+  reviewedOn: z.string(),
+});
+
 export const partyProcedures = {
+  /**
+   * Country rules (starter pack, not legal advice): for a party's country, its rule and the
+   * add-ons a document with it needs, given the agency's own country from Records.
+   */
+  countryRules: teamProcedure
+    .route({ method: "GET", path: "/country-rules/{country}", summary: "A country's rules" })
+    .input(z.object({ country: CountryCode }))
+    .output(
+      z.object({
+        country: z.string(),
+        countryName: z.string(),
+        agencyCountry: z.string().nullable(),
+        rule: Rule.nullable(),
+        checks: z.array(
+          z.object({
+            key: z.string(),
+            label: z.string(),
+            why: z.string(),
+            applies: z.enum(["yes", "if_processing"]),
+          }),
+        ),
+        disclaimer: z.string(),
+      }),
+    )
+    .handler(async ({ input, context }) => {
+      requireAny(context, ["company.view.all", "document.create"]);
+      const home = await context.inWorkspace((tx) => agencyCountry(tx, context.workspaceId));
+      const rule = ruleFor(input.country);
+      return {
+        country: input.country,
+        countryName: countryName(input.country),
+        agencyCountry: home,
+        rule: rule
+          ? {
+              name: rule.name,
+              personalFieldsAcceptable: [...rule.personalFieldsAcceptable],
+              personalFieldsRestricted: [...rule.personalFieldsRestricted],
+              notes: [...rule.notes],
+              reviewedOn: rule.reviewedOn,
+            }
+          : null,
+        checks: countryChecks(input.country, home).map((one) => ({
+          key: one.addOn.key,
+          label: one.addOn.label,
+          why: one.addOn.why,
+          applies: one.applies,
+        })),
+        disclaimer: COUNTRY_RULES_DISCLAIMER,
+      };
+    }),
+
   /** Every party, by name, optionally of one kind. */
   list: teamProcedure
     .route({ method: "GET", path: "/parties", summary: "List parties" })

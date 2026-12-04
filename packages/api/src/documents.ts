@@ -51,11 +51,13 @@ import { and, asc, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 
+import { countryChecks } from "@basewyse/db/countries";
+
 import type { ApiContext } from "./context.ts";
 import { agentBehind } from "./extensions.ts";
 import { audit, countryName, loadParty, partyData, restrictedOf } from "./parties.ts";
 import { activeMember, can, requireAny, requirePermission, teamProcedure } from "./procedures.ts";
-import { companyFacts } from "./records.ts";
+import { agencyCountry, companyFacts } from "./records.ts";
 import type { Certificate, PartyData } from "./render.ts";
 import { documentProject, isPdf, partySlug, pdfPageCount, uploadedProject } from "./render.ts";
 import {
@@ -187,6 +189,23 @@ const DocumentPage = DocumentSummary.extend({
   voidReason: z.string().nullable(),
   executedSha256: z.string().nullable(),
   reviewedBy: z.string().nullable(),
+  /**
+   * The country rules' add-ons for its parties (starter pack, not legal advice), each with
+   * whether the party already has a document made from a template of that key.
+   */
+  checklist: z.array(
+    z.object({
+      partyId: z.uuid(),
+      partyName: z.string(),
+      country: z.string(),
+      rule: z.string(),
+      key: z.string(),
+      label: z.string(),
+      why: z.string(),
+      applies: z.enum(["yes", "if_processing"]),
+      satisfied: z.boolean(),
+    }),
+  ),
   /** What the caller may do with it now. */
   can: z.object({
     edit: z.boolean(),
@@ -560,6 +579,7 @@ async function loadPage(tx: Transaction, caller: Caller, id: string): Promise<Do
     voidReason: row.voidReason,
     executedSha256: row.executedSha256,
     reviewedBy: reviewer?.name ?? null,
+    checklist: await checklistFor(tx, row, parties),
     can: {
       edit: editable && can(caller, "document.create"),
       review: editable && can(caller, "document.review"),
@@ -582,6 +602,45 @@ async function loadPage(tx: Transaction, caller: Caller, id: string): Promise<Do
       remove: row.status === "draft" && can(caller, "document.create"),
     },
   };
+}
+
+/** Each party's country add-ons, and whether a document of that template key covers it. */
+async function checklistFor(
+  tx: Transaction,
+  row: DocumentRow,
+  parties: Array<{ id: string; name: string; country: string | null }>,
+) {
+  const home = await agencyCountry(tx, row.workspaceId);
+  const lines = [];
+  for (const party of parties) {
+    for (const check of countryChecks(party.country, home)) {
+      const [covered] = await tx
+        .select({ id: document.id })
+        .from(document)
+        .innerJoin(templateVersion, eq(templateVersion.id, document.templateVersionId))
+        .innerJoin(template, eq(template.id, templateVersion.templateId))
+        .where(
+          and(
+            eq(document.companyId, party.id),
+            eq(template.key, check.addOn.key),
+            inArray(document.status, ["draft", "in_review", "sent", "partly_signed", "executed"]),
+          ),
+        )
+        .limit(1);
+      lines.push({
+        partyId: party.id,
+        partyName: party.name,
+        country: check.country,
+        rule: check.rule,
+        key: check.addOn.key,
+        label: check.addOn.label,
+        why: check.addOn.why,
+        applies: check.applies,
+        satisfied: Boolean(covered),
+      });
+    }
+  }
+  return lines;
 }
 
 // ---------------------------------------------------------------------------------------------

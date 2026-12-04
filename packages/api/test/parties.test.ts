@@ -154,3 +154,26 @@ describe("parties", () => {
     expect(changed).toMatch(/never changed or deleted/);
   });
 });
+
+describe("country rules", () => {
+  it("shows a UK party's add-ons by where the agency is, as a starter pack", async () => {
+    const { owner, ada } = await setUp();
+    // With no country in the legal profile, a transfer out of the UK is assumed.
+    const uk = await owner.party.countryRules({ country: "GB" });
+    expect(uk.rule?.name).toBe("United Kingdom");
+    expect(uk.checks.map((one) => one.key)).toEqual(["dpa", "uk_idta"]);
+    expect(uk.disclaimer).toMatch(/not legal advice/);
+    expect(uk.rule?.personalFieldsRestricted).toContain("Passport or ID number");
+    const us = await owner.party.countryRules({ country: "US" });
+    expect(us.checks.map((one) => one.key)).toEqual(["service_provider_terms"]);
+    const pk = await owner.party.countryRules({ country: "PK" });
+    expect(pk.checks).toEqual([]);
+    const fr = await owner.party.countryRules({ country: "FR" });
+    expect(fr.checks.map((one) => one.key)).toEqual(["dpa", "eu_scc"]);
+    expect(await owner.party.countryRules({ country: "BR" })).toMatchObject({
+      rule: null,
+      checks: [],
+    });
+    expect(ada.id).toBeTruthy();
+  });
+});
