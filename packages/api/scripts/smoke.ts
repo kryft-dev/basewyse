@@ -2,7 +2,9 @@
 // in the inbox, a second session that hears about it over the realtime socket, a project
 // with a task that shows in My work, a deal won into a project, and chat: a teammate invited
 // into the workspace hears a message live, and its mention lands in their Inbox; an invoice sent
-// and partly paid with the Money figures following live; and the teammate removed again.
+// and partly paid with the Money figures following live; the teammate removed, and invited back
+// into their own membership; and the portal: a client invited by email, who sees only their
+// company's invoices and client channels, and whose message the agency hears live.
 //
 //   vp run @basewyse/api#smoke   # against `vp run dev`, or the stack started with docker-compose.dev.yml
 //
@@ -38,6 +40,57 @@ const MailpitSearch = z.object({
 const MailpitMessage = z.object({ Text: z.string() });
 const OpenApiDocument = z.object({ paths: z.record(z.string(), z.object({}).loose()) });
 
+/** The first link matching `pattern` in an email to `email` that arrived after `since`. */
+async function linkInMail(email: string, since: number, pattern: RegExp) {
+  for (let attempt = 0; attempt < 40; attempt++) {
+    await sleep(250);
+    const search = await fetch(
+      `${MAILPIT_URL}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`,
+    );
+    const { messages } = MailpitSearch.parse(await search.json());
+    const fresh = messages.find((message) => Date.parse(message.Created) >= since - 1000);
+    if (fresh) {
+      const message = MailpitMessage.parse(
+        await (await fetch(`${MAILPIT_URL}/api/v1/message/${fresh.ID}`)).json(),
+      );
+      const link = pattern.exec(message.Text)?.[0];
+      if (link) {
+        return link;
+      }
+    }
+  }
+  return undefined;
+}
+
+/** The session cookie a response set. */
+const sessionCookie = (response: Response) =>
+  response.headers
+    .getSetCookie()
+    .map((header) => header.split(";")[0])
+    .join("; ");
+
+/**
+ * Reads the invite emailed to `email` out of Mailpit and accepts it the way the invite page does,
+ * which signs the person in. Returns their session cookie.
+ */
+async function acceptInvite(email: string, since: number): Promise<string> {
+  const link = await linkInMail(email, since, /https?:\/\/\S+\/invite\?token=\S+/);
+  assert(link !== undefined, "the invite email reached Mailpit with an /invite link");
+  const token = new URL(link).searchParams.get("token");
+  assert(token !== null, "the invite link carries a token");
+  const accepted = await fetch(`${BASE_URL}/api/auth/invitation/accept`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: BASE_URL },
+    body: JSON.stringify({ token }),
+  });
+  const cookie = sessionCookie(accepted);
+  assert(
+    accepted.ok && cookie.includes("session_token"),
+    `accepting the invite signed them in (${accepted.status})`,
+  );
+  return cookie;
+}
+
 /** Asks for a magic link, reads it out of Mailpit, and follows it the way the landing page does. */
 async function signIn(email: string): Promise<string> {
   const before = Date.now();
@@ -51,21 +104,7 @@ async function signIn(email: string): Promise<string> {
     `magic link request returned ${requested.status}: ${await requested.text()}`,
   );
 
-  let link: string | undefined;
-  for (let attempt = 0; attempt < 40 && !link; attempt++) {
-    await sleep(250);
-    const search = await fetch(
-      `${MAILPIT_URL}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`,
-    );
-    const { messages } = MailpitSearch.parse(await search.json());
-    const fresh = messages.find((message) => Date.parse(message.Created) >= before - 1000);
-    if (fresh) {
-      const message = MailpitMessage.parse(
-        await (await fetch(`${MAILPIT_URL}/api/v1/message/${fresh.ID}`)).json(),
-      );
-      link = /https?:\/\/\S+\/sign-in\/link\?\S+/.exec(message.Text)?.[0];
-    }
-  }
+  const link = await linkInMail(email, before, /https?:\/\/\S+\/sign-in\/link\?\S+/);
   assert(link !== undefined, "the sign-in email reached Mailpit with a /sign-in/link URL");
 
   const token = new URL(link).searchParams.get("token");
@@ -76,10 +115,7 @@ async function signIn(email: string): Promise<string> {
       redirect: "manual",
     },
   );
-  const cookie = verified.headers
-    .getSetCookie()
-    .map((header) => header.split(";")[0])
-    .join("; ");
+  const cookie = sessionCookie(verified);
   assert(
     verified.ok && cookie.includes("session_token"),
     `verifying the link set a session cookie (${verified.status})`,
@@ -239,26 +275,19 @@ step(
   `OpenAPI document lists ${Object.keys(openApi.paths).length} paths; REST /api/v1/inbox answered ${rest.status}`,
 );
 
-// Chat: invite a teammate through Better Auth's invitations, put them on the project, and talk.
+// Chat: invite a teammate by email, put them on the project, and talk.
 const teammateEmail = `smoke-teammate-${Date.now()}@example.com`;
-const invited = await fetch(`${BASE_URL}/api/auth/organization/invite-member`, {
-  method: "POST",
-  headers: { "content-type": "application/json", origin: BASE_URL, cookie: first },
-  body: JSON.stringify({ email: teammateEmail, role: "staff", organizationId: workspace.id }),
-});
-const invitation = z.object({ id: z.string() }).parse(await invited.json());
-const teammateCookie = await signIn(teammateEmail);
-const accepted = await fetch(`${BASE_URL}/api/auth/organization/accept-invitation`, {
-  method: "POST",
-  headers: { "content-type": "application/json", origin: BASE_URL, cookie: teammateCookie },
-  body: JSON.stringify({ invitationId: invitation.id }),
-});
-assert(accepted.ok, `the teammate accepted the invitation (${accepted.status})`);
+const invitedAt = Date.now();
+await api.invitation.create({ email: teammateEmail, role: "staff" });
+const teammateCookie = await acceptInvite(teammateEmail, invitedAt);
 const teammate = apiFor(teammateCookie);
-await teammate.workspace.setActive({ workspaceId: workspace.id });
+assert(
+  (await teammate.me()).activeWorkspaceId === workspace.id,
+  "accepting the invite made the workspace the teammate's active one",
+);
 const teammateId = (await teammate.inbox.list()).membershipId;
 await api.project.addMember({ projectId: project.id, membershipId: teammateId });
-step(`invited ${teammateEmail} as staff and put them on the project`);
+step(`invited ${teammateEmail} as staff by email, accepted from Mailpit, put them on the project`);
 
 const projectPage = await api.project.get({ id: project.id });
 const internal = projectPage.channels.find((one) => one.kind === "project");
@@ -408,5 +437,114 @@ assert(
 );
 step("removed the teammate: their socket closed, the API refuses them, history stays");
 
+// Bringing them back: a new invite reactivates their own membership, with its history.
+const againAt = Date.now();
+const again = await api.invitation.create({ email: teammateEmail, role: "staff" });
+assert(again.returning, "the invite says it brings a removed member back");
+const backCookie = await acceptInvite(teammateEmail, againAt);
+const back = apiFor(backCookie);
+assert(
+  (await back.inbox.list()).membershipId === teammateId,
+  "the teammate is back in their own membership",
+);
+step("invited the teammate again: accepting brought back their own membership");
+
+// The portal: a client of Oro Coffee, invited by email, sees only Oro's side.
+const other = await api.company.create({ name: "Other Co" });
+const otherProject = await api.project.create({ name: "Other site", companyId: other.id });
+const otherInvoice = await api.invoice.create({
+  companyId: other.id,
+  currency: "USD",
+  lines: [{ description: "Not Oro's", quantity: 1, unitPriceMinor: 1000 }],
+});
+await api.invoice.send({ id: otherInvoice.id });
+const oroDraft = await api.invoice.create({
+  companyId: oro.id,
+  currency: "USD",
+  lines: [{ description: "Still a draft", quantity: 1, unitPriceMinor: 1000 }],
+});
+const clientEmail = `smoke-client-${Date.now()}@example.com`;
+const clientAt = Date.now();
+await api.invitation.create({ email: clientEmail, role: "client", companyId: oro.id });
+const clientCookie = await acceptInvite(clientEmail, clientAt);
+const client = apiFor(clientCookie);
+const clientMe = await client.me();
+assert(
+  clientMe.membership?.role === "client" && clientMe.membership.companyId === oro.id,
+  "the client is a client member of Oro Coffee",
+);
+step(`invited ${clientEmail} as a client of Oro Coffee; accepted from Mailpit`);
+
+const portal = await client.portal.home();
+assert(portal.company?.id === oro.id, "the portal is Oro Coffee's");
+assert(
+  portal.invoices.map((one) => one.id).join() === draft.id &&
+    portal.invoices[0].state === "partly_paid" &&
+    portal.invoices[0].dueMinor === 170_000,
+  "the portal shows Oro's one sent invoice, partly paid, and not its draft or Other Co's",
+);
+assert(
+  portal.projects.some((one) => one.id === project.id && one.channelId === clientChannel.id) &&
+    !portal.projects.some((one) => one.id === otherProject.id),
+  "the portal shows Oro's projects with their client channels, not Other Co's",
+);
+const printable = await client.portal.invoice({ id: draft.id });
+assert(printable.lines.length === 2 && !("entries" in printable), "the client reads the invoice");
+for (const [what, attempt] of [
+  ["Other Co's invoice", () => client.portal.invoice({ id: otherInvoice.id })],
+  ["Oro's draft", () => client.portal.invoice({ id: oroDraft.id })],
+  ["Other Co's project", () => client.portal.project({ id: otherProject.id })],
+  ["the internal channel", () => client.channel.get({ id: internal.id })],
+  ["the Inbox", () => client.inbox.list()],
+  ["the invoices", () => client.invoice.list({})],
+] as const) {
+  const outcome = await attempt().then(
+    () => "allowed",
+    () => "refused",
+  );
+  assert(outcome === "refused", `the client cannot reach ${what}`);
+}
+const clientChannels = (await client.channel.list()).channels;
+assert(
+  clientChannels.every((one) => one.kind === "client" && one.company?.id === oro.id) &&
+    clientChannels.some((one) => one.id === clientChannel.id),
+  "the client reads only Oro's client channels",
+);
+const members = await fetch(`${BASE_URL}/api/auth/organization/list-members`, {
+  headers: { cookie: clientCookie },
+});
+assert(members.status === 403, `Better Auth will not list members to a client (${members.status})`);
+const restInvoice = await fetch(`${BASE_URL}/api/v1/portal/invoices/${otherInvoice.id}`, {
+  headers: { cookie: clientCookie },
+});
+assert(restInvoice.status === 404, `REST refuses Other Co's invoice too (${restInvoice.status})`);
+step("the client sees only Oro's sent invoice and client channels; the rest is refused");
+
+const clientLive = openSocket(clientCookie);
+assert(await clientLive.opened, "the client's socket opened");
+assert(await waitFor(clientLive.messages, '"ready"'), "the client's socket said ready");
+const fromClient = await client.message.send({
+  channelId: clientChannel.id,
+  body: "Hello from Oro! The homepage looks great.",
+});
+assert(
+  await waitFor(live.messages, fromClient.id),
+  "the agency's socket heard the client's message live",
+);
+const agencySees = await api.message.list({ channelId: clientChannel.id });
+assert(
+  agencySees.messages.some((one) => one.id === fromClient.id),
+  "the agency reads it in the client channel",
+);
+const secretTask = await api.task.create({ title: "Internal only", projectId: project.id });
+const reply = await api.message.send({ channelId: clientChannel.id, body: "Thanks, Oro!" });
+assert(await waitFor(clientLive.messages, reply.id), "the client heard the agency's reply live");
+assert(
+  !clientLive.messages.some((message) => message.includes(secretTask.id)),
+  "the client's socket never heard about the task",
+);
+step("the client wrote in the client channel; the agency heard it live, and the client the reply");
+
+clientLive.socket.close();
 live.socket.close();
 process.stdout.write("Smoke test passed\n");
