@@ -49,7 +49,7 @@ function DealPage() {
   }
   const deal = page.data;
   const started = hasStarted(deal);
-  const closed = deal.stage === "won" || deal.stage === "lost";
+  const closed = deal.outcome !== "open";
 
   return (
     <>
@@ -75,7 +75,7 @@ function DealPage() {
       </header>
 
       <section aria-label="Where it stands" className="flex flex-wrap items-center gap-2">
-        {!started && deal.stage !== "won" && deal.canWin && (
+        {!started && deal.outcome !== "won" && deal.canWin && (
           <button
             type="button"
             className="btn btn-accent"
@@ -85,7 +85,7 @@ function DealPage() {
             Mark as won
           </button>
         )}
-        {!started && deal.stage !== "lost" && deal.canLose && (
+        {!started && deal.outcome !== "lost" && deal.canLose && (
           <button
             type="button"
             className="btn btn-glass"
@@ -95,7 +95,7 @@ function DealPage() {
             Mark as lost
           </button>
         )}
-        {deal.stage === "won" && !deal.project && deal.canStartProject && (
+        {deal.outcome === "won" && !deal.project && deal.canStartProject && (
           <button
             type="button"
             className="btn btn-accent"
@@ -146,7 +146,7 @@ function DealPage() {
 
 /** How it ended: won or lost, when, why, and the project it became. */
 function Outcome({ deal }: { deal: Deal }) {
-  const won = deal.stage === "won";
+  const won = deal.outcome === "won";
   return (
     <section
       aria-label={won ? "Won" : "Lost"}

@@ -20,21 +20,24 @@ import {
   hasStarted,
   initials,
   MoveMenu,
-  OPEN_STAGES,
-  STAGES,
-  stageWords,
+  stageTone,
   toMinor,
   totalOf,
   useMoveDeal,
+  usePipeline,
 } from "#/components/deals.tsx";
-import type { Closing, Deal, OpenStage, Stage } from "#/components/deals.tsx";
+import type { Closing, Deal, Stage } from "#/components/deals.tsx";
 import { Icon } from "#/components/icons.tsx";
 import { SubmitButton } from "#/components/submit-button.tsx";
 import { client, orpc } from "#/lib/orpc.ts";
 import { can } from "#/lib/session.ts";
 
 export const Route = createFileRoute("/_app/pipeline/")({
-  loader: ({ context }) => context.queryClient.ensureQueryData(orpc.deal.list.queryOptions()),
+  loader: ({ context }) =>
+    Promise.all([
+      context.queryClient.ensureQueryData(orpc.deal.list.queryOptions()),
+      context.queryClient.ensureQueryData(orpc.pipeline.get.queryOptions()),
+    ]),
   head: () => ({ meta: [{ title: "Pipeline · Basewyse" }] }),
   component: PipelinePage,
 });
@@ -48,10 +51,11 @@ function PipelinePage() {
   const deals = useQuery(orpc.deal.list.queryOptions());
   const [adding, setAdding] = useState(false);
   const [closing, setClosing] = useState<Closing>(null);
-  const [over, setOver] = useState<Stage | null>(null);
+  const [over, setOver] = useState<string | null>(null);
   const moveTo = useMoveDeal(setClosing);
+  const stages = usePipeline().data?.stages ?? [];
   const list = deals.data ?? [];
-  const open = list.filter((deal) => deal.stage !== "won" && deal.stage !== "lost");
+  const open = list.filter((deal) => deal.outcome === "open");
 
   const dropOn = (stage: Stage, id: string) => {
     const deal = list.find((one) => one.id === id);
@@ -99,19 +103,19 @@ function PipelinePage() {
           // A drag that ends anywhere, dropped or not, clears the highlighted column.
           onDragEnd={() => setOver(null)}
         >
-          {STAGES.map((stage) => {
-            const inStage = list.filter((deal) => deal.stage === stage);
+          {stages.map((stage, index) => {
+            const inStage = list.filter((deal) => deal.stage.id === stage.id);
             const total = totalOf(inStage);
             return (
               <section
-                key={stage}
-                aria-label={`${stageWords[stage]}, ${inStage.length} ${inStage.length === 1 ? "deal" : "deals"}`}
-                className={`glass glass-card flex min-h-[220px] snap-start flex-col gap-2 p-2.5 transition-shadow ${over === stage ? "shadow-[var(--bw-glass-shadow),0_0_0_2px_var(--bw-ink)]" : ""}`}
+                key={stage.id}
+                aria-label={`${stage.name}, ${inStage.length} ${inStage.length === 1 ? "deal" : "deals"}`}
+                className={`glass glass-card flex min-h-[220px] snap-start flex-col gap-2 p-2.5 transition-shadow ${over === stage.id ? "shadow-[var(--bw-glass-shadow),0_0_0_2px_var(--bw-ink)]" : ""}`}
                 onDragOver={(event) => {
                   if (event.dataTransfer.types.includes(DRAG_TYPE)) {
                     event.preventDefault();
                     event.dataTransfer.dropEffect = "move";
-                    setOver(stage);
+                    setOver(stage.id);
                   }
                 }}
                 onDrop={(event) => {
@@ -123,7 +127,7 @@ function PipelinePage() {
                 <header className="flex flex-col gap-0.5 px-2 pt-1.5 pb-1">
                   <h2 className="m-0 flex items-center gap-2 text-[15px] font-semibold">
                     <StageDot stage={stage} />
-                    {stageWords[stage]}
+                    {stage.name}
                     <span className="text-[13px] font-medium text-muted">{inStage.length}</span>
                   </h2>
                   <span
@@ -135,7 +139,7 @@ function PipelinePage() {
                 </header>
                 {inStage.length === 0 ? (
                   <p className="m-0 rounded-[20px] border border-dashed border-[rgb(20_20_22/0.14)] px-3 py-6 text-center text-[13px] text-muted">
-                    {stage === "lead" ? "New deals start here." : "Drag a deal here."}
+                    {index === 0 ? "New deals start here." : "Drag a deal here."}
                   </p>
                 ) : (
                   <ul className="m-0 flex list-none flex-col gap-2 p-0">
@@ -165,16 +169,8 @@ function PipelinePage() {
   );
 }
 
-const dotTones = {
-  lead: "bg-[rgb(20_20_22/0.3)]",
-  contacted: "bg-[#5B8FD0]",
-  proposal: "bg-accent",
-  won: "bg-[#2BA36B]",
-  lost: "bg-[rgb(20_20_22/0.18)]",
-} as const satisfies Record<Stage, string>;
-
 function StageDot({ stage }: { stage: Stage }) {
-  return <span aria-hidden="true" className={`size-2.5 rounded-full ${dotTones[stage]}`} />;
+  return <span aria-hidden="true" className={`size-2.5 rounded-full ${stageTone(stage).dot}`} />;
 }
 
 /** One deal on the board. Drag it to another column, or use its menu. */
@@ -217,7 +213,7 @@ function DealCard({ deal, onMove }: { deal: Deal; onMove: (stage: Stage) => void
         {formatMoney(deal.valueMinor, deal.currency, true)}
       </span>
       <div className="flex min-h-7 items-center gap-1.5">
-        {deal.expectedCloseOn && deal.stage !== "won" && deal.stage !== "lost" && (
+        {deal.expectedCloseOn && deal.outcome === "open" && (
           <span
             className={`inline-flex h-6 items-center rounded-full text-xs font-semibold whitespace-nowrap ${deal.overdue ? "bg-[rgb(242_84_45/0.14)] px-2 text-accent-ink" : "text-muted"}`}
             title={deal.overdue ? "Past its expected close date" : "Expected to close"}
@@ -227,7 +223,7 @@ function DealCard({ deal, onMove }: { deal: Deal; onMove: (stage: Stage) => void
             {formatDay(deal.expectedCloseOn)}
           </span>
         )}
-        {deal.stage === "won" &&
+        {deal.outcome === "won" &&
           (deal.project ? (
             <Link
               to="/projects/$projectId"
@@ -241,7 +237,7 @@ function DealCard({ deal, onMove }: { deal: Deal; onMove: (stage: Stage) => void
           ) : (
             <span className="text-xs text-muted">No project yet</span>
           ))}
-        {deal.stage === "lost" && deal.closedReason && (
+        {deal.outcome === "lost" && deal.closedReason && (
           <span className="min-w-0 text-xs text-muted [overflow-wrap:anywhere]">
             {deal.closedReason}
           </span>
@@ -283,7 +279,9 @@ function NewDeal({
   const [currency, setCurrency] = useState<string>("USD");
   const [ownerId, setOwnerId] = useState<string>("");
   const [closeOn, setCloseOn] = useState("");
-  const [stage, setStage] = useState<OpenStage>("lead");
+  const openStages = (usePipeline().data?.stages ?? []).filter((one) => one.kind === "open");
+  const [stageChoice, setStage] = useState<string | null>(null);
+  const stage = stageChoice ?? openStages[0]?.id ?? null;
   const [error, setError] = useState<string | null>(null);
 
   const companyList = companies.data ?? [];
@@ -475,23 +473,23 @@ function NewDeal({
             Stage
           </span>
           <div
-            className="flex gap-1 rounded-[22px] bg-[rgb(20_20_22/0.05)] p-1"
+            className="flex flex-wrap gap-1 rounded-[22px] bg-[rgb(20_20_22/0.05)] p-1"
             role="radiogroup"
             aria-labelledby="deal-stage-label"
           >
-            {OPEN_STAGES.map((one) => (
+            {openStages.map((one) => (
               <label
-                key={one}
-                className="flex h-10 flex-1 cursor-pointer items-center justify-center rounded-[18px] text-sm font-semibold text-muted has-[:checked]:bg-white has-[:checked]:text-ink has-[:checked]:shadow-[0_2px_8px_rgb(20_20_22/0.1)] has-[:focus-visible]:shadow-[var(--bw-focus)]"
+                key={one.id}
+                className="flex h-10 flex-1 cursor-pointer items-center justify-center rounded-[18px] px-3 text-sm font-semibold whitespace-nowrap text-muted has-[:checked]:bg-white has-[:checked]:text-ink has-[:checked]:shadow-[0_2px_8px_rgb(20_20_22/0.1)] has-[:focus-visible]:shadow-[var(--bw-focus)]"
               >
                 <input
                   type="radio"
                   name="deal-stage"
                   className="sr-only"
-                  checked={stage === one}
-                  onChange={() => setStage(one)}
+                  checked={stage === one.id}
+                  onChange={() => setStage(one.id)}
                 />
-                {stageWords[one]}
+                {one.name}
               </label>
             ))}
           </div>
@@ -526,7 +524,7 @@ function NewDeal({
                 currency,
                 ownerId: canReassign && owner ? owner : undefined,
                 expectedCloseOn: closeOn || null,
-                stage,
+                stageId: stage ?? undefined,
               });
               await queryClient.invalidateQueries();
               onDone();

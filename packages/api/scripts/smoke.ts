@@ -240,14 +240,14 @@ const deal = await api.deal.create({
   companyId: oro.id,
   valueMinor: 1_500_000,
   currency: "USD",
-  stage: "proposal",
+  stageId: (await api.pipeline.get()).stages.find((one) => one.name === "Proposal sent")?.id,
 });
 assert(
   await waitFor(live.messages, deal.id),
   "the second session got a deal.changed event for the new deal",
 );
 assert(
-  (await api.deal.list()).some((one) => one.id === deal.id && one.stage === "proposal"),
+  (await api.deal.list()).some((one) => one.id === deal.id && one.stage.name === "Proposal sent"),
   "the Pipeline shows the deal in its stage",
 );
 const won = await api.deal.win({
@@ -255,7 +255,7 @@ const won = await api.deal.win({
   reason: "Smoke test",
   project: { mode: "create" },
 });
-assert(won.stage === "won" && won.project !== null, "winning the deal started its project");
+assert(won.outcome === "won" && won.project !== null, "winning the deal started its project");
 const wonProject = await api.project.get({ id: won.project.id });
 assert(
   wonProject.name === "Oro shop" && wonProject.company?.id === oro.id,

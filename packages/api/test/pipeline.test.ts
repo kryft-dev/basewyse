@@ -2,7 +2,7 @@ import { deal, project, projectMember } from "@basewyse/db/schema";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
-import { agency, closeAll, database, errorCode, events } from "./harness.ts";
+import { agency, closeAll, database, errorCode, events, stageNamed } from "./harness.ts";
 
 afterAll(closeAll);
 
@@ -21,7 +21,8 @@ describe("deals", () => {
       description: "They want a shop.",
     });
     expect(added).toMatchObject({
-      stage: "lead",
+      stage: { name: "Researched", kind: "open", probability: 5 },
+      outcome: "open",
       valueMinor: 1_250_000,
       currency: "EUR",
       company: { name: "Oro Coffee" },
@@ -39,11 +40,12 @@ describe("deals", () => {
     const second = await owner.deal.create({ title: "Oro app", companyId: added.company.id });
     expect(second.company.id).toBe(added.company.id);
 
-    const moved = await owner.deal.move({ id: added.id, stage: "proposal" });
-    expect(moved.stage).toBe("proposal");
-    expect((await owner.deal.list()).map((one) => [one.title, one.stage])).toEqual([
-      ["Oro app", "lead"],
-      ["Oro website", "proposal"],
+    const proposal = await stageNamed(owner, "Proposal sent");
+    const moved = await owner.deal.move({ id: added.id, stageId: proposal });
+    expect(moved.stage.name).toBe("Proposal sent");
+    expect((await owner.deal.list()).map((one) => [one.title, one.stage.name])).toEqual([
+      ["Oro app", "Researched"],
+      ["Oro website", "Proposal sent"],
     ]);
 
     const changed = await owner.deal.update({ id: second.id, valueMinor: 50_000, title: "App" });
@@ -55,11 +57,31 @@ describe("deals", () => {
     const { id } = await owner.deal.create({ title: "Rebrand", companyName: "Acme" });
     expect(await errorCode(owner.deal.lose({ id, reason: "  " }))).toBe("BAD_REQUEST");
     const lost = await owner.deal.lose({ id, reason: "Went with a cheaper studio" });
-    expect(lost).toMatchObject({ stage: "lost", closedReason: "Went with a cheaper studio" });
+    expect(lost).toMatchObject({
+      stage: { name: "Lost", kind: "lost" },
+      outcome: "lost",
+      closedReason: "Went with a cheaper studio",
+    });
     expect(lost.closedAt).toBeInstanceOf(Date);
 
-    const reopened = await owner.deal.move({ id, stage: "contacted" });
-    expect(reopened).toMatchObject({ stage: "contacted", closedReason: null, closedAt: null });
+    const contacted = await stageNamed(owner, "Contacted");
+    const reopened = await owner.deal.move({ id, stageId: contacted });
+    expect(reopened).toMatchObject({
+      stage: { name: "Contacted" },
+      outcome: "open",
+      closedReason: null,
+      closedAt: null,
+    });
+    // Won and lost are reached only by winning and losing.
+    const won = await stageNamed(owner, "Won");
+    expect(await errorCode(owner.deal.move({ id, stageId: won }))).toBe("BAD_REQUEST");
+
+    // A lost reason from the list, its name the words when none are given.
+    const { lostReasons } = await owner.pipeline.get();
+    const budget = lostReasons.find((one) => one.name === "No budget")!;
+    const again = await owner.deal.lose({ id, lostReasonId: budget.id });
+    expect(again).toMatchObject({ closedReason: "No budget", lostReason: budget });
+    expect(await errorCode(owner.deal.lose({ id }))).toBe("BAD_REQUEST");
   });
 
   it("puts the owner's overdue open deals in their inbox, and nobody else's", async () => {
@@ -108,7 +130,7 @@ describe("winning a deal", () => {
       reason: "Best portfolio",
       project: { mode: "create", memberIds: [vic.id] },
     });
-    expect(won).toMatchObject({ stage: "won", closedReason: "Best portfolio" });
+    expect(won).toMatchObject({ outcome: "won", closedReason: "Best portfolio" });
     expect(won.project?.name).toBe("Oro website");
     const projectId = won.project?.id ?? "";
     expect(events).toContainEqual({ type: "project.changed", workspaceId: ws.id, projectId });
@@ -124,7 +146,8 @@ describe("winning a deal", () => {
     expect((await sana.api.project.list()).map((one) => one.id)).toEqual([projectId]);
 
     // A won deal with a project stays won.
-    expect(await errorCode(owner.deal.move({ id, stage: "lead" }))).toBe("CONFLICT");
+    const first = await stageNamed(owner, "Researched");
+    expect(await errorCode(owner.deal.move({ id, stageId: first }))).toBe("CONFLICT");
     expect(await errorCode(owner.deal.lose({ id, reason: "Changed our minds" }))).toBe("CONFLICT");
     expect(await errorCode(owner.deal.win({ id, project: { mode: "create" } }))).toBe("CONFLICT");
   });
@@ -172,7 +195,7 @@ describe("winning a deal", () => {
     }));
     expect(after.projects).toHaveLength(before.length);
     expect(after.members).toHaveLength(0);
-    expect(after.deal).toMatchObject({ stage: "lead", projectId: null, closedAt: null });
+    expect(after.deal).toMatchObject({ outcome: "open", projectId: null, closedAt: null });
   });
 
   it("can be won without a project, and someone who starts projects starts it later", async () => {
@@ -189,7 +212,7 @@ describe("winning a deal", () => {
       "FORBIDDEN",
     );
     const won = await lea.api.deal.win({ id, reason: "Referral" });
-    expect(won).toMatchObject({ stage: "won", project: null });
+    expect(won).toMatchObject({ outcome: "won", project: null });
 
     const started = await owner.deal.win({ id, project: { mode: "create", name: "Oro retainer" } });
     expect(started).toMatchObject({ closedReason: "Referral", project: { name: "Oro retainer" } });
@@ -214,7 +237,8 @@ describe("who sees the pipeline", () => {
     ]);
 
     expect(await errorCode(sana.api.deal.get({ id: ownersDeal.id }))).toBe("NOT_FOUND");
-    expect(await errorCode(vic.api.deal.move({ id: sanas.id, stage: "proposal" }))).toBe(
+    const proposal = await stageNamed(owner, "Proposal sent");
+    expect(await errorCode(vic.api.deal.move({ id: sanas.id, stageId: proposal }))).toBe(
       "NOT_FOUND",
     );
     expect(await errorCode(sana.api.deal.update({ id: sanas.id, ownerId: vic.id }))).toBe(
@@ -238,14 +262,15 @@ describe("who sees the pipeline", () => {
   it("gives client members nothing of it, and never a deal of their own", async () => {
     const { owner, join } = await agency();
     const client = await join("oro-client", "client");
-    const { id, company } = await owner.deal.create({ title: "Shop", companyName: "Oro" });
+    const { id, company, stage } = await owner.deal.create({ title: "Shop", companyName: "Oro" });
 
     const calls: Array<() => Promise<object>> = [
       () => client.api.deal.list(),
       () => client.api.deal.get({ id }),
       () => client.api.deal.create({ title: "Mine", companyId: company.id }),
       () => client.api.deal.update({ id, title: "Mine" }),
-      () => client.api.deal.move({ id, stage: "proposal" }),
+      () => client.api.deal.move({ id, stageId: stage.id }),
+      () => client.api.pipeline.get(),
       () => client.api.deal.win({ id }),
       () => client.api.deal.lose({ id, reason: "No" }),
     ];
@@ -272,7 +297,7 @@ describe("row-level security for deals", () => {
     expect((await bravo.owner.deal.list()).map((one) => one.title)).toEqual(["Bravo's deal"]);
     for (const call of [
       () => bravo.owner.deal.get({ id: secret.id }),
-      () => bravo.owner.deal.move({ id: secret.id, stage: "proposal" }),
+      () => bravo.owner.deal.move({ id: secret.id, stageId: secret.stage.id }),
       () => bravo.owner.deal.win({ id: secret.id }),
       () => bravo.owner.deal.lose({ id: secret.id, reason: "x" }),
     ]) {
@@ -293,6 +318,7 @@ describe("row-level security for deals", () => {
           workspaceId: alpha.ws.id,
           companyId: secret.company.id,
           title: "Sneaky",
+          stageId: secret.stage.id,
           ownerId: alpha.ownerId,
           createdById: alpha.ownerId,
         }),
@@ -310,5 +336,118 @@ describe("row-level security for deals", () => {
         return tx.select().from(deal).limit(1);
       }),
     ).rejects.toThrow();
+  });
+});
+
+describe("the board's stages", () => {
+  it("starts every workspace with the default stages and lost reasons", async () => {
+    const { owner } = await agency();
+    const { stages, lostReasons, canConfigure } = await owner.pipeline.get();
+    expect(stages.map((one) => [one.name, one.kind, one.probability])).toEqual([
+      ["Researched", "open", 5],
+      ["Contacted", "open", 10],
+      ["Replied", "open", 20],
+      ["Call booked", "open", 35],
+      ["Proposal sent", "open", 50],
+      ["Contract sent", "open", 75],
+      ["Won", "won", 100],
+      ["Lost", "lost", 0],
+    ]);
+    expect(lostReasons.map((one) => one.name)).toContain("No budget");
+    expect(canConfigure).toBe(true);
+  });
+
+  it("renames, reorders, adds and removes open stages, moving the removed stage's deals", async () => {
+    const { owner, join } = await agency();
+    const rep = await join("rep", ["sales_rep"]);
+    const before = (await owner.pipeline.get()).stages;
+    const id = (name: string) => before.find((one) => one.name === name)!.id;
+    const { id: dealId } = await owner.deal.create({
+      title: "Shop",
+      companyName: "Oro",
+      stageId: id("Replied"),
+    });
+
+    const open = [
+      { id: id("Contacted"), name: "Reached out", probability: 10 },
+      { id: id("Researched"), name: "Researched", probability: 5 },
+      { name: "Discovery", probability: 30 },
+      { id: id("Proposal sent"), name: "Proposal sent", probability: 55 },
+    ];
+    // Replied, Call booked and Contract sent go; Replied still holds a deal.
+    expect(await errorCode(owner.pipeline.saveStages({ open }))).toBe("CONFLICT");
+    expect(
+      await errorCode(
+        owner.pipeline.saveStages({ open, moveDealsTo: { [id("Replied")]: id("Won") } }),
+      ),
+    ).toBe("CONFLICT");
+    // The sales rep may not change the board.
+    expect(
+      await errorCode(
+        rep.api.pipeline.saveStages({ open, moveDealsTo: { [id("Replied")]: id("Contacted") } }),
+      ),
+    ).toBe("FORBIDDEN");
+
+    const saved = await owner.pipeline.saveStages({
+      open,
+      wonName: "Signed",
+      moveDealsTo: { [id("Replied")]: id("Contacted") },
+    });
+    expect(saved.stages.map((one) => [one.name, one.kind, one.probability])).toEqual([
+      ["Reached out", "open", 10],
+      ["Researched", "open", 5],
+      ["Discovery", "open", 30],
+      ["Proposal sent", "open", 55],
+      ["Signed", "won", 100],
+      ["Lost", "lost", 0],
+    ]);
+    expect((await owner.deal.get({ id: dealId })).stage).toMatchObject({
+      id: id("Contacted"),
+      name: "Reached out",
+    });
+    // The won stage cannot be dropped or made open: it is not in the list of open stages.
+    expect(
+      await errorCode(
+        owner.pipeline.saveStages({ open: [{ id: id("Won"), name: "x", probability: 1 }] }),
+      ),
+    ).toBe("BAD_REQUEST");
+    // A removed stage takes no new deals.
+    expect(await errorCode(owner.deal.move({ id: dealId, stageId: id("Call booked") }))).toBe(
+      "BAD_REQUEST",
+    );
+  });
+
+  it("edits the lost reasons, keeping a removed one on the deals lost for it", async () => {
+    const { owner } = await agency();
+    const { lostReasons } = await owner.pipeline.get();
+    const budget = lostReasons.find((one) => one.name === "No budget")!;
+    const { id } = await owner.deal.create({ title: "Shop", companyName: "Oro" });
+    await owner.deal.lose({ id, lostReasonId: budget.id, reason: "Too dear" });
+
+    const saved = await owner.pipeline.saveLostReasons({
+      reasons: [{ name: "Price" }, { id: lostReasons[1].id, name: "Lost to a rival" }],
+    });
+    expect(saved.lostReasons.map((one) => one.name)).toEqual(["Price", "Lost to a rival"]);
+    expect((await owner.deal.get({ id })).lostReason).toEqual(budget);
+    expect(await errorCode(owner.deal.lose({ id, lostReasonId: budget.id }))).toBe("BAD_REQUEST");
+  });
+
+  it("moved the fixed stages' deals onto the defaults, keeping each deal's outcome (migration 0025)", async () => {
+    // Every deal points at a stage whose kind is its outcome, enforced by a foreign key.
+    const rows = await database.db.execute<{ bad: number }>(
+      sql`select count(*)::int as bad from deal d join pipeline_stage s on s.id = d.stage_id
+          where s.kind <> d.outcome or s.workspace_id <> d.workspace_id`,
+    );
+    expect(rows[0].bad).toBe(0);
+    const { owner, ws } = await agency();
+    const { stage } = await owner.deal.create({ title: "Shop", companyName: "Oro" });
+    await expect(
+      database.withWorkspace(ws.id, (tx) =>
+        tx.update(deal).set({ outcome: "won" }).where(eq(deal.stageId, stage.id)),
+      ),
+    ).rejects.toThrow();
+    // Seeding again adds nothing.
+    await database.db.execute(sql`select seed_sales_defaults(${ws.id}::uuid)`);
+    expect((await owner.pipeline.get()).stages).toHaveLength(8);
   });
 });

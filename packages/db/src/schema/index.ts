@@ -10,7 +10,7 @@ import {
   message,
   messageMention,
 } from "./chat.ts";
-import { deal, dealStage } from "./deal.ts";
+import { deal } from "./deal.ts";
 import { expense, expenseLine, subscription, vendorBill } from "./expenses.ts";
 import {
   document,
@@ -69,6 +69,7 @@ import {
   resolution,
   resolutionLink,
 } from "./records.ts";
+import { lostReason, pipelineStage } from "./sales.ts";
 import { task, taskAssignee, taskStatus } from "./task.ts";
 import { template, templateFile, templateKind, templateVersion } from "./templates.ts";
 
@@ -84,6 +85,7 @@ export * from "./parties.ts";
 export * from "./project.ts";
 export * from "./rls.ts";
 export * from "./records.ts";
+export * from "./sales.ts";
 export * from "./task.ts";
 export * from "./templates.ts";
 
@@ -108,7 +110,8 @@ export const schema = {
   taskAssignee,
   taskStatus,
   deal,
-  dealStage,
+  pipelineStage,
+  lostReason,
   channel,
   channelKind,
   channelMember,

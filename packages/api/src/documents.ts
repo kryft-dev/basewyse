@@ -55,6 +55,7 @@ import { countryChecks } from "@basewyse/db/countries";
 
 import type { ApiContext } from "./context.ts";
 import { agentBehind } from "./extensions.ts";
+import { endStage } from "./pipeline.ts";
 import { audit, countryName, loadParty, partyData, restrictedOf } from "./parties.ts";
 import { activeMember, can, requireAny, requirePermission, teamProcedure } from "./procedures.ts";
 import { agencyCountry, companyFacts } from "./records.ts";
@@ -1006,8 +1007,14 @@ async function lockExecuted(
   if (row.winsDeal && row.dealId) {
     await tx
       .update(deal)
-      .set({ stage: "won", closedAt: executedAt, closedReason: `Signed: ${row.title}` })
-      .where(and(eq(deal.id, row.dealId), inArray(deal.stage, ["lead", "contacted", "proposal"])));
+      .set({
+        stageId: await endStage(tx, "won"),
+        outcome: "won",
+        closedAt: executedAt,
+        closedReason: `Signed: ${row.title}`,
+        lostReasonId: null,
+      })
+      .where(and(eq(deal.id, row.dealId), eq(deal.outcome, "open")));
   }
 }
 

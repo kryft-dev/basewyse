@@ -204,7 +204,7 @@ describe("the hash lock", () => {
     expect(executed.status).toBe("executed");
     expect(executed.executedSha256).toBe(sha(await scan.arrayBuffer()));
     expect(executed.versions[0]).toMatchObject({ kind: "signed_scan", fileName: "sow-signed.pdf" });
-    expect((await owner.deal.get({ id: deal.id })).stage).toBe("won");
+    expect((await owner.deal.get({ id: deal.id })).outcome).toBe("won");
 
     // A later document that supersedes it makes it superseded once executed.
     const second = await owner.document.create({

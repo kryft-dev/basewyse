@@ -3,6 +3,8 @@
 // Who sees what (docs/adr/0014-roles-and-permissions.md):
 // - Client members get nothing here: every procedure is a teamProcedure. The portal never shows
 //   the pipeline.
+// - Stages are the workspace's own (pipeline_stage): open ones it edits with pipeline.configure,
+//   and one fixed won and one fixed lost stage, reached only by winning and losing.
 // - deal.view.all sees every deal, deal.view.own the ones they own; deal.manage.all and
 //   deal.manage.own say which of those they may add, change and move. Winning and losing need
 //   deal.win and deal.lose on top, giving a deal to someone else deal.reassign, adding a company
@@ -11,15 +13,16 @@ import type { Transaction } from "@basewyse/db";
 import {
   company,
   deal,
-  dealStage,
+  lostReason,
   membership,
+  pipelineStage,
   project,
   projectMember,
   user,
 } from "@basewyse/db/schema";
-import type { DealStage } from "@basewyse/db/schema";
+import type { StageKind } from "@basewyse/db/schema";
 import { ORPCError } from "@orpc/server";
-import { and, asc, eq, inArray, isNotNull, lt, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, lt, notInArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 
@@ -32,14 +35,19 @@ import { announce, CompanyRef, displayName, Name, Person } from "./work.ts";
 // ---------------------------------------------------------------------------------------------
 // Shapes
 
-const Stage = z.enum(dealStage.enumValues);
-/** The stages a deal is still being pursued in. Won and lost are reached by winning and losing it. */
-export const OPEN_STAGES = [
-  "lead",
-  "contacted",
-  "proposal",
-] as const satisfies ReadonlyArray<DealStage>;
-const OpenStage = z.enum(OPEN_STAGES);
+/** A stage as a deal carries it: its name, kind and win probability. */
+export const StageRef = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  kind: z.enum(["open", "won", "lost"]),
+  /** Percent: what the forecast weighs a deal here by. */
+  probability: z.number().int(),
+});
+export type StageRef = z.infer<typeof StageRef>;
+
+const Stage = StageRef.extend({ position: z.number().int(), dealCount: z.number().int() });
+
+const ReasonRef = z.object({ id: z.uuid(), name: z.string() });
 
 /** Minor units (cents), so 1,234.50 is 123450. Up to a hundred billion in major units. */
 export const ValueMinor = z.number().int().min(0).max(10_000_000_000_000);
@@ -55,14 +63,18 @@ const Reason = z.string().trim().min(1).max(500);
 export const Deal = z.object({
   id: z.uuid(),
   title: z.string(),
-  stage: Stage,
+  stage: StageRef,
+  /** Open, won or lost: the kind of its stage. */
+  outcome: z.enum(["open", "won", "lost"]),
   valueMinor: z.number().int(),
   currency: z.string(),
   /** A calendar day, `YYYY-MM-DD`. */
   expectedCloseOn: z.string().nullable(),
   description: z.string(),
-  /** Why it was won or lost. */
+  /** Why it was won or lost, in words. */
   closedReason: z.string().nullable(),
+  /** Which of the workspace's lost reasons, for a lost deal that gave one. */
+  lostReason: ReasonRef.nullable(),
   closedAt: z.date().nullable(),
   company: CompanyRef,
   owner: Person,
@@ -105,7 +117,7 @@ const ProjectChoice = z.discriminatedUnion("mode", [
 // Reading deals
 
 /** Today in the database's clock, so "overdue" means the same on every app instance. */
-const isOverdue = sql<boolean>`coalesce(${deal.stage} in ('lead', 'contacted', 'proposal') and ${deal.expectedCloseOn} < current_date, false)`;
+const isOverdue = sql<boolean>`coalesce(${deal.outcome} = 'open' and ${deal.expectedCloseOn} < current_date, false)`;
 
 /** Only the deals the caller may see: every deal with deal.view.all, their own with deal.view.own. */
 const visibleTo = (caller: Caller) =>
@@ -133,7 +145,13 @@ export async function loadDeals(
     .select({
       id: deal.id,
       title: deal.title,
-      stage: deal.stage,
+      outcome: deal.outcome,
+      stageId: pipelineStage.id,
+      stageName: pipelineStage.name,
+      stageKind: pipelineStage.kind,
+      stageProbability: pipelineStage.probability,
+      lostReasonId: lostReason.id,
+      lostReasonName: lostReason.name,
       valueMinor: deal.valueMinor,
       currency: deal.currency,
       expectedCloseOn: deal.expectedCloseOn,
@@ -155,10 +173,16 @@ export async function loadDeals(
     .innerJoin(company, eq(company.id, deal.companyId))
     .innerJoin(membership, eq(membership.id, deal.ownerId))
     .innerJoin(user, eq(user.id, membership.userId))
+    .innerJoin(pipelineStage, eq(pipelineStage.id, deal.stageId))
+    .leftJoin(lostReason, eq(lostReason.id, deal.lostReasonId))
     .leftJoin(project, eq(project.id, deal.projectId))
     .where(and(visibleTo(caller), where))
     // By stage along the board; soonest to close first, undated last; then oldest first.
-    .orderBy(asc(deal.stage), sql`${deal.expectedCloseOn} asc nulls last`, asc(deal.createdAt));
+    .orderBy(
+      asc(pipelineStage.position),
+      sql`${deal.expectedCloseOn} asc nulls last`,
+      asc(deal.createdAt),
+    );
   return rows.map(
     ({
       companyId,
@@ -168,9 +192,18 @@ export async function loadDeals(
       ownerEmail,
       projectId,
       projectName,
+      stageId,
+      stageName,
+      stageKind,
+      stageProbability,
+      lostReasonId,
+      lostReasonName,
       ...row
     }) => ({
       ...row,
+      stage: { id: stageId, name: stageName, kind: stageKind, probability: stageProbability },
+      lostReason:
+        lostReasonId && lostReasonName ? { id: lostReasonId, name: lostReasonName } : null,
       company: { id: companyId, name: companyName },
       owner: { id: ownerId, name: displayName(ownerName, ownerEmail) },
       project: projectId && projectName ? { id: projectId, name: projectName } : null,
@@ -182,7 +215,7 @@ export async function loadDeals(
 export const overdueDealsOf = (membershipId: string) =>
   and(
     eq(deal.ownerId, membershipId),
-    inArray(deal.stage, [...OPEN_STAGES]),
+    eq(deal.outcome, "open"),
     isNotNull(deal.expectedCloseOn),
     lt(deal.expectedCloseOn, sql`current_date`),
   );
@@ -236,7 +269,7 @@ async function checkOwner(tx: Transaction, caller: Caller, ownerId: string) {
 
 /** A won deal with a project stays won: the work has started. */
 function refuseIfStarted(row: typeof deal.$inferSelect) {
-  if (row.stage === "won" && row.projectId) {
+  if (row.outcome === "won" && row.projectId) {
     throw new ORPCError("CONFLICT", {
       message: "This deal is won and its project has started, so it stays won.",
     });
@@ -318,6 +351,43 @@ async function projectForWonDeal(
   return projectId;
 }
 
+/** The workspace's won or lost stage. Every workspace has one of each (migration 0025). */
+export async function endStage(tx: Transaction, kind: Exclude<StageKind, "open">) {
+  const [row] = await tx
+    .select({ id: pipelineStage.id })
+    .from(pipelineStage)
+    .where(eq(pipelineStage.kind, kind));
+  if (!row) {
+    throw new ORPCError("INTERNAL_SERVER_ERROR", {
+      message: `This workspace has no ${kind} stage.`,
+    });
+  }
+  return row.id;
+}
+
+/** An open, current stage of this workspace, or the first one when `stageId` is not given. */
+async function openStage(tx: Transaction, stageId?: string) {
+  const [row] = await tx
+    .select({ id: pipelineStage.id })
+    .from(pipelineStage)
+    .where(
+      and(
+        eq(pipelineStage.kind, "open"),
+        isNull(pipelineStage.archivedAt),
+        stageId ? eq(pipelineStage.id, stageId) : undefined,
+      ),
+    )
+    .orderBy(asc(pipelineStage.position))
+    .limit(1);
+  if (!row) {
+    throw new ORPCError("BAD_REQUEST", {
+      message:
+        "Choose one of the board's open stages. Won and lost are reached by winning and losing.",
+    });
+  }
+  return row.id;
+}
+
 async function announceDeal(context: ApiContext & Caller, dealId: string) {
   await announce(context, { type: "deal.changed", workspaceId: context.workspaceId, dealId });
 }
@@ -381,7 +451,8 @@ export const dealProcedures = {
           valueMinor: ValueMinor.default(0),
           currency: Currency.default("USD"),
           ownerId: z.uuid().optional(),
-          stage: OpenStage.default("lead"),
+          /** An open stage; the board's first when not given. */
+          stageId: z.uuid().optional(),
           expectedCloseOn: Day.nullable().optional(),
           description: Description.optional(),
         })
@@ -429,7 +500,8 @@ export const dealProcedures = {
             valueMinor: input.valueMinor,
             currency: input.currency,
             ownerId,
-            stage: input.stage,
+            stageId: await openStage(tx, input.stageId),
+            outcome: "open",
             expectedCloseOn: input.expectedCloseOn ?? null,
             description: input.description ?? "",
             createdById: context.membership.id,
@@ -483,7 +555,7 @@ export const dealProcedures = {
   /** Moves a deal to an open stage on the board. A lost deal moved back is open again. */
   move: teamProcedure
     .route({ method: "POST", path: "/deals/{id}/stage", summary: "Move a deal to a stage" })
-    .input(z.object({ id: z.uuid(), stage: OpenStage }))
+    .input(z.object({ id: z.uuid(), stageId: z.uuid() }))
     .output(Deal)
     .handler(async ({ input, context }) => {
       const moved = await context.inWorkspace(async (tx) => {
@@ -491,7 +563,13 @@ export const dealProcedures = {
         refuseIfStarted(row);
         await tx
           .update(deal)
-          .set({ stage: input.stage, closedAt: null, closedReason: null })
+          .set({
+            stageId: await openStage(tx, input.stageId),
+            outcome: "open",
+            closedAt: null,
+            closedReason: null,
+            lostReasonId: null,
+          })
           .where(eq(deal.id, input.id));
         return oneDeal(tx, context, input.id);
       });
@@ -513,7 +591,7 @@ export const dealProcedures = {
       requirePermission(context, "deal.win");
       const won = await context.inWorkspace(async (tx) => {
         const row = await dealForWork(tx, context, input.id);
-        if (row.stage === "won" && row.projectId && input.project) {
+        if (row.outcome === "won" && row.projectId && input.project) {
           throw new ORPCError("CONFLICT", { message: "This deal already has its project." });
         }
         const projectId = input.project
@@ -522,9 +600,11 @@ export const dealProcedures = {
         await tx
           .update(deal)
           .set({
-            stage: "won",
-            closedAt: row.stage === "won" ? row.closedAt : new Date(),
-            closedReason: input.reason ?? (row.stage === "won" ? row.closedReason : null),
+            stageId: await endStage(tx, "won"),
+            outcome: "won",
+            closedAt: row.outcome === "won" ? row.closedAt : new Date(),
+            closedReason: input.reason ?? (row.outcome === "won" ? row.closedReason : null),
+            lostReasonId: null,
             projectId,
           })
           .where(eq(deal.id, input.id));
@@ -541,23 +621,254 @@ export const dealProcedures = {
       return won;
     }),
 
-  /** Loses a deal, saying why. */
+  /**
+   * Loses a deal, saying why: one of the workspace's lost reasons (`lostReasonId`), words
+   * (`reason`), or both. The words default to the reason's name.
+   */
   lose: teamProcedure
     .route({ method: "POST", path: "/deals/{id}/lose", summary: "Lose a deal" })
-    .input(z.object({ id: z.uuid(), reason: Reason }))
+    .input(
+      z
+        .object({ id: z.uuid(), reason: Reason.optional(), lostReasonId: z.uuid().optional() })
+        .refine((value) => value.reason !== undefined || value.lostReasonId !== undefined, {
+          message: "Say why: give a lost reason or some words.",
+        }),
+    )
     .output(Deal)
     .handler(async ({ input, context }) => {
       requirePermission(context, "deal.lose");
       const lost = await context.inWorkspace(async (tx) => {
         const row = await dealForWork(tx, context, input.id);
         refuseIfStarted(row);
+        let reasonName: string | undefined;
+        if (input.lostReasonId) {
+          const [found] = await tx
+            .select({ name: lostReason.name })
+            .from(lostReason)
+            .where(and(eq(lostReason.id, input.lostReasonId), isNull(lostReason.archivedAt)));
+          if (!found) {
+            throw new ORPCError("BAD_REQUEST", { message: "No such lost reason." });
+          }
+          reasonName = found.name;
+        }
         await tx
           .update(deal)
-          .set({ stage: "lost", closedAt: new Date(), closedReason: input.reason })
+          .set({
+            stageId: await endStage(tx, "lost"),
+            outcome: "lost",
+            closedAt: new Date(),
+            closedReason: input.reason ?? reasonName ?? null,
+            lostReasonId: input.lostReasonId ?? null,
+          })
           .where(eq(deal.id, input.id));
         return oneDeal(tx, context, input.id);
       });
       await announceDeal(context, input.id);
       return lost;
+    }),
+};
+
+// ---------------------------------------------------------------------------------------------
+// The board's stages and the lost reasons (pipeline.configure)
+
+const StageName = z.string().trim().min(1).max(60);
+const Probability = z.number().int().min(0).max(100);
+
+/** The board's stages in order, won and lost last, and the lost reasons. */
+async function pipelineOf(tx: Transaction) {
+  const stages = await tx
+    .select({
+      id: pipelineStage.id,
+      name: pipelineStage.name,
+      kind: pipelineStage.kind,
+      probability: pipelineStage.probability,
+      position: pipelineStage.position,
+      dealCount: sql<number>`(select count(*)::int from ${deal} where ${deal.stageId} = ${pipelineStage.id})`,
+    })
+    .from(pipelineStage)
+    .where(isNull(pipelineStage.archivedAt))
+    .orderBy(
+      sql`case ${pipelineStage.kind} when 'open' then 0 when 'won' then 1 else 2 end`,
+      asc(pipelineStage.position),
+    );
+  const reasons = await tx
+    .select({ id: lostReason.id, name: lostReason.name })
+    .from(lostReason)
+    .where(isNull(lostReason.archivedAt))
+    .orderBy(asc(lostReason.position), asc(lostReason.createdAt));
+  return { stages, lostReasons: reasons };
+}
+
+const Pipeline = z.object({
+  stages: z.array(Stage),
+  lostReasons: z.array(ReasonRef),
+  /** May edit the stages and lost reasons (pipeline.configure). */
+  canConfigure: z.boolean(),
+});
+
+/** Work done once pipeline.configure is checked: it sees every deal, to move them off a stage. */
+const configuring = <T>(context: ApiContext & Caller, fn: (tx: Transaction) => Promise<T>) => {
+  requirePermission(context, "pipeline.configure");
+  return context.database.withWorkspace(context.workspaceId, fn, {
+    membershipId: context.membership.id,
+  });
+};
+
+async function announcePipeline(context: ApiContext & Caller) {
+  await announce(context, {
+    type: "sales.changed",
+    workspaceId: context.workspaceId,
+    what: "pipeline",
+  });
+}
+
+export const pipelineProcedures = {
+  /** The board's stages, open ones in order then won and lost, and the lost reasons. */
+  get: teamProcedure
+    .route({ method: "GET", path: "/pipeline", summary: "The board's stages and lost reasons" })
+    .output(Pipeline)
+    .handler(async ({ context }) => {
+      requirePermission(context, "deal.view.own");
+      const found = await context.inWorkspace(pipelineOf);
+      return { ...found, canConfigure: can(context, "pipeline.configure") };
+    }),
+
+  /**
+   * Sets the open stages, in order: each kept one by `id`, a new one without. An open stage left
+   * out is archived; its deals move to `moveDealsTo[its id]`, one of the stages kept, or the call
+   * is refused. Won and lost stay, and may be renamed. Needs pipeline.configure.
+   */
+  saveStages: teamProcedure
+    .route({ method: "POST", path: "/pipeline/stages", summary: "Edit the board's stages" })
+    .input(
+      z.object({
+        open: z
+          .array(z.object({ id: z.uuid().optional(), name: StageName, probability: Probability }))
+          .min(1, "Keep at least one open stage.")
+          .max(20),
+        wonName: StageName.optional(),
+        lostName: StageName.optional(),
+        moveDealsTo: z.record(z.uuid(), z.uuid()).default({}),
+      }),
+    )
+    .output(Pipeline)
+    .handler(async ({ input, context }) => {
+      const saved = await configuring(context, async (tx) => {
+        const current = await tx
+          .select({ id: pipelineStage.id, kind: pipelineStage.kind })
+          .from(pipelineStage)
+          .where(isNull(pipelineStage.archivedAt));
+        const openIds = new Set(current.filter((one) => one.kind === "open").map((one) => one.id));
+        const kept = input.open.flatMap((one) => (one.id ? [one.id] : []));
+        if (kept.some((id) => !openIds.has(id)) || new Set(kept).size !== kept.length) {
+          throw new ORPCError("BAD_REQUEST", {
+            message: "Each kept stage is one of the board's open stages, listed once.",
+          });
+        }
+        const names = input.open.map((one) => one.name.toLowerCase());
+        if (new Set(names).size !== names.length) {
+          throw new ORPCError("BAD_REQUEST", { message: "Give each stage its own name." });
+        }
+        const dropped = [...openIds].filter((id) => !kept.includes(id));
+        for (const id of dropped) {
+          const target = input.moveDealsTo[id];
+          const [held] = await tx
+            .select({ n: sql<number>`count(*)::int` })
+            .from(deal)
+            .where(eq(deal.stageId, id));
+          if (held.n > 0) {
+            if (!target || !kept.includes(target)) {
+              throw new ORPCError("CONFLICT", {
+                message: "A stage you removed still has deals: say which kept stage they move to.",
+                data: { stageId: id, deals: held.n },
+              });
+            }
+            await tx.update(deal).set({ stageId: target }).where(eq(deal.stageId, id));
+          }
+        }
+        if (dropped.length > 0) {
+          await tx
+            .update(pipelineStage)
+            .set({ archivedAt: new Date() })
+            .where(inArray(pipelineStage.id, dropped));
+        }
+        for (const [position, one] of input.open.entries()) {
+          if (one.id) {
+            await tx
+              .update(pipelineStage)
+              .set({ name: one.name, probability: one.probability, position })
+              .where(eq(pipelineStage.id, one.id));
+          } else {
+            await tx.insert(pipelineStage).values({
+              workspaceId: context.workspaceId,
+              name: one.name,
+              probability: one.probability,
+              position,
+              kind: "open",
+            });
+          }
+        }
+        const end = input.open.length;
+        for (const [kind, name, offset] of [
+          ["won", input.wonName, 0],
+          ["lost", input.lostName, 1],
+        ] as const) {
+          await tx
+            .update(pipelineStage)
+            .set({ position: end + offset, name: name ?? sql`${pipelineStage.name}` })
+            .where(eq(pipelineStage.kind, kind));
+        }
+        return pipelineOf(tx);
+      });
+      await announcePipeline(context);
+      return { ...saved, canConfigure: true };
+    }),
+
+  /**
+   * Sets the lost reasons, in order: each kept one by `id`, a new one without. One left out is
+   * archived; deals lost for it keep it. Needs pipeline.configure.
+   */
+  saveLostReasons: teamProcedure
+    .route({ method: "POST", path: "/pipeline/lost-reasons", summary: "Edit the lost reasons" })
+    .input(
+      z.object({
+        reasons: z
+          .array(z.object({ id: z.uuid().optional(), name: z.string().trim().min(1).max(80) }))
+          .max(40),
+      }),
+    )
+    .output(Pipeline)
+    .handler(async ({ input, context }) => {
+      const saved = await configuring(context, async (tx) => {
+        const kept = input.reasons.flatMap((one) => (one.id ? [one.id] : []));
+        await tx
+          .update(lostReason)
+          .set({ archivedAt: new Date() })
+          .where(
+            and(
+              isNull(lostReason.archivedAt),
+              kept.length > 0 ? notInArray(lostReason.id, kept) : undefined,
+            ),
+          );
+        for (const [position, one] of input.reasons.entries()) {
+          if (one.id) {
+            const changed = await tx
+              .update(lostReason)
+              .set({ name: one.name, position, archivedAt: null })
+              .where(eq(lostReason.id, one.id))
+              .returning({ id: lostReason.id });
+            if (changed.length === 0) {
+              throw new ORPCError("BAD_REQUEST", { message: "No such lost reason." });
+            }
+          } else {
+            await tx
+              .insert(lostReason)
+              .values({ workspaceId: context.workspaceId, name: one.name, position });
+          }
+        }
+        return pipelineOf(tx);
+      });
+      await announcePipeline(context);
+      return { ...saved, canConfigure: true };
     }),
 };

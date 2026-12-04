@@ -48,7 +48,7 @@ describe("proposals", () => {
       file: new File(["%PDF-1.4 signed"], "sow.pdf"),
     });
     const won = await owner.deal.get({ id: deal.id });
-    expect(won.stage).toBe("won");
+    expect(won.outcome).toBe("won");
     expect(won.closedReason).toBe("Signed: Statement of work: New website");
     // The deal's documents are listed with it.
     expect((await rep.api.document.list({ dealId: deal.id })).map((one) => one.id)).toEqual([

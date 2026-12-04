@@ -24,7 +24,7 @@ import {
   overdueInvoices,
   paymentProcedures,
 } from "./money.ts";
-import { Deal, dealProcedures, loadDeals, overdueDealsOf } from "./pipeline.ts";
+import { Deal, dealProcedures, loadDeals, overdueDealsOf, pipelineProcedures } from "./pipeline.ts";
 import {
   accessFor,
   activeMember,
@@ -266,6 +266,7 @@ export const router = {
   project: projectProcedures,
   task: taskProcedures,
   deal: dealProcedures,
+  pipeline: pipelineProcedures,
   channel: channelProcedures,
   message: messageProcedures,
   money: moneyProcedures,

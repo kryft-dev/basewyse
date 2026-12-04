@@ -5,21 +5,32 @@ export type Deal = Awaited<ReturnType<ApiClient["deal"]["list"]>>[number];
 export type DealPage = Awaited<ReturnType<ApiClient["deal"]["get"]>>;
 export type Stage = Deal["stage"];
 
-export const STAGES = ["lead", "contacted", "proposal", "won", "lost"] as const;
-export const OPEN_STAGES = ["lead", "contacted", "proposal"] as const;
-export type OpenStage = (typeof OPEN_STAGES)[number];
-
-export const stageWords = {
-  lead: "Lead",
-  contacted: "Contacted",
-  proposal: "Proposal",
-  won: "Won",
-  lost: "Lost",
-} as const satisfies Record<Stage, string>;
+export type Pipeline = Awaited<ReturnType<ApiClient["pipeline"]["get"]>>;
+export type BoardStage = Pipeline["stages"][number];
 
 /** A won deal whose project has started stays where it is. */
-export const hasStarted = (deal: Pick<Deal, "stage" | "project">) =>
-  deal.stage === "won" && deal.project !== null;
+export const hasStarted = (deal: Pick<Deal, "outcome" | "project">) =>
+  deal.outcome === "won" && deal.project !== null;
+
+/**
+ * A stage's colours: won green, lost grey, and open stages warming from grey through blue to
+ * orange as they get likelier to win.
+ */
+export function stageTone(stage: Pick<Stage, "kind" | "probability">) {
+  if (stage.kind === "won") {
+    return { backgroundColor: "rgba(43,163,107,0.14)", color: "#1E7A4F", dot: "#2BA36B" };
+  }
+  if (stage.kind === "lost") {
+    return { backgroundColor: "rgba(20,20,22,0.07)", color: "#6B6B73", dot: "rgba(20,20,22,0.18)" };
+  }
+  if (stage.probability >= 50) {
+    return { backgroundColor: "rgba(242,84,45,0.14)", color: "#C2361A", dot: "#F2542D" };
+  }
+  if (stage.probability >= 15) {
+    return { backgroundColor: "rgba(120,170,230,0.22)", color: "#1F4E86", dot: "#5B8FD0" };
+  }
+  return { backgroundColor: "rgba(20,20,22,0.07)", color: "#141416", dot: "rgba(20,20,22,0.3)" };
+}
 
 /**
  * ISO 4217 exponents where they are not 2, as the books keep them (packages/db/src/currencies.ts).

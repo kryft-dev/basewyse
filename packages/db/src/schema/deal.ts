@@ -5,7 +5,6 @@ import {
   date,
   foreignKey,
   index,
-  pgEnum,
   pgTable,
   text,
   timestamp,
@@ -15,14 +14,9 @@ import {
 
 import { membership, workspace } from "./auth.ts";
 import { company, project } from "./project.ts";
+import { lostReason, pipelineStage } from "./sales.ts";
+import type { StageKind } from "./sales.ts";
 import { currentMembershipId, forStaff, inWorkspace, notForClients, scopeOf } from "./rls.ts";
-
-/**
- * Where a deal is (CONTEXT.md, Deal): lead, contacted, proposal, then won or lost. The glossary
- * fixes the stages, so they are an enum rather than rows each workspace configures.
- */
-export const dealStage = pgEnum("deal_stage", ["lead", "contacted", "proposal", "won", "lost"]);
-export type DealStage = (typeof dealStage.enumValues)[number];
 
 /** Work being pursued with a company (CONTEXT.md). Winning it offers to create the project. */
 export const deal = pgTable(
@@ -41,7 +35,12 @@ export const deal = pgTable(
     currency: text("currency").default("USD").notNull(),
     /** The member pursuing it. Actors are memberships (ADR 0002). */
     ownerId: uuid("owner_id").notNull(),
-    stage: dealStage("stage").default("lead").notNull(),
+    /** The workspace's own stage the deal is in (pipeline_stage). */
+    stageId: uuid("stage_id").notNull(),
+    /** Open, won or lost: always its stage's kind, which the foreign key below enforces. */
+    outcome: text("outcome").$type<StageKind>().default("open").notNull(),
+    /** One of the workspace's lost reasons, besides the words in `closedReason`. */
+    lostReasonId: uuid("lost_reason_id"),
     expectedCloseOn: date("expected_close_on", { mode: "string" }),
     description: text("description").default("").notNull(),
     /** Why it was won or lost. A lost deal always has one. */
@@ -58,13 +57,24 @@ export const deal = pgTable(
   },
   (t) => [
     unique("deal_workspace_id_key").on(t.workspaceId, t.id),
-    index("deal_workspace_stage_idx").on(t.workspaceId, t.stage),
-    index("deal_workspace_owner_idx").on(t.workspaceId, t.ownerId, t.stage),
+    index("deal_workspace_outcome_idx").on(t.workspaceId, t.outcome),
+    index("deal_workspace_owner_idx").on(t.workspaceId, t.ownerId, t.outcome),
     index("deal_workspace_company_idx").on(t.workspaceId, t.companyId),
     check("deal_currency_check", sql`${t.currency} ~ '^[A-Z]{3}$'`),
     check("deal_value_check", sql`${t.valueMinor} >= 0`),
-    check("deal_lost_reason_check", sql`${t.stage} <> 'lost' or ${t.closedReason} is not null`),
-    check("deal_project_when_won_check", sql`${t.projectId} is null or ${t.stage} = 'won'`),
+    check("deal_lost_reason_check", sql`${t.outcome} <> 'lost' or ${t.closedReason} is not null`),
+    check("deal_project_when_won_check", sql`${t.projectId} is null or ${t.outcome} = 'won'`),
+    index("deal_workspace_stage_id_idx").on(t.workspaceId, t.stageId),
+    foreignKey({
+      name: "deal_stage_fk",
+      columns: [t.workspaceId, t.stageId, t.outcome],
+      foreignColumns: [pipelineStage.workspaceId, pipelineStage.id, pipelineStage.kind],
+    }),
+    foreignKey({
+      name: "deal_lost_reason_fk",
+      columns: [t.workspaceId, t.lostReasonId],
+      foreignColumns: [lostReason.workspaceId, lostReason.id],
+    }),
     foreignKey({
       name: "deal_company_fk",
       columns: [t.workspaceId, t.companyId],

@@ -9,8 +9,8 @@ import { Sheet } from "@/components/sheet";
 import { StagePill } from "@/components/stage-pill";
 import { describeError } from "@/lib/api";
 import type { ApiClient } from "@/lib/api";
-import { formatDay, formatMoney, hasStarted, OPEN_STAGES, stageWords } from "@/lib/deals";
-import type { DealPage, OpenStage } from "@/lib/deals";
+import { formatDay, formatMoney, hasStarted } from "@/lib/deals";
+import type { DealPage, Pipeline } from "@/lib/deals";
 import { useInbox } from "@/lib/inbox";
 import { useLiveQuery } from "@/lib/live-query";
 import { useSession } from "@/lib/session";
@@ -24,13 +24,24 @@ type Mode = "actions" | "win" | "lose";
  */
 export default function DealSheet() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const page = useLiveQuery(useCallback((client: ApiClient) => client.deal.get({ id }), [id]));
-  const deal = page.data;
+  const page = useLiveQuery(
+    useCallback(
+      async (client: ApiClient) => {
+        const [deal, pipeline] = await Promise.all([
+          client.deal.get({ id }),
+          client.pipeline.get(),
+        ]);
+        return { deal, pipeline };
+      },
+      [id],
+    ),
+  );
+  const deal = page.data?.deal;
 
   return (
     <Sheet title={deal?.title ?? "Deal"}>
-      {deal ? (
-        <DealActions deal={deal} reload={page.reload} />
+      {deal && page.data ? (
+        <DealActions deal={deal} pipeline={page.data.pipeline} reload={page.reload} />
       ) : page.error ? (
         <Text style={styles.error}>{page.error}</Text>
       ) : (
@@ -40,11 +51,20 @@ export default function DealSheet() {
   );
 }
 
-function DealActions({ deal, reload }: { deal: DealPage; reload: () => void }) {
+function DealActions({
+  deal,
+  pipeline,
+  reload,
+}: {
+  deal: DealPage;
+  pipeline: Pipeline;
+  reload: () => void;
+}) {
   const { api } = useSession();
   const { membershipId } = useInbox();
   const [mode, setMode] = useState<Mode>("actions");
   const [reason, setReason] = useState("");
+  const [reasonId, setReasonId] = useState<string | null>(null);
   const [startProject, setStartProject] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -78,13 +98,13 @@ function DealActions({ deal, reload }: { deal: DealPage; reload: () => void }) {
       </View>
       <Text style={styles.meta} numberOfLines={2}>
         {deal.company.name} · {deal.owner.name}
-        {deal.expectedCloseOn && !(deal.stage === "won" || deal.stage === "lost")
+        {deal.expectedCloseOn && deal.outcome === "open"
           ? ` · ${deal.overdue ? "overdue since" : "closes"} ${formatDay(deal.expectedCloseOn)}`
           : ""}
       </Text>
       {deal.closedReason ? (
         <Text style={styles.reason}>
-          {deal.stage === "won" ? "Won: " : "Lost: "}
+          {deal.outcome === "won" ? "Won: " : "Lost: "}
           {deal.closedReason}
         </Text>
       ) : null}
@@ -95,8 +115,31 @@ function DealActions({ deal, reload }: { deal: DealPage; reload: () => void }) {
     return (
       <>
         {summary}
+        {pipeline.lostReasons.length > 0 ? (
+          <View style={styles.chips} accessibilityRole="radiogroup">
+            {pipeline.lostReasons.map((one) => {
+              const current = reasonId === one.id;
+              return (
+                <Pressable
+                  key={one.id}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: current }}
+                  onPress={() => {
+                    setReasonId(current ? null : one.id);
+                    setError(null);
+                  }}
+                  style={[styles.chip, current ? styles.chipOn : null]}
+                >
+                  <Text style={[styles.chipText, current ? styles.chipTextOn : null]}>
+                    {one.name}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
         <Field
-          label="Why was it lost?"
+          label={pipeline.lostReasons.length > 0 ? "In a few words (optional)" : "Why was it lost?"}
           value={reason}
           onChangeText={(text) => {
             setReason(text);
@@ -111,13 +154,18 @@ function DealActions({ deal, reload }: { deal: DealPage; reload: () => void }) {
           label="Mark as lost"
           busy={busy === "lose"}
           onPress={() => {
-            if (!reason.trim()) {
+            if (!reason.trim() && !reasonId) {
               setError("Say why, so the next deal goes better.");
               return;
             }
             void act(
               "lose",
-              (client) => client.deal.lose({ id: deal.id, reason: reason.trim() }),
+              (client) =>
+                client.deal.lose({
+                  id: deal.id,
+                  reason: reason.trim() || undefined,
+                  lostReasonId: reasonId ?? undefined,
+                }),
               true,
             );
           }}
@@ -128,7 +176,7 @@ function DealActions({ deal, reload }: { deal: DealPage; reload: () => void }) {
   }
 
   if (mode === "win") {
-    const alreadyWon = deal.stage === "won";
+    const alreadyWon = deal.outcome === "won";
     return (
       <>
         {summary}
@@ -193,28 +241,33 @@ function DealActions({ deal, reload }: { deal: DealPage; reload: () => void }) {
       {summary}
       {started ? null : (
         <View style={styles.stages}>
-          <Text style={styles.label}>
-            {deal.stage === "won" || deal.stage === "lost" ? "Reopen in" : "Move to"}
-          </Text>
+          <Text style={styles.label}>{deal.outcome === "open" ? "Move to" : "Reopen in"}</Text>
           <View style={styles.chips} accessibilityRole="radiogroup">
-            {OPEN_STAGES.map((stage: OpenStage) => {
-              const current = deal.stage === stage;
+            {pipeline.stages.flatMap((stage) => {
+              if (stage.kind !== "open") {
+                return [];
+              }
+              const current = deal.stage.id === stage.id;
               return (
                 <Pressable
-                  key={stage}
+                  key={stage.id}
                   accessibilityRole="radio"
-                  accessibilityState={{ checked: current, busy: busy === stage }}
+                  accessibilityState={{ checked: current, busy: busy === stage.id }}
                   disabled={current || busy !== null}
                   onPress={() =>
-                    void act(stage, (client) => client.deal.move({ id: deal.id, stage }), false)
+                    void act(
+                      stage.id,
+                      (client) => client.deal.move({ id: deal.id, stageId: stage.id }),
+                      false,
+                    )
                   }
                   style={[styles.chip, current ? styles.chipOn : null]}
                 >
-                  {busy === stage ? (
+                  {busy === stage.id ? (
                     <ActivityIndicator size="small" color={colors.ink} />
                   ) : (
                     <Text style={[styles.chipText, current ? styles.chipTextOn : null]}>
-                      {stageWords[stage]}
+                      {stage.name}
                     </Text>
                   )}
                 </Pressable>
@@ -224,7 +277,7 @@ function DealActions({ deal, reload }: { deal: DealPage; reload: () => void }) {
         </View>
       )}
       {error ? <Text style={styles.error}>{error}</Text> : null}
-      {deal.stage !== "won" ? (
+      {deal.outcome !== "won" ? (
         <Button
           label="Mark as won"
           icon={<Icon name="check" size={20} strokeWidth={2.2} />}
@@ -234,7 +287,7 @@ function DealActions({ deal, reload }: { deal: DealPage; reload: () => void }) {
           }}
         />
       ) : null}
-      {deal.stage === "won" && offerProject ? (
+      {deal.outcome === "won" && offerProject ? (
         <Button
           label="Start the project"
           icon={<Icon name="projects" size={20} />}
@@ -253,7 +306,7 @@ function DealActions({ deal, reload }: { deal: DealPage; reload: () => void }) {
           }}
         />
       ) : null}
-      {!started && deal.stage !== "lost" ? (
+      {!started && deal.outcome !== "lost" ? (
         <Button
           variant="glass"
           label="Mark as lost"

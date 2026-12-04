@@ -190,6 +190,7 @@ describe("row-level security for staff", () => {
             workspaceId: ws.id,
             companyId: oro.id,
             title: "Not mine",
+            stageId: deals.sanasDeal.stage.id,
             ownerId,
             createdById: sana.id,
           }),

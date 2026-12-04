@@ -532,7 +532,7 @@ describe("the access matrix for client members", () => {
       ["deal.get", () => errorCode(api.deal.get({ id: deal }))],
       ["deal.create", () => errorCode(api.deal.create({ title: "Mine", companyId: f.x.id }))],
       ["deal.update", () => errorCode(api.deal.update({ id: deal, title: "Mine" }))],
-      ["deal.move", () => errorCode(api.deal.move({ id: deal, stage: "contacted" }))],
+      ["deal.move", () => errorCode(api.deal.move({ id: deal, stageId: deal }))],
       ["deal.win", () => errorCode(api.deal.win({ id: deal }))],
       ["deal.lose", () => errorCode(api.deal.lose({ id: deal, reason: "Mine" }))],
       ["channel.list", () => errorCode(api.channel.list())],
@@ -827,6 +827,13 @@ describe("the access matrix for client members", () => {
         () => errorCode(api.ledger.import.journal({ files: [{ name: "x.journal", text: "" }] })),
       ],
       // FINANCE-MATRIX-END
+      ["pipeline.get", () => errorCode(api.pipeline.get())],
+      [
+        "pipeline.saveStages",
+        () => errorCode(api.pipeline.saveStages({ open: [{ name: "Mine", probability: 1 }] })),
+      ],
+      ["pipeline.saveLostReasons", () => errorCode(api.pipeline.saveLostReasons({ reasons: [] }))],
+      // SALES-MATRIX-END
       // Last: signing up switches the active workspace to the new one.
       ["workspace.create", () => errorCode(api.workspace.create({ name: "Mia's own" }))],
     ]);

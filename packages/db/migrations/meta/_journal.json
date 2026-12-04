@@ -176,6 +176,20 @@
       "when": 1796393949334,
       "tag": "0024_targets",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796396561555,
+      "tag": "0025_deal_stages",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796396585933,
+      "tag": "0026_drop_fixed_stages",
+      "breakpoints": true
     }
   ]
 }

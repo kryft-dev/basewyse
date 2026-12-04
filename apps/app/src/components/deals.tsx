@@ -35,39 +35,44 @@ import { useMembershipId } from "./tasks.tsx";
 export type Deal = Awaited<ReturnType<ApiClient["deal"]["list"]>>[number];
 export type Stage = Deal["stage"];
 
-export const STAGES = ["lead", "contacted", "proposal", "won", "lost"] as const;
-export const OPEN_STAGES = ["lead", "contacted", "proposal"] as const;
-export type OpenStage = (typeof OPEN_STAGES)[number];
-export const stageWords = {
-  lead: "Lead",
-  contacted: "Contacted",
-  proposal: "Proposal",
-  won: "Won",
-  lost: "Lost",
-} as const satisfies Record<Stage, string>;
+export type BoardStage = Awaited<ReturnType<ApiClient["pipeline"]["get"]>>["stages"][number];
 
-export const isOpenStage = (stage: Stage): stage is OpenStage =>
-  stage === "lead" || stage === "contacted" || stage === "proposal";
+/** The board's stages and lost reasons (pipeline.get), shared by every view of the pipeline. */
+export function usePipeline() {
+  return useQuery(orpc.pipeline.get.queryOptions());
+}
 
 /** A won deal whose project has started stays where it is. */
-export const hasStarted = (deal: Pick<Deal, "stage" | "project">) =>
-  deal.stage === "won" && deal.project !== null;
+export const hasStarted = (deal: Pick<Deal, "outcome" | "project">) =>
+  deal.outcome === "won" && deal.project !== null;
 
-const tones = {
-  lead: "bg-[rgb(20_20_22/0.07)] text-ink",
-  contacted: "bg-[rgb(120_170_230/0.22)] text-[#1F4E86]",
-  proposal: "bg-[rgb(242_84_45/0.14)] text-accent-ink",
-  won: "bg-[rgb(43_163_107/0.14)] text-[#1E7A4F]",
-  lost: "bg-[rgb(20_20_22/0.07)] text-muted",
-} as const satisfies Record<Stage, string>;
+/**
+ * A stage's tone: won green, lost grey, and open stages warming from grey through blue to orange
+ * as they get likelier to win.
+ */
+export function stageTone(stage: Pick<Stage, "kind" | "probability">) {
+  if (stage.kind === "won") {
+    return { pill: "bg-[rgb(43_163_107/0.14)] text-[#1E7A4F]", dot: "bg-[#2BA36B]" };
+  }
+  if (stage.kind === "lost") {
+    return { pill: "bg-[rgb(20_20_22/0.07)] text-muted", dot: "bg-[rgb(20_20_22/0.18)]" };
+  }
+  if (stage.probability >= 50) {
+    return { pill: "bg-[rgb(242_84_45/0.14)] text-accent-ink", dot: "bg-accent" };
+  }
+  if (stage.probability >= 15) {
+    return { pill: "bg-[rgb(120_170_230/0.22)] text-[#1F4E86]", dot: "bg-[#5B8FD0]" };
+  }
+  return { pill: "bg-[rgb(20_20_22/0.07)] text-ink", dot: "bg-[rgb(20_20_22/0.3)]" };
+}
 
 /** A deal's stage as a small rounded pill. */
 export function StagePill({ stage }: { stage: Stage }) {
   return (
     <span
-      className={`inline-flex h-6 items-center rounded-full px-2.5 text-xs font-semibold ${tones[stage]}`}
+      className={`inline-flex h-6 items-center rounded-full px-2.5 text-xs font-semibold ${stageTone(stage).pill}`}
     >
-      {stageWords[stage]}
+      {stage.name}
     </span>
   );
 }
@@ -220,7 +225,9 @@ function CloseDealForm({
   });
   const companyProjects = page.data?.companyProjects ?? [];
   const me = useMembershipId();
-  const alreadyWon = deal.stage === "won";
+  const alreadyWon = deal.outcome === "won";
+  const reasons = usePipeline().data?.lostReasons ?? [];
+  const [reasonId, setReasonId] = useState<string | null>(null);
   const [reason, setReason] = useState(alreadyWon ? (deal.closedReason ?? "") : "");
   const [projectMode, setProjectMode] = useState<ProjectMode>(offerProject ? "create" : "none");
   const [projectName, setProjectName] = useState(deal.title);
@@ -232,7 +239,15 @@ function CloseDealForm({
     setError(null);
     try {
       if (mode === "lose") {
-        await client.deal.lose({ id: deal.id, reason: reason.trim() });
+        if (!reasonId && !reason.trim()) {
+          setError("Choose a reason or say why.");
+          return;
+        }
+        await client.deal.lose({
+          id: deal.id,
+          reason: reason.trim() || undefined,
+          lostReasonId: reasonId ?? undefined,
+        });
       } else {
         const project =
           !offerProject || projectMode === "none"
@@ -268,13 +283,36 @@ function CloseDealForm({
         </DialogClose>
       </div>
 
+      {mode === "lose" && reasons.length > 0 && (
+        <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Lost reason">
+          {reasons.map((one) => (
+            <label
+              key={one.id}
+              className="inline-flex h-9 cursor-pointer items-center rounded-full bg-[rgb(20_20_22/0.05)] px-3.5 text-sm font-semibold text-muted has-[:checked]:bg-ink has-[:checked]:text-white has-[:focus-visible]:shadow-[var(--bw-focus)]"
+            >
+              <input
+                type="radio"
+                name="lost-reason"
+                className="sr-only"
+                checked={reasonId === one.id}
+                onChange={() => setReasonId(one.id)}
+              />
+              {one.name}
+            </label>
+          ))}
+        </div>
+      )}
       {!alreadyWon && (
         <Field>
           <FieldLabel className="label">
-            {mode === "lose" ? "Why was it lost?" : "Why did we win it? (optional)"}
+            {mode === "lose"
+              ? reasons.length > 0
+                ? "In a few words (optional)"
+                : "Why was it lost?"
+              : "Why did we win it? (optional)"}
           </FieldLabel>
           <Input
-            required={mode === "lose"}
+            required={mode === "lose" && reasons.length === 0}
             maxLength={500}
             value={reason}
             onValueChange={(value) => setReason(value)}
@@ -418,6 +456,9 @@ export function MoveMenu({
   trigger: ReactNode;
   triggerClassName: string;
 }) {
+  const stages = usePipeline().data?.stages ?? [];
+  const won = stages.find((one) => one.kind === "won");
+  const lost = stages.find((one) => one.kind === "lost");
   return (
     <Menu>
       <MenuTrigger className={triggerClassName} aria-label={`Move “${deal.title}”`}>
@@ -434,32 +475,32 @@ export function MoveMenu({
           <MenuGroupLabel className="px-3 pt-2 pb-1.5 text-[13px] font-semibold text-muted">
             Move to
           </MenuGroupLabel>
-          {OPEN_STAGES.flatMap((stage) =>
-            stage === deal.stage
+          {stages.flatMap((stage) =>
+            stage.kind !== "open" || stage.id === deal.stage.id
               ? []
               : [
                   <MenuItem
-                    key={stage}
-                    value={stage}
+                    key={stage.id}
+                    value={stage.id}
                     className="menu-item"
                     onSelect={() => onMove(stage)}
                   >
-                    {stageWords[stage]}
+                    {stage.name}
                   </MenuItem>,
                 ],
           )}
         </MenuGroup>
         <MenuSeparator className="mx-2 my-1 h-px bg-[var(--bw-line)]" />
-        {deal.stage !== "won" && (
-          <MenuItem value="won" className="menu-item" onSelect={() => onMove("won")}>
+        {won && deal.outcome !== "won" && (
+          <MenuItem value="won" className="menu-item" onSelect={() => onMove(won)}>
             <Icon name="check" size={15} />
-            Won…
+            {won.name}…
           </MenuItem>
         )}
-        {deal.stage !== "lost" && (
-          <MenuItem value="lost" className="menu-item" onSelect={() => onMove("lost")}>
+        {lost && deal.outcome !== "lost" && (
+          <MenuItem value="lost" className="menu-item" onSelect={() => onMove(lost)}>
             <Icon name="close" size={15} />
-            Lost…
+            {lost.name}…
           </MenuItem>
         )}
       </MenuContent>
@@ -474,26 +515,36 @@ export function MoveMenu({
 export function useMoveDeal(ask: (closing: NonNullable<Closing>) => void) {
   const queryClient = useQueryClient();
   const move = useMutation({
-    mutationFn: (input: { id: string; stage: OpenStage }) => client.deal.move(input),
+    mutationFn: (input: { id: string; stage: Stage }) =>
+      client.deal.move({ id: input.id, stageId: input.stage.id }),
     onMutate: async ({ id, stage }) => {
       const key = orpc.deal.list.queryKey();
       await queryClient.cancelQueries({ queryKey: key });
       queryClient.setQueryData(key, (old) =>
         old?.map((one) =>
-          one.id === id ? { ...one, stage, closedAt: null, closedReason: null } : one,
+          one.id === id
+            ? {
+                ...one,
+                stage,
+                outcome: "open" as const,
+                closedAt: null,
+                closedReason: null,
+                lostReason: null,
+              }
+            : one,
         ),
       );
     },
     onSettled: () => queryClient.invalidateQueries(),
   });
   return (deal: Deal, stage: Stage) => {
-    if (stage === deal.stage || hasStarted(deal)) {
+    if (stage.id === deal.stage.id || hasStarted(deal)) {
       return;
     }
-    if (isOpenStage(stage)) {
+    if (stage.kind === "open") {
       move.mutate({ id: deal.id, stage });
     } else {
-      ask({ mode: stage === "won" ? "win" : "lose", deal });
+      ask({ mode: stage.kind === "won" ? "win" : "lose", deal });
     }
   };
 }
@@ -519,7 +570,7 @@ export function OverdueDeals({ deals }: { deals: ReadonlyArray<Deal> }) {
               <span aria-hidden="true" className="size-2.5 rounded-full bg-accent" />
               <span className="flex min-w-0 flex-col gap-[3px]">
                 <span className="truncate text-xs font-semibold text-muted">
-                  {deal.company.name} · {stageWords[deal.stage]}
+                  {deal.company.name} · {deal.stage.name}
                 </span>
                 <span className="truncate text-[15px] font-semibold">{deal.title}</span>
                 <span className="text-[13px] text-accent-ink" suppressHydrationWarning>

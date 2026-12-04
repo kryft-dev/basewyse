@@ -9,6 +9,16 @@ export type WorkspaceEvent =
   | { type: "project.changed"; workspaceId: string; projectId: string }
   | { type: "company.changed"; workspaceId: string; companyId: string }
   | { type: "deal.changed"; workspaceId: string; dealId: string }
+  /**
+   * Sales setup or records changed: the stages, lost reasons, sources or settings (`pipeline`),
+   * a lead and its outreach (`lead`, with its id), or commission rules (`commission`).
+   */
+  | {
+      type: "sales.changed";
+      workspaceId: string;
+      what: "pipeline" | "lead" | "commission";
+      leadId?: string;
+    }
   /** A document changed: drafted, edited, sent, signed, executed, voided. */
   | { type: "document.changed"; workspaceId: string; documentId: string }
   /** The hub also closes the removed member's own sockets when it delivers this. */

@@ -177,3 +177,12 @@ export async function roleNames(api: ReturnType<typeof clientFor>) {
   const me = await api.me();
   return (me.membership?.roles ?? []).map((one) => one.name).toSorted();
 }
+
+/** The id of the stage called `name` on the caller's board. */
+export async function stageNamed(api: ReturnType<typeof clientFor>, name: string) {
+  const found = (await api.pipeline.get()).stages.find((one) => one.name === name);
+  if (!found) {
+    throw new Error(`No stage ${name}`);
+  }
+  return found.id;
+}

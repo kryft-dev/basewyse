@@ -5,20 +5,15 @@ import { Glass } from "@/components/glass";
 import { Icon } from "@/components/icon";
 import { Screen } from "@/components/screen";
 import type { ApiClient } from "@/lib/api";
-import { formatDay, formatMoney, initials, STAGES, stageWords, totalOf } from "@/lib/deals";
+import { formatDay, formatMoney, initials, stageTone, totalOf } from "@/lib/deals";
 import type { Deal } from "@/lib/deals";
 import { useLiveQuery } from "@/lib/live-query";
 import { colors, shadow } from "@/lib/theme";
 
-const loadDeals = (api: ApiClient) => api.deal.list();
-
-const dotColors = {
-  lead: "rgba(20,20,22,0.3)",
-  contacted: "#5B8FD0",
-  proposal: colors.accent,
-  won: "#2BA36B",
-  lost: "rgba(20,20,22,0.18)",
-} as const;
+const loadDeals = async (api: ApiClient) => {
+  const [deals, pipeline] = await Promise.all([api.deal.list(), api.pipeline.get()]);
+  return { deals, stages: pipeline.stages };
+};
 
 /**
  * The Pipeline (CONTEXT.md): deals by stage, as a list for a phone's width. Tap a deal to move it,
@@ -26,8 +21,9 @@ const dotColors = {
  */
 export default function Pipeline() {
   const deals = useLiveQuery(loadDeals);
-  const list = deals.data ?? [];
-  const open = list.filter((deal) => deal.stage !== "won" && deal.stage !== "lost");
+  const list = deals.data?.deals ?? [];
+  const stages = deals.data?.stages ?? [];
+  const open = list.filter((deal) => deal.outcome === "open");
 
   return (
     <Screen
@@ -54,17 +50,17 @@ export default function Pipeline() {
           </Text>
         </Glass>
       ) : (
-        STAGES.map((stage) => {
-          const inStage = list.filter((deal) => deal.stage === stage);
+        stages.map((stage) => {
+          const inStage = list.filter((deal) => deal.stage.id === stage.id);
           if (inStage.length === 0) {
             return null;
           }
           return (
-            <View key={stage} style={styles.group}>
+            <View key={stage.id} style={styles.group}>
               <View style={styles.groupHead} accessibilityRole="header">
-                <View style={[styles.dot, { backgroundColor: dotColors[stage] }]} />
+                <View style={[styles.dot, { backgroundColor: stageTone(stage).dot }]} />
                 <Text style={styles.groupTitle}>
-                  {stageWords[stage]} <Text style={styles.groupCount}>{inStage.length}</Text>
+                  {stage.name} <Text style={styles.groupCount}>{inStage.length}</Text>
                 </Text>
                 <Text style={styles.groupTotal} numberOfLines={1}>
                   {totalOf(inStage)}
@@ -84,13 +80,13 @@ export default function Pipeline() {
 }
 
 function DealRow({ deal, first }: { deal: Deal; first: boolean }) {
-  const closed = deal.stage === "won" || deal.stage === "lost";
+  const closed = deal.outcome !== "open";
   const note =
-    deal.stage === "won"
+    deal.outcome === "won"
       ? deal.project
         ? `Project · ${deal.project.name}`
         : "No project yet"
-      : deal.stage === "lost"
+      : deal.outcome === "lost"
         ? (deal.closedReason ?? "")
         : deal.expectedCloseOn
           ? `${deal.overdue ? "Overdue · " : "Closes "}${formatDay(deal.expectedCloseOn)}`
@@ -98,7 +94,7 @@ function DealRow({ deal, first }: { deal: Deal; first: boolean }) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${deal.title}, ${deal.company.name}, ${formatMoney(deal.valueMinor, deal.currency)}, ${stageWords[deal.stage]}${deal.overdue ? ", overdue" : ""}`}
+      accessibilityLabel={`${deal.title}, ${deal.company.name}, ${formatMoney(deal.valueMinor, deal.currency)}, ${deal.stage.name}${deal.overdue ? ", overdue" : ""}`}
       accessibilityHint="Move it, win it or lose it"
       onPress={() => router.push({ pathname: "/pipeline/[id]", params: { id: deal.id } })}
       style={({ pressed }) => [
@@ -119,7 +115,7 @@ function DealRow({ deal, first }: { deal: Deal; first: boolean }) {
             style={[
               styles.note,
               deal.overdue ? styles.overdue : null,
-              deal.stage === "won" ? styles.wonNote : null,
+              deal.outcome === "won" ? styles.wonNote : null,
             ]}
             numberOfLines={1}
           >
