@@ -79,9 +79,9 @@ function Bar({
   text: string;
 }) {
   return (
-    <div className="grid grid-cols-[minmax(96px,160px)_minmax(0,1fr)_auto] items-center gap-3">
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 sm:grid-cols-[minmax(96px,160px)_minmax(0,1fr)_auto]">
       <span className="truncate text-[14px] font-semibold">{label}</span>
-      <span className="h-3.5 overflow-hidden rounded-full bg-[rgb(20_20_22/0.06)]">
+      <span className="col-span-2 row-start-2 h-3.5 overflow-hidden rounded-full bg-[rgb(20_20_22/0.06)] sm:col-span-1 sm:row-start-auto">
         <span
           className="block h-full rounded-full"
           style={{
@@ -90,7 +90,10 @@ function Bar({
           }}
         />
       </span>
-      <span className="text-[13px] font-semibold text-muted tabular-nums" suppressHydrationWarning>
+      <span
+        className="col-start-2 row-start-1 text-right text-[13px] font-semibold text-muted tabular-nums sm:col-start-auto sm:row-start-auto"
+        suppressHydrationWarning
+      >
         {text}
       </span>
     </div>
@@ -272,7 +275,7 @@ function FunnelCard({ overview }: { overview: Overview }) {
                 text={`${one.reached} reached · ${one.count} now`}
               />
               {one.conversion !== null && (
-                <span className="pl-[min(172px,40%)] text-[12px] text-muted">
+                <span className="text-[12px] text-muted sm:pl-[172px]">
                   ↓ {percent(one.conversion)} went on
                 </span>
               )}
