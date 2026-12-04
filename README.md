@@ -31,6 +31,16 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 
 A one-off `migrate` container applies database migrations as the database owner each time the stack starts; the app itself connects as a role that is not a superuser ([docs/database-roles.md](docs/database-roles.md)). `POSTGRES_PASSWORD` only takes effect when the database is first created; `APP_DATABASE_PASSWORD` can change any time. The app refuses to start while `BETTER_AUTH_SECRET` is still the example value. The API is described in [docs/api.md](docs/api.md), with a live reference at `/api/v1/docs`.
 
+### Put it online
+
+Run it behind a reverse proxy that serves HTTPS, such as Caddy or nginx, and set in `.env`:
+
+- `BETTER_AUTH_URL=https://basewyse.example.com`, the address people open.
+- `TRUST_PROXY=true`, so rate limits see each visitor's address (see `.env.example`).
+- `APP_PORT=127.0.0.1:3000`, so only the proxy reaches the app. Without it, port 3000 is open on every interface.
+
+The proxy must pass WebSocket upgrades on `/api/socket`, or nothing updates live.
+
 ### Upgrade
 
 ```sh
@@ -39,6 +49,21 @@ docker compose up -d --build
 ```
 
 Keep `--build`: without it Docker goes on running the old image. Migrations apply as the stack starts.
+
+### Back up
+
+Everything lives in Postgres. Valkey holds only sessions and short-lived counters, so losing it just signs everyone out.
+
+```sh
+docker compose exec -T postgres pg_dump -U basewyse -Fc basewyse > basewyse.dump
+```
+
+To restore into a new install, start it once with `docker compose up -d --build` so the migrations create the database roles, then:
+
+```sh
+docker compose exec -T postgres pg_restore -U basewyse -d basewyse --clean --if-exists < basewyse.dump
+docker compose restart app
+```
 
 ## Develop
 
