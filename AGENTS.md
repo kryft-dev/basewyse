@@ -44,6 +44,7 @@ vp run -r build                # build every package
 vp run @basewyse/api#smoke     # end-to-end check of a running stack: sign-in via Mailpit, tasks, the socket
 docker compose up -d           # the full stack, built from this checkout every time: app, Postgres, Valkey; mail via SMTP_* in .env (copy .env.example first)
                                # add -f docker-compose.yml -f docker-compose.dev.yml to catch mail in Mailpit instead
+                               # or -f docker-compose.yml -f docker-compose.external-postgres.yml for Neon or any other Postgres
 ```
 
 ## Agent skills

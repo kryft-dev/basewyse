@@ -1,0 +1,21 @@
+# Use your own Postgres, such as Neon, instead of the bundled one, which then never starts:
+#   docker compose -f docker-compose.yml -f docker-compose.external-postgres.yml up -d
+# Set MIGRATION_DATABASE_URL (the owner) and DATABASE_URL (basewyse_server) in .env first;
+# docs/database-roles.md says what each needs. POSTGRES_PASSWORD is then unused.
+
+services:
+  migrate:
+    environment:
+      MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:?Set MIGRATION_DATABASE_URL in .env to your Postgres owner's address}
+    depends_on:
+      postgres: !reset null
+
+  app:
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env to basewyse_server's address on your Postgres}
+    depends_on:
+      postgres: !reset null
+
+  # Only starts if asked for by name with --profile bundled-postgres, which this setup never does.
+  postgres:
+    profiles: ["bundled-postgres"]

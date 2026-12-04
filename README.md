@@ -31,6 +31,16 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
 
 A one-off `migrate` container applies database migrations as the database owner each time the stack starts; the app itself connects as a role that is not a superuser ([docs/database-roles.md](docs/database-roles.md)). `POSTGRES_PASSWORD` only takes effect when the database is first created; `APP_DATABASE_PASSWORD` can change any time. The app refuses to start while `BETTER_AUTH_SECRET` is still the example value. The API is described in [docs/api.md](docs/api.md), with a live reference at `/api/v1/docs`.
 
+### Use your own Postgres, such as Neon
+
+Set `MIGRATION_DATABASE_URL` (the database owner) and `DATABASE_URL` (the `basewyse_server` role, with `APP_DATABASE_PASSWORD`) in `.env`, as [docs/database-roles.md](docs/database-roles.md) describes, then add the external-Postgres file every time you run Compose:
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.external-postgres.yml up -d
+```
+
+The bundled Postgres then never starts, and `POSTGRES_PASSWORD` is not needed. Back up through your provider rather than with the commands below.
+
 ### Put it online
 
 Run it behind a reverse proxy that serves HTTPS, such as Caddy or nginx, and set in `.env`:
