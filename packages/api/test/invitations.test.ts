@@ -351,6 +351,29 @@ describe("Better Auth's own workspace endpoints", () => {
     ).toBe("no error");
   });
 
+  it("hold names, pictures and logos to the API's own rules", async () => {
+    const { ownerHeaders: headers } = await agency();
+    for (const call of [
+      () => auth.api.updateUser({ body: { name: "x".repeat(5000) }, headers }),
+      () => auth.api.updateUser({ body: { image: "javascript:alert(1)" }, headers }),
+      () =>
+        auth.api.createOrganization({
+          body: { name: "Logo", slug: `logo-${crypto.randomUUID()}`, logo: "data:text/html,x" },
+          headers,
+        }),
+      () =>
+        auth.api.createOrganization({
+          body: { name: "y".repeat(5000), slug: `long-${crypto.randomUUID()}` },
+          headers,
+        }),
+    ]) {
+      expect(await statusOf(call())).toBe("BAD_REQUEST");
+    }
+    expect(await statusOf(auth.api.updateUser({ body: { name: "Sana" }, headers }))).toBe(
+      "no error",
+    );
+  });
+
   it("check the workspace a slug names, not the caller's active one", async () => {
     const { owner, ws, join } = await agency();
     const oro = await owner.company.create({ name: "Oro" });

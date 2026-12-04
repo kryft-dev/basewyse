@@ -136,6 +136,27 @@ async function roleOf(db: Database, membershipId: string) {
 
 const text = (value: unknown) => (typeof value === "string" && value ? value : undefined);
 
+/**
+ * What Better Auth's own endpoints may write that the API's procedures also write, held to the
+ * same rules: a name of at most 80 characters, as `setName` and `workspace.create` take, and no
+ * picture, logo or free-form metadata, which nothing checks here (`workspace.update` checks logos).
+ */
+const Name = z.string().trim().min(1).max(80);
+const SHAPES = new Map<string, z.ZodType>([
+  ["/update-user", z.object({ name: Name.optional(), image: z.null().optional() }).loose()],
+  [
+    "/organization/create",
+    z
+      .object({
+        name: Name,
+        slug: z.string().max(80),
+        logo: z.undefined().optional(),
+        metadata: z.undefined().optional(),
+      })
+      .loose(),
+  ],
+]);
+
 /** How a request to Better Auth's workspace endpoints names a workspace, in its body or query. */
 const NamesWorkspace = z.object({
   organizationId: z.unknown().optional(),
@@ -221,6 +242,13 @@ export function createAuth(deps: AuthDeps) {
       // Better Auth's workspace endpoints still find a removed member's row, so they are refused
       // here: a removed member cannot invite, change roles or switch into the workspace.
       before: createAuthMiddleware(async (ctx) => {
+        const shape = SHAPES.get(ctx.path);
+        if (shape && !shape.safeParse(ctx.body ?? {}).success) {
+          throw new APIError("BAD_REQUEST", {
+            message:
+              "Keep names to 80 characters. Set a workspace's logo through the API's workspace.update.",
+          });
+        }
         if (!ctx.path.startsWith("/organization/")) {
           return;
         }
