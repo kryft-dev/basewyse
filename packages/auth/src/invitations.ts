@@ -61,6 +61,7 @@ async function findByToken(db: Database, token: string) {
       status: invitation.status,
       expiresAt: invitation.expiresAt,
       companyId: invitation.companyId,
+      invitedById: invitation.invitedById,
       workspaceName: workspace.name,
       logo: workspace.logo,
       accentColor: workspace.accentColor,
@@ -82,6 +83,37 @@ async function findByToken(db: Database, token: string) {
       ).at(0)?.name ?? null)
     : null;
   return { ...row, companyName };
+}
+
+/**
+ * Whether whoever sent an invite may still invite: an owner or admin of the workspace who has not
+ * been removed. An invite is only as good as its sender, so one sent by someone since removed or
+ * demoted cannot bring them, or anyone, back in.
+ */
+async function senderMayInvite(db: Database, invitedById: string | null) {
+  if (!invitedById) {
+    return false;
+  }
+  const [sender] = await db
+    .select({ role: membership.role, removedAt: membership.removedAt })
+    .from(membership)
+    .where(eq(membership.id, invitedById));
+  return (
+    sender !== undefined &&
+    sender.removedAt === null &&
+    sender.role.split(",").some((one) => ["owner", "admin"].includes(one.trim()))
+  );
+}
+
+/** Where an invite is, counting one whose sender may no longer invite as cancelled. */
+async function stateOf(
+  db: Database,
+  found: { status: string; expiresAt: Date; invitedById: string | null },
+) {
+  const state = inviteState(found);
+  return state === "pending" && !(await senderMayInvite(db, found.invitedById))
+    ? "canceled"
+    : state;
 }
 
 const notValid = () =>
@@ -107,7 +139,7 @@ export function invitationPlugin(options: {
           return ctx.json({
             email: found.email,
             role: found.role,
-            state: inviteState(found),
+            state: await stateOf(db, found),
             company: found.companyName,
             workspace: {
               name: found.workspaceName,
@@ -130,7 +162,7 @@ export function invitationPlugin(options: {
           if (!found) {
             throw notValid();
           }
-          const state = inviteState(found);
+          const state = await stateOf(db, found);
           if (state !== "pending") {
             throw new APIError("CONFLICT", {
               message:

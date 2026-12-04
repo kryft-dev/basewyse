@@ -260,6 +260,35 @@ describe("bringing a removed member back", () => {
     // Their old session works again too: the membership is back.
     expect(await errorCode(sana.api.portal.home())).toBe("no error");
   });
+
+  it("never through an invite they sent themselves before they were removed or demoted", async () => {
+    const { owner, ownerHeaders, ws, join } = await agency();
+    const rogue = await join("rogue", "admin");
+    const spare = address("spare");
+    await rogue.api.invitation.create({ email: spare, role: "admin" });
+    const spareToken = tokenFor(spare);
+    await owner.member.remove({ id: rogue.id });
+    expect(await statusOf(accept(spareToken))).not.toBe("no error");
+    expect(await owner.invitation.list()).toEqual([]);
+
+    const demoted = await join("demoted", "admin");
+    const other = address("other");
+    await demoted.api.invitation.create({ email: other, role: "admin" });
+    await auth.api.updateMemberRole({
+      body: { memberId: demoted.id, role: "staff", organizationId: ws.id },
+      headers: ownerHeaders,
+    });
+    const preview = await auth.api.previewInvite({
+      query: { token: tokenFor(other) },
+      headers: new Headers(),
+    });
+    expect(preview.state).toBe("canceled");
+    expect(await statusOf(accept(tokenFor(other)))).toBe("CONFLICT");
+    // Sent again by someone who may invite, it works.
+    const [pending] = await owner.invitation.list();
+    await owner.invitation.resend({ id: pending.id });
+    expect((await accept(tokenFor(other))).role).toBe("admin");
+  });
 });
 
 describe("Better Auth's own workspace endpoints", () => {

@@ -4,7 +4,14 @@
 // so every message, task, deal and journal entry the person made keeps pointing at them and shows
 // their name. From that moment they reach nothing: `findMembership` leaves them out, so the API
 // answers FORBIDDEN and the socket refuses them, and the hub closes the sockets they have open.
-import { channelMember, membership, projectMember, task, taskAssignee } from "@basewyse/db/schema";
+import {
+  channelMember,
+  invitation,
+  membership,
+  projectMember,
+  task,
+  taskAssignee,
+} from "@basewyse/db/schema";
 import { ORPCError } from "@orpc/server";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -46,6 +53,11 @@ export const removeMember = workspaceProcedure
         .set({ removedAt: sql`now()` })
         .where(eq(membership.id, input.id))
         .returning({ removedAt: membership.removedAt });
+      // The invites they sent die with their access: none of them can bring them back.
+      await tx
+        .update(invitation)
+        .set({ status: "canceled", tokenHash: null })
+        .where(and(eq(invitation.invitedById, input.id), eq(invitation.status, "pending")));
 
       // Then as basewyse_app, under row-level security, like every workspace query.
       await tx.execute(sql`select set_config('app.workspace_id', ${context.workspaceId}, true)`);
