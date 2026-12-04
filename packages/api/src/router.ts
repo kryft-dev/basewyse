@@ -3,8 +3,10 @@ import { ORPCError } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
+import { createGeneralChannel } from "./channels.ts";
+import { channelProcedures, MentionItem, mentionsFor, messageProcedures } from "./chat.ts";
 import { Deal, dealProcedures, loadDeals, overdueDealsOf } from "./pipeline.ts";
-import { authed, staffProcedure } from "./procedures.ts";
+import { authed, findMembership, staffProcedure } from "./procedures.ts";
 import {
   companyProcedures,
   displayName,
@@ -76,6 +78,13 @@ export const router = {
             message: "Could not create the workspace.",
           });
         }
+        // Every workspace starts with a general channel, with its owner in it.
+        const owner = await findMembership(context.database, created.id, context.user.id);
+        if (owner) {
+          await context.database.withWorkspace(created.id, (tx) =>
+            createGeneralChannel(tx, { workspaceId: created.id, membership: owner }),
+          );
+        }
         return { id: created.id, name: created.name, slug: created.slug, role: "owner" };
       }),
 
@@ -114,7 +123,8 @@ export const router = {
   inbox: {
     /**
      * The caller's inbox in the active workspace. Needs you is `items`, open tasks on the caller,
-     * newest first, and `deals`, the caller's open deals past their expected close date.
+     * newest first, `deals`, the caller's open deals past their expected close date, and
+     * `mentions`, messages naming the caller in channels they have not read since.
      * `waitingOnOthers`: open tasks the caller made that are on other people.
      */
     list: staffProcedure
@@ -124,6 +134,7 @@ export const router = {
           membershipId: z.uuid(),
           items: z.array(TaskItem),
           deals: z.array(Deal),
+          mentions: z.array(MentionItem),
           waitingOnOthers: z.array(TaskItem),
         }),
       )
@@ -132,6 +143,7 @@ export const router = {
           membershipId: context.membership.id,
           items: await loadTaskItems(tx, openTasksOn(context.membership.id)),
           deals: await loadDeals(tx, context, overdueDealsOf(context.membership.id)),
+          mentions: await mentionsFor(tx, context),
           waitingOnOthers: await loadTaskItems(tx, waitingOnOthers(tx, context.membership.id)),
         })),
       ),
@@ -143,6 +155,8 @@ export const router = {
   project: projectProcedures,
   task: taskProcedures,
   deal: dealProcedures,
+  channel: channelProcedures,
+  message: messageProcedures,
 };
 
 export type Router = typeof router;

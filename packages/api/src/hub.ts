@@ -1,0 +1,144 @@
+// Fans realtime events out to the sockets on this app instance (ADR 0008), and takes what
+// clients send on theirs. The Nitro socket handler owns the sockets and Valkey; this decides who
+// gets what, so the rule that a channel's events reach only its readers lives here and is tested.
+import { z } from "zod";
+
+import { typingEvent } from "./chat.ts";
+import type { ApiContext } from "./context.ts";
+import type { RealtimeEvent } from "./realtime.ts";
+
+export interface HubPeer {
+  id: string;
+  workspaceId: string;
+  membershipId: string;
+  send: (data: string) => void;
+}
+
+/** A published event, as far as delivering it needs. */
+const Published = z
+  .object({
+    type: z.string(),
+    workspaceId: z.string(),
+    membershipId: z.string().optional(),
+    to: z.array(z.string()).optional(),
+  })
+  .loose();
+
+/** What a client may send on the socket besides `ping`. */
+const ClientMessage = z.object({ type: z.literal("typing"), channelId: z.uuid() });
+
+/** At most one typing event per socket and channel this often; clients send them while keys go down. */
+const TYPING_EVERY = 2000;
+
+export function createHub(options: {
+  database: ApiContext["database"];
+  /** Sends an event to every instance's hub, this one included (Valkey pub/sub in the app). */
+  publish: (event: RealtimeEvent) => Promise<void>;
+}) {
+  const peersByWorkspace = new Map<string, Map<string, HubPeer>>();
+  const lastTyping = new Map<string, number>();
+
+  function sendTo(peer: HubPeer, data: string) {
+    try {
+      peer.send(data);
+    } catch (error) {
+      console.error("Realtime: could not send to a socket", error);
+    }
+  }
+
+  return {
+    add(peer: HubPeer) {
+      const peers = peersByWorkspace.get(peer.workspaceId) ?? new Map<string, HubPeer>();
+      peers.set(peer.id, peer);
+      peersByWorkspace.set(peer.workspaceId, peers);
+    },
+
+    remove(peer: Pick<HubPeer, "id" | "workspaceId">) {
+      const peers = peersByWorkspace.get(peer.workspaceId);
+      peers?.delete(peer.id);
+      if (peers?.size === 0) {
+        peersByWorkspace.delete(peer.workspaceId);
+      }
+      for (const key of lastTyping.keys()) {
+        if (key.startsWith(`${peer.id}:`)) {
+          lastTyping.delete(key);
+        }
+      }
+    },
+
+    /**
+     * Delivers one published event to this instance's sockets. Workspace events go to every
+     * socket in the workspace. Channel events carry `to`, the channel's readers, and go to their
+     * sockets only, without the list; a typing event skips the typist's own sockets.
+     */
+    deliver(raw: string) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        return;
+      }
+      // An event with a malformed address goes to nobody, never to everybody.
+      const result = Published.safeParse(parsed);
+      if (!result.success) {
+        return;
+      }
+      const event = result.data;
+      const peers = peersByWorkspace.get(event.workspaceId);
+      if (!peers) {
+        return;
+      }
+      if (event.to === undefined) {
+        for (const peer of peers.values()) {
+          sendTo(peer, raw);
+        }
+        return;
+      }
+      const to = new Set(event.to);
+      const { to: _addressees, ...rest } = event;
+      const data = JSON.stringify(rest);
+      const typist = rest.type === "typing" ? rest.membershipId : undefined;
+      for (const peer of peers.values()) {
+        if (to.has(peer.membershipId) && peer.membershipId !== typist) {
+          sendTo(peer, data);
+        }
+      }
+    },
+
+    /** Handles text a client sent. Returns the reply to send back, if any. */
+    async receive(peer: HubPeer, text: string): Promise<string | undefined> {
+      if (text === "ping") {
+        return "pong";
+      }
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        return undefined;
+      }
+      const result = ClientMessage.safeParse(parsed);
+      if (!result.success) {
+        return undefined;
+      }
+      const key = `${peer.id}:${result.data.channelId}`;
+      const now = Date.now();
+      if (now - (lastTyping.get(key) ?? 0) < TYPING_EVERY) {
+        return undefined;
+      }
+      lastTyping.set(key, now);
+      // Checked against the database every time: only someone who may post there is typing.
+      const event = await typingEvent(
+        options.database,
+        peer.workspaceId,
+        peer.membershipId,
+        result.data.channelId,
+      );
+      if (event) {
+        await options.publish(event);
+      }
+      return undefined;
+    },
+  };
+}
+
+export type Hub = ReturnType<typeof createHub>;

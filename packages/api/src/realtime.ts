@@ -4,11 +4,25 @@ import type { Redis } from "ioredis";
  * What the realtime socket sends. Events carry ids only, never content, so a client
  * refetches what it needs through the API, where permissions and row-level security apply.
  */
-export type RealtimeEvent =
+export type WorkspaceEvent =
   | { type: "task.changed"; workspaceId: string; taskId: string }
   | { type: "project.changed"; workspaceId: string; projectId: string }
   | { type: "company.changed"; workspaceId: string; companyId: string }
   | { type: "deal.changed"; workspaceId: string; dealId: string };
+
+/**
+ * Chat events (docs/api.md). They name a channel, so they go only to the people who may read it:
+ * `to` lists their memberships, worked out on the server when the event is sent, and the socket
+ * delivers the event to those people's sockets alone, without `to`.
+ */
+export type ChannelEvent = { workspaceId: string; channelId: string; to: Array<string> } & (
+  | { type: "message.created" | "message.updated" | "message.deleted"; messageId: string }
+  | { type: "channel.changed" }
+  | { type: "channel.read" }
+  | { type: "typing"; membershipId: string }
+);
+
+export type RealtimeEvent = WorkspaceEvent | ChannelEvent;
 
 /** The Valkey channel for one workspace. App instances fan events out to their sockets from here (ADR 0008). */
 export const workspaceChannel = (workspaceId: string) => `basewyse:workspace:${workspaceId}`;

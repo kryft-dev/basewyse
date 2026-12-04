@@ -23,6 +23,7 @@ import { and, asc, eq, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 
+import { createProjectChannels } from "./channels.ts";
 import type { ApiContext } from "./context.ts";
 import { doesTheWork, staffProcedure } from "./procedures.ts";
 import type { Caller } from "./work.ts";
@@ -271,6 +272,7 @@ async function projectForWonDeal(
     })
     .returning({ id: project.id });
   const projectId = created.id;
+  await createProjectChannels(tx, caller, { id: projectId, companyId: row.companyId });
   // The winner and the deal's owner run it, as whoever starts a project manages it.
   await put(projectId, caller.membership.id, "manager");
   if (ownerWorks) {

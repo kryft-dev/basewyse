@@ -1,21 +1,28 @@
 // The realtime socket at /api/socket (ADR 0008). Signed-in clients connect and receive
 // id-only events for their active workspace. Events arrive from any app instance through
-// Valkey pub/sub, so this works with many containers.
+// Valkey pub/sub, so this works with many containers. Who gets which event is decided by the
+// hub in @basewyse/api: a channel's events reach only the people who may read it.
 //
 // Authentication is the same as the API: the session cookie, or `Authorization: Bearer <token>`.
 // Who may connect is decided by `authorizeSocket` in @basewyse/api, at the handshake and again
 // every minute while the socket is open.
-import { authorizeSocket, WORKSPACE_CHANNEL_PATTERN } from "@basewyse/api";
+import {
+  authorizeSocket,
+  createHub,
+  valkeyPublisher,
+  WORKSPACE_CHANNEL_PATTERN,
+} from "@basewyse/api";
+import type { Hub } from "@basewyse/api";
 import { getDatabase } from "@basewyse/db";
 import { defineWebSocketHandler } from "nitro";
 import type { Redis } from "ioredis";
 
-import { getPlainAuth, newRedisConnection, trustedOrigins } from "./core.ts";
+import { getPlainAuth, getRedis, newRedisConnection, trustedOrigins } from "./core.ts";
 
 interface Peer {
   id: string;
   request: Request;
-  context: { workspaceId?: unknown };
+  context: { workspaceId?: unknown; membershipId?: unknown };
   send: (data: string) => void;
   close: (code?: number, reason?: string) => void;
 }
@@ -25,7 +32,12 @@ const RECHECK_EVERY = 60_000;
 /** Close code for "your session or membership ended". */
 const POLICY_VIOLATION = 1008;
 
-const peersByWorkspace = new Map<string, Map<string, Peer>>();
+let hub: Hub | undefined;
+function getHub() {
+  hub ??= createHub({ database: getDatabase(), publish: valkeyPublisher(getRedis()).publish });
+  return hub;
+}
+
 const rechecks = new Map<string, ReturnType<typeof setInterval>>();
 let subscriber: Redis | undefined;
 
@@ -35,15 +47,8 @@ function ensureSubscribed() {
   }
   const connection = newRedisConnection();
   subscriber = connection;
-  connection.on("pmessage", (_pattern: string, channel: string, message: string) => {
-    const workspaceId = channel.slice(channel.lastIndexOf(":") + 1);
-    for (const peer of peersByWorkspace.get(workspaceId)?.values() ?? []) {
-      try {
-        peer.send(message);
-      } catch (error) {
-        console.error("Realtime: could not send to a socket", error);
-      }
-    }
+  connection.on("pmessage", (_pattern: string, _channel: string, message: string) => {
+    getHub().deliver(message);
   });
   connection.psubscribe(WORKSPACE_CHANNEL_PATTERN).catch((error: unknown) => {
     console.error("Realtime: could not subscribe to Valkey", error);
@@ -57,6 +62,15 @@ function ensureSubscribed() {
 
 function workspaceOf(peer: Peer) {
   return typeof peer.context.workspaceId === "string" ? peer.context.workspaceId : undefined;
+}
+
+function hubPeer(peer: Peer) {
+  const workspaceId = workspaceOf(peer);
+  const { membershipId } = peer.context;
+  if (!workspaceId || typeof membershipId !== "string") {
+    return undefined;
+  }
+  return { id: peer.id, workspaceId, membershipId, send: (data: string) => peer.send(data) };
 }
 
 function check(headers: Headers, workspaceId?: string) {
@@ -98,21 +112,28 @@ export default defineWebSocketHandler({
   },
 
   open(peer) {
-    const workspaceId = workspaceOf(peer);
-    if (!workspaceId) {
+    const one = hubPeer(peer);
+    if (!one) {
       return;
     }
     ensureSubscribed();
-    const peers = peersByWorkspace.get(workspaceId) ?? new Map<string, Peer>();
-    peers.set(peer.id, peer);
-    peersByWorkspace.set(workspaceId, peers);
-    watch(peer, workspaceId);
-    peer.send(JSON.stringify({ type: "ready", workspaceId }));
+    getHub().add(one);
+    watch(peer, one.workspaceId);
+    peer.send(JSON.stringify({ type: "ready", workspaceId: one.workspaceId }));
   },
 
-  message(peer, message) {
-    if (message.text() === "ping") {
-      peer.send("pong");
+  async message(peer, message) {
+    const one = hubPeer(peer);
+    if (!one) {
+      return;
+    }
+    try {
+      const reply = await getHub().receive(one, message.text());
+      if (reply) {
+        peer.send(reply);
+      }
+    } catch (error) {
+      console.error("Realtime: could not handle a socket message", error);
     }
   },
 
@@ -120,13 +141,8 @@ export default defineWebSocketHandler({
     clearInterval(rechecks.get(peer.id));
     rechecks.delete(peer.id);
     const workspaceId = workspaceOf(peer);
-    if (!workspaceId) {
-      return;
-    }
-    const peers = peersByWorkspace.get(workspaceId);
-    peers?.delete(peer.id);
-    if (peers?.size === 0) {
-      peersByWorkspace.delete(workspaceId);
+    if (workspaceId) {
+      getHub().remove({ id: peer.id, workspaceId });
     }
   },
 });

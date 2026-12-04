@@ -9,6 +9,7 @@
 // - A task with no project is seen by the member who created it, its assignees, owners and admins.
 import type { Transaction } from "@basewyse/db";
 import {
+  channel,
   company,
   membership,
   project,
@@ -38,6 +39,7 @@ import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 
 import type { ApiContext } from "./context.ts";
+import { createProjectChannels } from "./channels.ts";
 import { doesTheWork, staffProcedure } from "./procedures.ts";
 import type { RealtimeEvent } from "./realtime.ts";
 
@@ -119,6 +121,8 @@ const ProjectPage = ProjectSummary.extend({
   canWork: z.boolean(),
   /** May rename it, change its status and say who is on it. */
   canManage: z.boolean(),
+  /** Its channels: internal, and the client channel when it is for a company. */
+  channels: z.array(z.object({ id: z.uuid(), kind: z.enum(["project", "client"]) })),
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -524,8 +528,16 @@ export const projectProcedures = {
           sql`(${task.status} = 'done')`,
           desc(sql`coalesce(${task.completedAt}, ${task.createdAt})`),
         ]);
+        const channels = await tx
+          .select({ id: channel.id, kind: channel.kind })
+          .from(channel)
+          .where(eq(channel.projectId, input.id))
+          .orderBy(asc(channel.kind));
         return {
           ...summary,
+          channels: channels.flatMap((one) =>
+            one.kind === "general" ? [] : [{ id: one.id, kind: one.kind }],
+          ),
           members: members.map((one) => ({
             id: one.id,
             role: one.role,
@@ -569,6 +581,10 @@ export const projectProcedures = {
           projectId: row.id,
           membershipId: context.membership.id,
           role: "manager",
+        });
+        await createProjectChannels(tx, context, {
+          id: row.id,
+          companyId: input.companyId ?? null,
         });
         return row;
       });
