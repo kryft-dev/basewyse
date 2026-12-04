@@ -102,6 +102,11 @@ export const project = pgTable(
     companyId: uuid("company_id"),
     name: text("name").notNull(),
     status: projectStatus("status").default("active").notNull(),
+    /**
+     * Under an NDA: its assets are seen only by the people on it, whatever else they may see,
+     * and never go into chat (docs/adr/0018-production.md).
+     */
+    nda: boolean("nda").default(false).notNull(),
     createdById: uuid("created_by_id").notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

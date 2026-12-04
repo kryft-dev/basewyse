@@ -16,6 +16,7 @@ import { billProcedures, expenseProcedures, subscriptionProcedures } from "./exp
 import { invitationProcedures, listPeople } from "./invitations.ts";
 import { removeMember } from "./members.ts";
 import { portalProcedures } from "./portal.ts";
+import { productionCoreProcedures } from "./production.ts";
 import { invoicePrintLink, portalPrintLink, printProcedures } from "./print.ts";
 import {
   InvoiceSummary,
@@ -293,6 +294,7 @@ export const router = {
   print: printProcedures,
   company: companyProcedures,
   project: projectProcedures,
+  production: productionCoreProcedures,
   task: taskProcedures,
   deal: dealProcedures,
   pipeline: pipelineProcedures,

@@ -70,6 +70,7 @@ import {
   resolution,
   resolutionLink,
 } from "./records.ts";
+import { deliverable, production, productionFormat, productionStage } from "./production.ts";
 import { lead, leadBrief, outreachTouch, salesSettings } from "./outreach.ts";
 import { dealStageLog, lostReason, pipelineStage, salesSource } from "./sales.ts";
 import { task, taskAssignee, taskSequence, taskStatus } from "./task.ts";
@@ -85,6 +86,7 @@ export * from "./expenses.ts";
 export * from "./finance.ts";
 export * from "./money.ts";
 export * from "./parties.ts";
+export * from "./production.ts";
 export * from "./project.ts";
 export * from "./rls.ts";
 export * from "./records.ts";
@@ -110,6 +112,10 @@ export const schema = {
   projectMember,
   projectRole,
   projectStatus,
+  production,
+  productionFormat,
+  productionStage,
+  deliverable,
   task,
   taskAssignee,
   taskSequence,

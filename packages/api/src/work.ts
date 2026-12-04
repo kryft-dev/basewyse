@@ -300,7 +300,7 @@ interface ProjectAccess {
 }
 
 /** What the caller may do on a project. NOT_FOUND when it is not theirs to see. */
-async function projectAccess(
+export async function projectAccess(
   tx: Transaction,
   caller: Caller,
   projectId: string,
