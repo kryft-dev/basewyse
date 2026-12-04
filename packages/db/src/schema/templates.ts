@@ -114,7 +114,7 @@ export const templateFile = pgTable(
     unique("template_file_path_key").on(t.workspaceId, t.path),
     check(
       "template_file_path_check",
-      sql`${t.path} ~ '^(lib|assets|fonts)/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$' and ${t.path} !~ '\\.\\.'`,
+      sql`${t.path} ~ '^(lib|assets|fonts|data)/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$' and ${t.path} !~ '\\.\\.'`,
     ),
     check("template_file_size_check", sql`octet_length(${t.content}) <= 10000000`),
     foreignKey({

@@ -281,6 +281,13 @@
       "when": 1796402447516,
       "tag": "0039_message_attachments",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796404675194,
+      "tag": "0040_template_data_files",
+      "breakpoints": true
     }
   ]
 }

@@ -84,6 +84,35 @@ describe("templates", () => {
     expect(deleted).toMatch(/never changed or deleted/);
   });
 
+  it("keeps data files a template reads, such as the blank party its default names", async () => {
+    const { owner } = await agency("Data files");
+    // Typst evaluates a default even when the argument is given, as a contracts repository's
+    // templates do with a blank party file.
+    const made = await owner.template.create({
+      key: "with_blank",
+      name: "With a blank party",
+      source:
+        '#let render(party: yaml("/data/parties/_blank.yaml")) = [Agreement with #party.name]',
+      fields: [{ key: "party", label: "Party", kind: "party", required: true }],
+    });
+    expect(await errorCode(owner.template.preview({ versionId: made.latestVersionId }))).toBe(
+      "UNPROCESSABLE_CONTENT",
+    );
+    await owner.template.files.put({
+      path: "data/parties/_blank.yaml",
+      file: new Blob(['{"name": "[Name]"}']),
+    });
+    expect(await isPdf(await owner.template.preview({ versionId: made.latestVersionId }))).toBe(
+      true,
+    );
+    // The legal profile and the filled fields are Basewyse's own, written for each document.
+    for (const path of ["data/company.yaml", "data/basewyse.json", "data/../lib/x.typ"]) {
+      expect(await errorCode(owner.template.files.put({ path, file: new Blob(["{}"]) }))).toBe(
+        "BAD_REQUEST",
+      );
+    }
+  });
+
   it("explains a Typst error instead of failing", async () => {
     const { owner } = await agency("Broken");
     const made = await owner.template.create({

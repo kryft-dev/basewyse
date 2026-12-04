@@ -105,8 +105,13 @@ const FilePath = z
   .string()
   .trim()
   .regex(
-    /^(lib|assets|fonts)\/[A-Za-z0-9_.-]+(\/[A-Za-z0-9_.-]+)*$/,
-    "Template files go under lib/, assets/ or fonts/.",
+    /^(lib|assets|fonts|data)\/[A-Za-z0-9_.-]+(\/[A-Za-z0-9_.-]+)*$/,
+    "Template files go under lib/, assets/, fonts/ or data/.",
+  )
+  // Every rendering writes these itself, from Records and the document (render.ts).
+  .refine(
+    (path) => path !== "data/company.yaml" && path !== "data/basewyse.json",
+    "data/company.yaml and data/basewyse.json are written by Basewyse for each document.",
   )
   .refine((path) => !path.includes(".."), "No .. in a path.");
 

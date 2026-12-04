@@ -1,0 +1,2 @@
+ALTER TABLE "template_file" DROP CONSTRAINT "template_file_path_check";--> statement-breakpoint
+ALTER TABLE "template_file" ADD CONSTRAINT "template_file_path_check" CHECK ("template_file"."path" ~ '^(lib|assets|fonts|data)/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$' and "template_file"."path" !~ '\.\.');

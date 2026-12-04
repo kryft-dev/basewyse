@@ -4,7 +4,8 @@
 // for one import unchanged:
 //
 //   templates/<key>/v<N>.typ   the template version, which defines `render(...)`
-//   lib/, assets/, fonts/      the workspace's template files
+//   lib/, assets/, fonts/,     the workspace's template files; data/ holds data files templates
+//   data/                      read, such as a blank party for a default (the document's own win)
 //   data/company.yaml          the legal profile as it stood on the document's date (Records)
 //   data/parties/<slug>.yaml   each party's public details
 //   data/basewyse.json         the filled fields, the draft flag and the signing record
@@ -51,7 +52,7 @@ export interface Certificate {
 
 export interface RenderInput {
   template: { key: string; version: number; source: string; fields: Array<FieldDefinition> };
-  /** The workspace's template files (`lib/`, `assets/`, `fonts/`). */
+  /** The workspace's template files (`lib/`, `assets/`, `fonts/`, `data/`). */
   library: Array<{ path: string; content: Uint8Array }>;
   /** The legal profile on the document's date: nested facts, such as `registered_office.city`. */
   company: JsonObject;
