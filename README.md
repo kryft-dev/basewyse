@@ -19,7 +19,9 @@ cp .env.example .env   # then set POSTGRES_PASSWORD, APP_DATABASE_PASSWORD, BETT
 docker compose up -d --build
 ```
 
-The first build takes several minutes. Then open http://localhost:3000 and sign in with your email. Set `BETTER_AUTH_URL` to the address people will open, because sign-in links point there.
+The first build takes several minutes. Then open http://localhost:3000 and sign in with your email.
+
+Open Basewyse only at the address in `BETTER_AUTH_URL`. Sign-in links point there, and sign-in is refused from any other address, even http://127.0.0.1:3000. To use another port, set `APP_PORT` and change `BETTER_AUTH_URL` to match. If sign-in says the email could not be sent, `docker compose logs app` shows why.
 
 To try it without a mail server, start it with the development file too. It catches every email in Mailpit, at http://localhost:58025:
 
@@ -27,7 +29,7 @@ To try it without a mail server, start it with the development file too. It catc
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 ```
 
-A one-off `migrate` container applies database migrations as the database owner each time the stack starts; the app itself connects as a role that is not a superuser ([docs/database-roles.md](docs/database-roles.md)). In production the app refuses to start while `BETTER_AUTH_SECRET` is still the example value. The API is described in [docs/api.md](docs/api.md), with a live reference at `/api/v1/docs`.
+A one-off `migrate` container applies database migrations as the database owner each time the stack starts; the app itself connects as a role that is not a superuser ([docs/database-roles.md](docs/database-roles.md)). `POSTGRES_PASSWORD` only takes effect when the database is first created; `APP_DATABASE_PASSWORD` can change any time. The app refuses to start while `BETTER_AUTH_SECRET` is still the example value. The API is described in [docs/api.md](docs/api.md), with a live reference at `/api/v1/docs`.
 
 ### Upgrade
 
