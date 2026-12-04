@@ -664,37 +664,44 @@ export const projectProcedures = {
     .output(z.object({ id: z.uuid() }))
     .handler(async ({ input, context }) => {
       requirePermission(context, "project.create");
-      const created = await context.inWorkspace(async (tx) => {
-        if (input.companyId) {
-          const [found] = await tx
-            .select({ id: company.id })
-            .from(company)
-            .where(eq(company.id, input.companyId));
-          if (!found) {
-            throw new ORPCError("BAD_REQUEST", { message: "No such company in this workspace." });
+      // As the server's own work once the permission is checked, as production.create does: a
+      // member who sees only the projects they are on could not otherwise read back the new row
+      // before they are on it.
+      const created = await context.database.withWorkspace(
+        context.workspaceId,
+        async (tx) => {
+          if (input.companyId) {
+            const [found] = await tx
+              .select({ id: company.id })
+              .from(company)
+              .where(eq(company.id, input.companyId));
+            if (!found) {
+              throw new ORPCError("BAD_REQUEST", { message: "No such company in this workspace." });
+            }
           }
-        }
-        const [row] = await tx
-          .insert(project)
-          .values({
+          const [row] = await tx
+            .insert(project)
+            .values({
+              workspaceId: context.workspaceId,
+              companyId: input.companyId ?? null,
+              name: input.name,
+              createdById: context.membership.id,
+            })
+            .returning({ id: project.id });
+          await tx.insert(projectMember).values({
             workspaceId: context.workspaceId,
+            projectId: row.id,
+            membershipId: context.membership.id,
+            role: "manager",
+          });
+          await createProjectChannels(tx, context, {
+            id: row.id,
             companyId: input.companyId ?? null,
-            name: input.name,
-            createdById: context.membership.id,
-          })
-          .returning({ id: project.id });
-        await tx.insert(projectMember).values({
-          workspaceId: context.workspaceId,
-          projectId: row.id,
-          membershipId: context.membership.id,
-          role: "manager",
-        });
-        await createProjectChannels(tx, context, {
-          id: row.id,
-          companyId: input.companyId ?? null,
-        });
-        return { id: row.id, clients: await clientsOf(tx, input.companyId ?? null) };
-      });
+          });
+          return { id: row.id, clients: await clientsOf(tx, input.companyId ?? null) };
+        },
+        { membershipId: context.membership.id },
+      );
       await announceProject(context, context.workspaceId, created.id, created.clients);
       return { id: created.id };
     }),

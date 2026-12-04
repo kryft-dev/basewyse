@@ -91,6 +91,25 @@ describe("companies and projects", () => {
     await owner.project.removeMember({ projectId: id, membershipId: vic.id });
     expect(await errorCode(vic.api.project.get({ id }))).toBe("NOT_FOUND");
   });
+
+  it("lets a project manager who sees only their own projects start one and read it back", async () => {
+    const { owner, join } = await agency();
+    const acme = await owner.company.create({ name: "Acme" });
+    const pia = await join("pia", ["project_manager"]);
+    expect((await pia.api.me()).membership?.permissions).not.toContain("project.view.all");
+
+    const { id } = await pia.api.project.create({ name: "Brand refresh", companyId: acme.id });
+    expect(await pia.api.project.get({ id })).toMatchObject({
+      name: "Brand refresh",
+      company: { name: "Acme" },
+      myRole: "manager",
+      canManage: true,
+      members: [{ id: pia.id, role: "manager" }],
+    });
+    expect((await pia.api.project.list()).map((one) => one.name)).toEqual(["Brand refresh"]);
+    await pia.api.project.update({ id, status: "on_hold" });
+    expect((await pia.api.project.get({ id })).status).toBe("on_hold");
+  });
 });
 
 describe("tasks on projects", () => {
