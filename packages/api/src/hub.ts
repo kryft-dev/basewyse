@@ -24,6 +24,7 @@ const Published = z
     type: z.string(),
     workspaceId: z.string(),
     membershipId: z.string().optional(),
+    membershipIds: z.array(z.string()).optional(),
     to: z.array(z.string()).optional(),
   })
   .loose();
@@ -116,10 +117,18 @@ export function createHub(options: {
             sendTo(peer, raw);
           }
         }
-        // A removed member loses the socket at once, not at its next recheck (ADR 0002).
-        if (event.type === "member.removed" && event.membershipId) {
+        // A removed member loses the socket at once, not at its next recheck (ADR 0002), and so
+        // does one whose roles changed: they reconnect, and are checked again.
+        const closing = new Set(
+          event.type === "member.removed" && event.membershipId
+            ? [event.membershipId]
+            : event.type === "access.changed"
+              ? (event.membershipIds ?? [])
+              : [],
+        );
+        if (closing.size > 0) {
           for (const peer of peers.values()) {
-            if (peer.membershipId === event.membershipId) {
+            if (closing.has(peer.membershipId)) {
               try {
                 peer.close?.();
               } catch (error) {

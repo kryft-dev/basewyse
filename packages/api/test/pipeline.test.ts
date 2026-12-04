@@ -175,17 +175,20 @@ describe("winning a deal", () => {
     expect(after.deal).toMatchObject({ stage: "lead", projectId: null, closedAt: null });
   });
 
-  it("can be won without a project, and an owner or admin starts it later", async () => {
+  it("can be won without a project, and someone who starts projects starts it later", async () => {
     const { owner, join } = await agency();
-    const sana = await join("sana", "staff");
+    const sana = await join("sana", ["sales_rep"]);
+    const lea = await join("lea", ["sales_lead"]);
     const oro = await owner.company.create({ name: "Oro" });
     const { id } = await sana.api.deal.create({ title: "Retainer", companyId: oro.id });
 
-    // Staff win their own deals, but starting a project is for owners and admins.
-    expect(await errorCode(sana.api.deal.win({ id, project: { mode: "create" } }))).toBe(
+    // A sales rep works a deal up to the proposal; winning it needs deal.win.
+    expect(await errorCode(sana.api.deal.win({ id, reason: "Referral" }))).toBe("FORBIDDEN");
+    // The sales lead wins it, but starting a project needs project.create.
+    expect(await errorCode(lea.api.deal.win({ id, project: { mode: "create" } }))).toBe(
       "FORBIDDEN",
     );
-    const won = await sana.api.deal.win({ id, reason: "Referral" });
+    const won = await lea.api.deal.win({ id, reason: "Referral" });
     expect(won).toMatchObject({ stage: "won", project: null });
 
     const started = await owner.deal.win({ id, project: { mode: "create", name: "Oro retainer" } });

@@ -1,6 +1,7 @@
 import type { Auth } from "@basewyse/auth";
 import type { createDatabase } from "@basewyse/db";
 
+import type { AccessCache } from "./access.ts";
 import type { Limiter } from "./limits.ts";
 import type { Publisher } from "./realtime.ts";
 
@@ -10,7 +11,8 @@ export interface InvitationMail {
   token: string;
   workspaceName: string;
   invitedByName: string;
-  role: "admin" | "staff" | "client";
+  /** The names of the roles the invite gives. */
+  roles: Array<string>;
   /** For a client: the company they will see the portal for. */
   companyName: string | null;
   expiresAt: Date;
@@ -32,4 +34,9 @@ export interface ApiContext {
    * Calls made before signing in are rate-limited by it. Missing when not known.
    */
   clientAddress?: string;
+  /**
+   * Members' permissions, cached between calls (Valkey in the app). Without it every call reads
+   * them from the database.
+   */
+  accessCache?: AccessCache;
 }

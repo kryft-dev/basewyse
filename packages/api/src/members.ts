@@ -12,40 +12,40 @@ import {
   task,
   taskAssignee,
 } from "@basewyse/db/schema";
+import { enterWorkspace } from "@basewyse/db";
 import { ORPCError } from "@orpc/server";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 
-import { workspaceProcedure } from "./procedures.ts";
-import { announce, leadsOnly } from "./work.ts";
-
-const isOwner = (role: string) => role.split(",").some((one) => one.trim() === "owner");
+import { forgetAccess } from "./access.ts";
+import { requirePermission, teamProcedure } from "./procedures.ts";
+import { announce } from "./work.ts";
 
 /**
- * Removes a member (owners and admins; only owners remove owners; nobody removes themselves, so
- * a workspace always keeps an owner). They come off every project, channel and open task, and
- * keep their name on everything they did.
+ * Removes a member (people.remove; only owners remove owners; nobody removes themselves, so a
+ * workspace always keeps an owner). They come off every project, channel and open task, and keep
+ * their name on everything they did.
  */
-export const removeMember = workspaceProcedure
+export const removeMember = teamProcedure
   .route({ method: "DELETE", path: "/members/{id}", summary: "Remove a member" })
   .input(z.object({ id: z.uuid() }))
   .output(z.object({ id: z.uuid(), removedAt: z.date() }))
   .handler(async ({ input, context }) => {
-    leadsOnly(context, "remove members");
+    requirePermission(context, "people.remove");
     if (input.id === context.membership.id) {
       throw new ORPCError("BAD_REQUEST", { message: "You cannot remove yourself." });
     }
     const removedAt = await context.database.db.transaction(async (tx) => {
       // As basewyse_server first: memberships are Better Auth's table (docs/database-roles.md).
       const [target] = await tx
-        .select({ id: membership.id, role: membership.role, removedAt: membership.removedAt })
+        .select({ id: membership.id, owner: membership.owner, removedAt: membership.removedAt })
         .from(membership)
         .where(and(eq(membership.workspaceId, context.workspaceId), eq(membership.id, input.id)))
         .for("update");
       if (!target || target.removedAt) {
         throw new ORPCError("NOT_FOUND", { message: "No such member in this workspace." });
       }
-      if (isOwner(target.role) && !isOwner(context.membership.role)) {
+      if (target.owner && !context.access.owner) {
         throw new ORPCError("FORBIDDEN", { message: "Only owners can remove an owner." });
       }
       const [row] = await tx
@@ -59,9 +59,9 @@ export const removeMember = workspaceProcedure
         .set({ status: "canceled", tokenHash: null })
         .where(and(eq(invitation.invitedById, input.id), eq(invitation.status, "pending")));
 
-      // Then as basewyse_app, under row-level security, like every workspace query.
-      await tx.execute(sql`select set_config('app.workspace_id', ${context.workspaceId}, true)`);
-      await tx.execute(sql`set local role basewyse_app`);
+      // Then as basewyse_app, under row-level security, like every workspace query, as the
+      // server's own work: it reaches the removed member's rows wherever they are.
+      await enterWorkspace(tx, context.workspaceId);
       await tx.delete(projectMember).where(eq(projectMember.membershipId, input.id));
       await tx.delete(channelMember).where(eq(channelMember.membershipId, input.id));
       // Off the tasks still to do, which may leave some open to anyone. Done ones keep their name.
@@ -71,6 +71,7 @@ export const removeMember = workspaceProcedure
         .where(and(eq(taskAssignee.membershipId, input.id), inArray(taskAssignee.taskId, open)));
       return row.removedAt ?? new Date();
     });
+    await forgetAccess(context, context.workspaceId);
     await announce(context, {
       type: "member.removed",
       workspaceId: context.workspaceId,

@@ -1,7 +1,10 @@
+import { can as allows, visibilityOf } from "@basewyse/db/permissions";
+import type { Access, Permission } from "@basewyse/db/permissions";
 import { membership, user } from "@basewyse/db/schema";
 import { ORPCError, os } from "@orpc/server";
 import { and, eq, isNull } from "drizzle-orm";
 
+import { rolePermissions } from "./access.ts";
 import type { ApiContext } from "./context.ts";
 
 export const base = os.$context<ApiContext>();
@@ -12,7 +15,10 @@ export const base = os.$context<ApiContext>();
  */
 export const activeMember = isNull(membership.removedAt);
 
-/** The user's membership in a workspace, or undefined if they are not a member or were removed. */
+/**
+ * The user's membership in a workspace, or undefined if they are not a member or were removed.
+ * `owner` and `client` are the membership's flags; what else they may do comes from their roles.
+ */
 export async function findMembership(
   database: ApiContext["database"],
   workspaceId: string,
@@ -21,7 +27,8 @@ export async function findMembership(
   const [row] = await database.db
     .select({
       id: membership.id,
-      role: membership.role,
+      owner: membership.owner,
+      client: membership.client,
       name: user.name,
       companyId: membership.companyId,
     })
@@ -31,6 +38,29 @@ export async function findMembership(
       and(eq(membership.workspaceId, workspaceId), eq(membership.userId, userId), activeMember),
     );
   return row;
+}
+
+/** A member as the API knows them for one request. */
+export type Member = NonNullable<Awaited<ReturnType<typeof findMembership>>>;
+
+/** What a member may do: their flags and their roles' permissions. */
+export async function accessFor(
+  context: Pick<ApiContext, "database" | "accessCache">,
+  workspaceId: string,
+  member: Pick<Member, "id" | "owner" | "client">,
+): Promise<Access> {
+  return {
+    owner: member.owner,
+    client: member.client,
+    permissions: await rolePermissions(context, workspaceId, member.id),
+  };
+}
+
+/** How a member's transactions are scoped by row-level security (docs/database-roles.md). */
+export function scopeFor(member: Pick<Member, "id" | "client" | "companyId">, access: Access) {
+  return member.client
+    ? { membershipId: member.id, client: true, clientCompanyId: member.companyId }
+    : { membershipId: member.id, visibility: visibilityOf(access) };
 }
 
 /** A number of calls allowed in a fixed window. */
@@ -98,8 +128,9 @@ export const authed = base.use(async ({ context, next, path }) => {
 });
 
 /**
- * Procedures inside the caller's active workspace. Checks the caller is a member, and hands
- * the procedure `inWorkspace`, which runs queries under row-level security for that workspace.
+ * Procedures inside the caller's active workspace. Checks the caller is a member, works out what
+ * they may do (`access`), and hands the procedure `inWorkspace`, which runs queries under
+ * row-level security for that workspace, scoped to what the caller's roles reach.
  */
 export const workspaceProcedure = authed.use(async ({ context, next }) => {
   const workspaceId = context.session.activeOrganizationId;
@@ -110,51 +141,72 @@ export const workspaceProcedure = authed.use(async ({ context, next }) => {
   if (!row) {
     throw new ORPCError("FORBIDDEN", { message: "You are not a member of this workspace." });
   }
-  // A client member's queries run scoped to their company too (ADR 0003), and a staff member's to
-  // what is theirs, so row-level security backs up the checks below (docs/database-roles.md).
-  const scope = isClient(row.role)
-    ? { client: true, clientCompanyId: row.companyId }
-    : isStaffOnly(row.role)
-      ? { staffMembershipId: row.id }
-      : {};
+  const access = await accessFor(context, workspaceId, row);
+  // A client member's queries run scoped to their company (ADR 0003), and a team member's to what
+  // their roles reach, so row-level security backs up the checks below (docs/database-roles.md).
+  const scope = scopeFor(row, access);
   return next({
     context: {
       workspaceId,
       membership: row,
+      access,
       inWorkspace: <T>(fn: Parameters<typeof context.database.withWorkspace<T>>[1]) =>
         context.database.withWorkspace(workspaceId, fn, scope),
     },
   });
 });
 
-/** The roles that do the work. Client members see only the portal, never tasks (CONTEXT.md). */
-const WORK_ROLES = new Set(["owner", "admin", "staff"]);
-
-/** Better Auth keeps a membership's roles as one comma-separated string. */
-export const doesTheWork = (role: string) =>
-  role.split(",").some((one) => WORK_ROLES.has(one.trim()));
+/** Whether the caller may do `permission` (docs/adr/0014-roles-and-permissions.md). */
+export const can = (caller: { access: Access }, permission: Permission) =>
+  allows(caller.access, permission);
 
 /**
- * Whether a membership's role makes it a client member: one who sees the portal only. Anyone who
- * also holds a role that does the work counts as doing the work.
+ * Refuses the call unless the caller may do `permission`: the one check every procedure makes
+ * before it acts. FORBIDDEN names the permission, so a client can say what is missing.
  */
-export const isClient = (role: string) => !doesTheWork(role);
+export function requirePermission(
+  caller: { access: Access },
+  permission: Permission,
+  message = `You need the ${permission} permission for that.`,
+) {
+  if (!allows(caller.access, permission)) {
+    throw new ORPCError("FORBIDDEN", { message, data: { permission } });
+  }
+}
 
-/** Whether a membership does the work without leading the workspace: staff, not owner or admin. */
-export const isStaffOnly = (role: string) =>
-  doesTheWork(role) && !role.split(",").some((one) => ["owner", "admin"].includes(one.trim()));
+/** Refuses the call unless the caller may do at least one of `permissions`. */
+export function requireAny(caller: { access: Access }, permissions: ReadonlyArray<Permission>) {
+  if (!permissions.some((one) => allows(caller.access, one))) {
+    throw new ORPCError("FORBIDDEN", {
+      message: `You need the ${permissions.join(" or ")} permission for that.`,
+      data: { permission: permissions[0] },
+    });
+  }
+}
+
+/**
+ * Nobody approves their own claim (CONTEXT.md, Money): whatever their permissions, the member who
+ * made a claim, such as an expense, cannot be the one who approves it. Every approval calls this.
+ */
+export function refuseOwnClaim(caller: { membership: { id: string } }, claimantId: string) {
+  if (caller.membership.id === claimantId) {
+    throw new ORPCError("FORBIDDEN", {
+      message: "Someone else has to approve this: nobody approves their own claim.",
+    });
+  }
+}
 
 /** Procedures of the portal (CONTEXT.md, Portal): client members only. */
 export const portalProcedure = workspaceProcedure.use(({ context, next }) => {
-  if (!isClient(context.membership.role)) {
+  if (!context.membership.client) {
     throw new ORPCError("FORBIDDEN", { message: "The portal is for client members." });
   }
   return next();
 });
 
-/** Procedures on the workspace's own work, such as tasks: owners, admins and staff, not clients. */
-export const staffProcedure = workspaceProcedure.use(({ context, next }) => {
-  if (!doesTheWork(context.membership.role)) {
+/** Procedures on the workspace's own work, such as tasks: team members, never clients. */
+export const teamProcedure = workspaceProcedure.use(({ context, next }) => {
+  if (context.membership.client) {
     throw new ORPCError("FORBIDDEN", { message: "Clients see the portal, not tasks." });
   }
   return next();

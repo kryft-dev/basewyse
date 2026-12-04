@@ -104,7 +104,7 @@ describe("removing a member", () => {
     await owner.member.remove({ id: sana.id });
     const invite = await auth.api
       .createInvitation({
-        body: { email: "late@example.com", role: "staff", organizationId: ws.id },
+        body: { email: "late@example.com", role: "member", organizationId: ws.id },
         headers: sana.headers,
       })
       .then(() => "no error", statusOf);

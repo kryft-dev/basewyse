@@ -49,7 +49,7 @@ describe("workspace", () => {
   it("creates a workspace, makes it active and lists it", async () => {
     const api = await signIn("owner");
     const created = await api.workspace.create({ name: "Harbor Studio" });
-    expect(created).toMatchObject({ name: "Harbor Studio", role: "owner" });
+    expect(created).toMatchObject({ name: "Harbor Studio", owner: true, client: false });
     expect(created.slug).toMatch(/^harbor-studio-/);
     expect((await api.me()).activeWorkspaceId).toBe(created.id);
     expect(await api.workspace.list()).toEqual([created]);
@@ -188,7 +188,7 @@ async function workspaceWithClient() {
   const client = await newSession("client");
   const [row] = await database.db
     .insert(membership)
-    .values({ workspaceId: ws.id, userId: client.user.id, role: "client" })
+    .values({ workspaceId: ws.id, userId: client.user.id, client: true })
     .returning({ id: membership.id });
   await auth.api.setActiveOrganization({
     body: { organizationId: ws.id },

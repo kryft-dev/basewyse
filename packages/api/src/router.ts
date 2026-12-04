@@ -1,6 +1,7 @@
-import { membership, workspace } from "@basewyse/db/schema";
+import { effective } from "@basewyse/db/permissions";
+import { membership, membershipRole, role, workspace } from "@basewyse/db/schema";
 import { ORPCError } from "@orpc/server";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { createGeneralChannel } from "./channels.ts";
@@ -18,11 +19,18 @@ import {
   paymentProcedures,
 } from "./money.ts";
 import { Deal, dealProcedures, loadDeals, overdueDealsOf } from "./pipeline.ts";
-import { activeMember, authed, findMembership, staffProcedure } from "./procedures.ts";
+import {
+  accessFor,
+  activeMember,
+  authed,
+  can,
+  findMembership,
+  teamProcedure,
+} from "./procedures.ts";
+import { memberAccessProcedures, roleProcedures } from "./roles.ts";
 import {
   companyProcedures,
   displayName,
-  leadsWorkspace,
   loadTaskItems,
   member,
   myWork,
@@ -33,7 +41,15 @@ import {
   waitingOnOthers,
 } from "./work.ts";
 
-const Workspace = z.object({ id: z.uuid(), name: z.string(), slug: z.string(), role: z.string() });
+const Workspace = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  slug: z.string(),
+  /** The caller is an owner of it. */
+  owner: z.boolean(),
+  /** The caller is a client member of it, who sees the portal only. */
+  client: z.boolean(),
+});
 
 function slugify(name: string) {
   const base = name
@@ -54,11 +70,21 @@ export const router = {
         user: z.object({ id: z.uuid(), email: z.string(), name: z.string() }),
         activeWorkspaceId: z.uuid().nullable(),
         /**
-         * The caller's membership in the active workspace: its id, its role, and for a client
-         * member the company they see the portal for. Null with no active workspace.
+         * The caller's membership in the active workspace: its id, the owner and client flags,
+         * for a client member the company they see the portal for, their roles, and every
+         * permission they hold (wider scopes expanded, so `deal.view.all` comes with
+         * `deal.view.own`). Clients use it to show only what the caller may do; the API checks
+         * again on every call. Null with no active workspace.
          */
         membership: z
-          .object({ id: z.uuid(), role: z.string(), companyId: z.uuid().nullable() })
+          .object({
+            id: z.uuid(),
+            owner: z.boolean(),
+            client: z.boolean(),
+            companyId: z.uuid().nullable(),
+            roles: z.array(z.object({ id: z.uuid(), name: z.string() })),
+            permissions: z.array(z.string()),
+          })
           .nullable(),
       }),
     )
@@ -67,6 +93,15 @@ export const router = {
       const mine = workspaceId
         ? await findMembership(context.database, workspaceId, context.user.id)
         : undefined;
+      const roles = mine
+        ? await context.database.db
+            .select({ id: role.id, name: role.name })
+            .from(membershipRole)
+            .innerJoin(role, eq(role.id, membershipRole.roleId))
+            .where(eq(membershipRole.membershipId, mine.id))
+            .orderBy(asc(role.createdAt))
+        : [];
+      const access = mine && workspaceId ? await accessFor(context, workspaceId, mine) : null;
       return {
         user: {
           id: context.user.id,
@@ -74,7 +109,17 @@ export const router = {
           name: displayName(context.user.name, context.user.email),
         },
         activeWorkspaceId: workspaceId,
-        membership: mine ? { id: mine.id, role: mine.role, companyId: mine.companyId } : null,
+        membership:
+          mine && access
+            ? {
+                id: mine.id,
+                owner: mine.owner,
+                client: mine.client,
+                companyId: mine.companyId,
+                roles,
+                permissions: effective(access),
+              }
+            : null,
       };
     }),
 
@@ -90,7 +135,10 @@ export const router = {
     }),
 
   workspace: {
-    /** Sign up: creates a workspace with the caller as its owner, and makes it their active one. */
+    /**
+     * Sign up: creates a workspace with the caller as its owner, holding CEO, and makes it their
+     * active one. It starts with the preset roles (Better Auth's hook in packages/auth).
+     */
     create: authed
       .route({ method: "POST", path: "/workspaces", summary: "Create a workspace" })
       .input(z.object({ name: z.string().trim().min(1).max(80) }))
@@ -112,7 +160,13 @@ export const router = {
             createGeneralChannel(tx, { workspaceId: created.id, membership: owner }),
           );
         }
-        return { id: created.id, name: created.name, slug: created.slug, role: "owner" };
+        return {
+          id: created.id,
+          name: created.name,
+          slug: created.slug,
+          owner: true,
+          client: false,
+        };
       }),
 
     /** The workspaces the caller is a member of. */
@@ -125,7 +179,8 @@ export const router = {
             id: workspace.id,
             name: workspace.name,
             slug: workspace.slug,
-            role: membership.role,
+            owner: membership.owner,
+            client: membership.client,
           })
           .from(membership)
           .innerJoin(workspace, eq(workspace.id, membership.workspaceId))
@@ -160,7 +215,7 @@ export const router = {
      * `mentions`, messages naming the caller in channels they have not read since.
      * `waitingOnOthers`: open tasks the caller made that are on other people.
      */
-    list: staffProcedure
+    list: teamProcedure
       .route({ method: "GET", path: "/inbox", summary: "Your inbox" })
       .output(
         z.object({
@@ -177,8 +232,8 @@ export const router = {
           membershipId: context.membership.id,
           items: await loadTaskItems(tx, openTasksOn(context.membership.id)),
           deals: await loadDeals(tx, context, overdueDealsOf(context.membership.id)),
-          // Owners and admins handle money, so overdue invoices wait on them.
-          invoices: leadsWorkspace(context.membership.role) ? await overdueInvoices(tx) : [],
+          // Overdue invoices wait on the people who see every invoice.
+          invoices: can(context, "invoice.view.all") ? await overdueInvoices(tx) : [],
           mentions: await mentionsFor(tx, context),
           waitingOnOthers: await loadTaskItems(tx, waitingOnOthers(tx, context.membership.id)),
         })),
@@ -186,7 +241,8 @@ export const router = {
   },
 
   myWork,
-  member: { ...member, remove: removeMember, people: listPeople },
+  member: { ...member, ...memberAccessProcedures, remove: removeMember, people: listPeople },
+  role: roleProcedures,
   invitation: invitationProcedures,
   portal: { ...portalProcedures, printLink: portalPrintLink },
   print: printProcedures,

@@ -1,12 +1,12 @@
 // Deals and the Pipeline (CONTEXT.md: Deal, Pipeline).
 //
-// Who sees what:
-// - Client members get nothing here: every procedure is a staffProcedure. The portal never shows
+// Who sees what (docs/adr/0014-roles-and-permissions.md):
+// - Client members get nothing here: every procedure is a teamProcedure. The portal never shows
 //   the pipeline.
-// - Owners and admins see and run every deal, add companies for them, and start the project a
-//   won deal becomes.
-// - Staff see and work the deals they own: add them for an existing company, move them, win and
-//   lose them. Starting a project stays with owners and admins, as everywhere else.
+// - deal.view.all sees every deal, deal.view.own the ones they own; deal.manage.all and
+//   deal.manage.own say which of those they may add, change and move. Winning and losing need
+//   deal.win and deal.lose on top, giving a deal to someone else deal.reassign, adding a company
+//   company.manage.all, and starting the project a won deal becomes project.create.
 import type { Transaction } from "@basewyse/db";
 import {
   company,
@@ -25,17 +25,9 @@ import { z } from "zod";
 
 import { createProjectChannels } from "./channels.ts";
 import type { ApiContext } from "./context.ts";
-import { activeMember, doesTheWork, staffProcedure } from "./procedures.ts";
+import { activeMember, can, requirePermission, teamProcedure } from "./procedures.ts";
 import type { Caller } from "./work.ts";
-import {
-  announce,
-  CompanyRef,
-  displayName,
-  leadsOnly,
-  leadsWorkspace,
-  Name,
-  Person,
-} from "./work.ts";
+import { announce, CompanyRef, displayName, Name, Person } from "./work.ts";
 
 // ---------------------------------------------------------------------------------------------
 // Shapes
@@ -84,9 +76,14 @@ export const Deal = z.object({
 export type Deal = z.infer<typeof Deal>;
 
 const DealPage = Deal.extend({
-  /** May give the deal to someone else (owners and admins). */
+  /** May change and move it (deal.manage.all, or deal.manage.own on their own). */
+  canChange: z.boolean(),
+  /** May win it (deal.win) and lose it (deal.lose), besides changing it. */
+  canWin: z.boolean(),
+  canLose: z.boolean(),
+  /** May give the deal to someone else (deal.reassign). */
   canReassign: z.boolean(),
-  /** May start or link the project when it is won (owners and admins). */
+  /** May start or link the project when it is won (project.create and project.view.all). */
   canStartProject: z.boolean(),
   /** The company's projects, to link a won deal to one of them. */
   companyProjects: z.array(z.object({ id: z.uuid(), name: z.string(), status: z.string() })),
@@ -110,9 +107,21 @@ const ProjectChoice = z.discriminatedUnion("mode", [
 /** Today in the database's clock, so "overdue" means the same on every app instance. */
 const isOverdue = sql<boolean>`coalesce(${deal.stage} in ('lead', 'contacted', 'proposal') and ${deal.expectedCloseOn} < current_date, false)`;
 
-/** Only the deals the caller may see: every deal for owners and admins, their own for staff. */
+/** Only the deals the caller may see: every deal with deal.view.all, their own with deal.view.own. */
 const visibleTo = (caller: Caller) =>
-  leadsWorkspace(caller.membership.role) ? undefined : eq(deal.ownerId, caller.membership.id);
+  can(caller, "deal.view.all")
+    ? undefined
+    : can(caller, "deal.view.own")
+      ? eq(deal.ownerId, caller.membership.id)
+      : sql`false`;
+
+/** Only the deals the caller may change: deal.manage.all, or deal.manage.own for their own. */
+const workableBy = (caller: Caller) =>
+  can(caller, "deal.manage.all")
+    ? undefined
+    : can(caller, "deal.manage.own")
+      ? eq(deal.ownerId, caller.membership.id)
+      : sql`false`;
 
 /** Deals matching `where` that the caller may see, with their company, owner and project. */
 export async function loadDeals(
@@ -178,16 +187,25 @@ export const overdueDealsOf = (membershipId: string) =>
     lt(deal.expectedCloseOn, sql`current_date`),
   );
 
-/** One deal the caller may see and work on. NOT_FOUND otherwise, so other people's deals stay unseen. */
-async function dealForWork(tx: Transaction, caller: Caller, dealId: string) {
+/**
+ * One deal the caller may see, and with `work` also change. NOT_FOUND when they may not see it,
+ * so other people's deals stay unseen; FORBIDDEN when they see it but may not change it.
+ */
+async function dealForWork(tx: Transaction, caller: Caller, dealId: string, work = true) {
   const [row] = await tx
-    .select()
+    .select({ row: deal, workable: sql<boolean>`${workableBy(caller) ?? sql`true`}` })
     .from(deal)
     .where(and(eq(deal.id, dealId), visibleTo(caller)));
   if (!row) {
     throw new ORPCError("NOT_FOUND", { message: "No such deal in this workspace." });
   }
-  return row;
+  if (work && !row.workable) {
+    throw new ORPCError("FORBIDDEN", {
+      message: "You can see this deal but not change it.",
+      data: { permission: "deal.manage.own" },
+    });
+  }
+  return row.row;
 }
 
 async function oneDeal(tx: Transaction, caller: Caller, dealId: string) {
@@ -195,19 +213,21 @@ async function oneDeal(tx: Transaction, caller: Caller, dealId: string) {
   return one;
 }
 
-/** Checks a member may own a deal: someone in this workspace who does the work, not a client. */
+/** Checks a member may own a deal: a team member of this workspace, not a client. */
 async function checkOwner(tx: Transaction, caller: Caller, ownerId: string) {
-  if (ownerId !== caller.membership.id && !leadsWorkspace(caller.membership.role)) {
-    throw new ORPCError("FORBIDDEN", {
-      message: "Only owners and admins can give a deal to someone else.",
-    });
+  if (ownerId !== caller.membership.id) {
+    requirePermission(
+      caller,
+      "deal.reassign",
+      "You need deal.reassign to give a deal to someone else.",
+    );
   }
   // Row-level security limits this to memberships in the caller's own workspace.
   const [who] = await tx
-    .select({ role: membership.role })
+    .select({ client: membership.client })
     .from(membership)
     .where(and(activeMember, eq(membership.id, ownerId)));
-  if (!who || !doesTheWork(who.role)) {
+  if (!who || who.client) {
     throw new ORPCError("BAD_REQUEST", {
       message: "A deal's owner is a member of this workspace who is not a client.",
     });
@@ -234,7 +254,7 @@ async function projectForWonDeal(
   row: typeof deal.$inferSelect,
   choice: z.infer<typeof ProjectChoice>,
 ): Promise<string> {
-  leadsOnly(caller, "start the project for a won deal");
+  requirePermission(caller, "project.create");
   const put = async (projectId: string, membershipId: string, role: "manager" | "contributor") => {
     await tx
       .insert(projectMember)
@@ -243,10 +263,10 @@ async function projectForWonDeal(
   };
   // The deal's owner goes on the project too, unless they have since become a client (ADR 0003).
   const [owner] = await tx
-    .select({ role: membership.role })
+    .select({ client: membership.client })
     .from(membership)
     .where(and(activeMember, eq(membership.id, row.ownerId)));
-  const ownerWorks = owner !== undefined && doesTheWork(owner.role);
+  const ownerWorks = owner !== undefined && !owner.client;
   if (choice.mode === "link") {
     const [found] = await tx
       .select({ id: project.id, companyId: project.companyId })
@@ -281,10 +301,10 @@ async function projectForWonDeal(
   const others = [...new Set(choice.memberIds ?? [])];
   if (others.length > 0) {
     const found = await tx
-      .select({ id: membership.id, role: membership.role })
+      .select({ id: membership.id, client: membership.client })
       .from(membership)
       .where(and(activeMember, inArray(membership.id, others)));
-    if (found.length !== others.length || !found.every((one) => doesTheWork(one.role))) {
+    if (found.length !== others.length || found.some((one) => one.client)) {
       // Thrown after the project was inserted: the transaction takes it back with everything else.
       throw new ORPCError("BAD_REQUEST", {
         message:
@@ -307,21 +327,27 @@ async function announceDeal(context: ApiContext & Caller, dealId: string) {
 
 export const dealProcedures = {
   /** The Pipeline: every deal the caller may see, by stage. */
-  list: staffProcedure
+  list: teamProcedure
     .route({ method: "GET", path: "/deals", summary: "List deals (the Pipeline)" })
     .output(z.array(Deal))
-    .handler(({ context }) => context.inWorkspace((tx) => loadDeals(tx, context))),
+    .handler(({ context }) => {
+      requirePermission(context, "deal.view.own");
+      return context.inWorkspace((tx) => loadDeals(tx, context));
+    }),
 
   /** One deal, with what the caller may do to it and its company's projects. */
-  get: staffProcedure
+  get: teamProcedure
     .route({ method: "GET", path: "/deals/{id}", summary: "A deal" })
     .input(z.object({ id: z.uuid() }))
     .output(DealPage)
     .handler(({ input, context }) =>
       context.inWorkspace(async (tx) => {
-        const row = await dealForWork(tx, context, input.id);
-        const lead = leadsWorkspace(context.membership.role);
-        const companyProjects = lead
+        const row = await dealForWork(tx, context, input.id, false);
+        const canChange =
+          can(context, "deal.manage.all") ||
+          (can(context, "deal.manage.own") && row.ownerId === context.membership.id);
+        const canStartProject = can(context, "project.create") && can(context, "project.view.all");
+        const companyProjects = canStartProject
           ? await tx
               .select({ id: project.id, name: project.name, status: project.status })
               .from(project)
@@ -330,8 +356,11 @@ export const dealProcedures = {
           : [];
         return {
           ...(await oneDeal(tx, context, input.id)),
-          canReassign: lead,
-          canStartProject: lead,
+          canChange,
+          canWin: canChange && can(context, "deal.win"),
+          canLose: canChange && can(context, "deal.lose"),
+          canReassign: can(context, "deal.reassign"),
+          canStartProject,
           companyProjects,
         };
       }),
@@ -339,9 +368,9 @@ export const dealProcedures = {
 
   /**
    * Adds a deal for a company: an existing one by `companyId`, or a new one by `companyName`
-   * (owners and admins). Staff add deals they own; owners and admins may give it to anyone.
+   * (company.manage.all). With deal.reassign it may go to anyone; otherwise it is the caller's.
    */
-  create: staffProcedure
+  create: teamProcedure
     .route({ method: "POST", path: "/deals", summary: "Add a deal" })
     .input(
       z
@@ -362,13 +391,14 @@ export const dealProcedures = {
     )
     .output(Deal)
     .handler(async ({ input, context }) => {
+      requirePermission(context, "deal.manage.own");
       let newCompanyId: string | undefined;
       const created = await context.inWorkspace(async (tx) => {
         const ownerId = input.ownerId ?? context.membership.id;
         await checkOwner(tx, context, ownerId);
         let companyId: string;
         if (input.companyName !== undefined) {
-          leadsOnly(context, "add companies");
+          requirePermission(context, "company.manage.all");
           const [row] = await tx
             .insert(company)
             .values({
@@ -419,7 +449,7 @@ export const dealProcedures = {
     }),
 
   /** Changes a deal's title, value, owner, expected close date or description. */
-  update: staffProcedure
+  update: teamProcedure
     .route({ method: "POST", path: "/deals/{id}", summary: "Change a deal" })
     .input(
       z.object({
@@ -438,11 +468,6 @@ export const dealProcedures = {
       const changed = await context.inWorkspace(async (tx) => {
         const row = await dealForWork(tx, context, id);
         if (changes.ownerId !== undefined && changes.ownerId !== row.ownerId) {
-          if (!leadsWorkspace(context.membership.role)) {
-            throw new ORPCError("FORBIDDEN", {
-              message: "Only owners and admins can give a deal to someone else.",
-            });
-          }
           await checkOwner(tx, context, changes.ownerId);
         }
         await tx
@@ -456,7 +481,7 @@ export const dealProcedures = {
     }),
 
   /** Moves a deal to an open stage on the board. A lost deal moved back is open again. */
-  move: staffProcedure
+  move: teamProcedure
     .route({ method: "POST", path: "/deals/{id}/stage", summary: "Move a deal to a stage" })
     .input(z.object({ id: z.uuid(), stage: OpenStage }))
     .output(Deal)
@@ -477,14 +502,15 @@ export const dealProcedures = {
   /**
    * Wins a deal, with an optional reason. `project` starts its project for the deal's company
    * (`create`) or links one of the company's projects (`link`), in the same transaction: the deal
-   * is won with its project or not at all. Owners and admins only, for the project. Calling it
+   * is won with its project or not at all. Needs deal.win, and project.create for the project. Calling it
    * again on a won deal with no project starts or links one.
    */
-  win: staffProcedure
+  win: teamProcedure
     .route({ method: "POST", path: "/deals/{id}/win", summary: "Win a deal" })
     .input(z.object({ id: z.uuid(), reason: Reason.optional(), project: ProjectChoice.optional() }))
     .output(Deal)
     .handler(async ({ input, context }) => {
+      requirePermission(context, "deal.win");
       const won = await context.inWorkspace(async (tx) => {
         const row = await dealForWork(tx, context, input.id);
         if (row.stage === "won" && row.projectId && input.project) {
@@ -516,11 +542,12 @@ export const dealProcedures = {
     }),
 
   /** Loses a deal, saying why. */
-  lose: staffProcedure
+  lose: teamProcedure
     .route({ method: "POST", path: "/deals/{id}/lose", summary: "Lose a deal" })
     .input(z.object({ id: z.uuid(), reason: Reason }))
     .output(Deal)
     .handler(async ({ input, context }) => {
+      requirePermission(context, "deal.lose");
       const lost = await context.inWorkspace(async (tx) => {
         const row = await dealForWork(tx, context, input.id);
         refuseIfStarted(row);

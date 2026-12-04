@@ -11,9 +11,14 @@ export type WorkspaceEvent =
   | { type: "deal.changed"; workspaceId: string; dealId: string }
   /** The hub also closes the removed member's own sockets when it delivers this. */
   | { type: "member.removed"; workspaceId: string; membershipId: string }
+  /**
+   * Roles changed: a role's permissions, or who holds which. The hub also closes the sockets of
+   * `membershipIds`, who reconnect with what they may do now; everyone refetches what they show.
+   */
+  | { type: "access.changed"; workspaceId: string; membershipIds: Array<string> }
   /** Someone accepted an invite: a new member, or a removed one back. */
   | { type: "member.joined"; workspaceId: string; membershipId: string }
-  /** An invite was sent, sent again or cancelled. Owners and admins refetch `invitation.list`. */
+  /** An invite was sent, sent again or cancelled. Those who invite refetch `invitation.list`. */
   | { type: "invitation.changed"; workspaceId: string };
 
 /**
@@ -41,7 +46,8 @@ export type ChannelEvent = { workspaceId: string; channelId: string; to: Array<s
 );
 
 /**
- * Money events (docs/api.md) go only to owners and admins, the people who handle money, and, once
+ * Money events (docs/api.md) go only to the people who see the invoice (invoice.view.all, or
+ * invoice.view.project on its project), and, once
  * an invoice is sent, to the client members of its company: `to` lists their memberships, as with
  * chat events.
  */

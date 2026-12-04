@@ -4,8 +4,7 @@ import { workspace } from "@basewyse/db/schema";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { workspaceProcedure } from "./procedures.ts";
-import { leadsOnly } from "./work.ts";
+import { requirePermission, workspaceProcedure } from "./procedures.ts";
 
 export const Brand = z.object({
   id: z.uuid(),
@@ -122,7 +121,7 @@ export const brandProcedures = {
     )
     .output(Brand)
     .handler(async ({ input, context }) => {
-      leadsOnly(context, "change the workspace's settings");
+      requirePermission(context, "workspace.settings");
       const changes = Object.fromEntries(
         Object.entries({
           name: input.name,

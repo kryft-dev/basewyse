@@ -30,16 +30,18 @@ import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 
 import type { ApiContext } from "./context.ts";
+import { holds } from "./access.ts";
 import {
+  accessFor,
   activeMember,
-  doesTheWork,
-  isClient,
-  staffProcedure,
+  can,
+  requirePermission,
+  teamProcedure,
   workspaceProcedure,
 } from "./procedures.ts";
 import type { ChannelEvent } from "./realtime.ts";
 import type { Caller } from "./work.ts";
-import { announce, CompanyRef, displayName, leadsWorkspace, Person } from "./work.ts";
+import { announce, CompanyRef, displayName, Person } from "./work.ts";
 
 // ---------------------------------------------------------------------------------------------
 // Shapes
@@ -114,7 +116,8 @@ const MentionIds = z.array(z.uuid()).max(50);
  */
 export function clientReaches(caller: Caller): SQL {
   const companyId = caller.membership.companyId;
-  if (!companyId) {
+  // A client role without portal.channel reads no channel at all.
+  if (!companyId || !can(caller, "portal.channel")) {
     return sql`false`;
   }
   return sql`(${channel.kind} = 'client' and exists (select 1 from ${project} where ${project.id} = ${channel.projectId} and ${project.companyId} = ${companyId}))`;
@@ -122,12 +125,12 @@ export function clientReaches(caller: Caller): SQL {
 
 /** The channels the caller may read, as a condition on `channel`. */
 export function readableBy(caller: Caller): SQL {
-  if (isClient(caller.membership.role)) {
+  if (caller.membership.client) {
     return clientReaches(caller);
   }
   const me = caller.membership.id;
   const general = sql`(${channel.kind} = 'general' and (not ${channel.isPrivate} or exists (select 1 from ${channelMember} where ${channelMember.channelId} = ${channel.id} and ${channelMember.membershipId} = ${me})))`;
-  const ofProject = leadsWorkspace(caller.membership.role)
+  const ofProject = can(caller, "project.view.all")
     ? sql`${channel.kind} <> 'general'`
     : sql`(${channel.kind} <> 'general' and exists (select 1 from ${projectMember} where ${projectMember.projectId} = ${channel.projectId} and ${projectMember.membershipId} = ${me}))`;
   return sql`(${general} or ${ofProject})`;
@@ -159,9 +162,7 @@ export async function channelAccess(
   }
   // A client is in their company's client channels by being the client (ADR 0003).
   const joined =
-    found.row.kind === "general"
-      ? found.member
-      : found.onProject || isClient(caller.membership.role);
+    found.row.kind === "general" ? found.member : found.onProject || caller.membership.client;
   // A general channel takes posts from its members; a project's channels from everyone who reads them.
   const canPost = found.row.kind === "general" ? found.member : true;
   return { row: found.row, joined, canPost };
@@ -191,8 +192,10 @@ export async function channelReaders(
   const rows = await tx
     .select({
       id: membership.id,
-      role: membership.role,
+      client: membership.client,
       companyId: membership.companyId,
+      seesAllProjects: holds(membership.id, "project.view.all"),
+      talksToClients: holds(membership.id, "portal.channel"),
       name: user.name,
       email: user.email,
       inChannel,
@@ -205,13 +208,13 @@ export async function channelReaders(
   return rows
     .filter((one) => {
       // Clients read their own company's client channels and nothing else (clientReaches).
-      if (isClient(one.role)) {
-        return clientCompany !== null && one.companyId === clientCompany;
+      if (one.client) {
+        return clientCompany !== null && one.companyId === clientCompany && one.talksToClients;
       }
       if (row.kind === "general") {
         return !row.isPrivate || one.inChannel;
       }
-      return one.onProject || leadsWorkspace(one.role);
+      return one.onProject || one.seesAllProjects;
     })
     .map((one) => ({ id: one.id, name: displayName(one.name, one.email) }));
 }
@@ -292,7 +295,7 @@ export async function loadChannels(
  * A client is in every channel they reach.
  */
 const inChannel = (caller: Caller) =>
-  isClient(caller.membership.role)
+  caller.membership.client
     ? clientReaches(caller)
     : sql`((${channel.kind} = 'general' and exists (select 1 from ${channelMember} where ${channelMember.channelId} = ${channel.id} and ${channelMember.membershipId} = ${caller.membership.id})) or (${channel.kind} <> 'general' and exists (select 1 from ${projectMember} where ${projectMember.projectId} = ${channel.projectId} and ${projectMember.membershipId} = ${caller.membership.id})))`;
 
@@ -513,7 +516,7 @@ export const channelProcedures = {
     ),
 
   /** Starts a general channel, public or private, with the caller and `memberIds` in it. */
-  create: staffProcedure
+  create: teamProcedure
     .route({ method: "POST", path: "/channels", summary: "Start a channel" })
     .input(
       z.object({
@@ -524,13 +527,14 @@ export const channelProcedures = {
     )
     .output(z.object({ id: z.uuid() }))
     .handler(async ({ input, context }) => {
+      requirePermission(context, "channel.create");
       const { created, event } = await context.inWorkspace(async (tx) => {
         const ids = [...new Set([context.membership.id, ...(input.memberIds ?? [])])];
         const found = await tx
-          .select({ id: membership.id, role: membership.role })
+          .select({ id: membership.id, client: membership.client })
           .from(membership)
           .where(and(activeMember, inArray(membership.id, ids)));
-        if (found.length !== ids.length || !found.every((one) => doesTheWork(one.role))) {
+        if (found.length !== ids.length || found.some((one) => one.client)) {
           throw new ORPCError("BAD_REQUEST", {
             message: "Only members of this workspace who are not clients go in a channel.",
           });
@@ -563,7 +567,7 @@ export const channelProcedures = {
     }),
 
   /** Joins a public general channel. */
-  join: staffProcedure
+  join: teamProcedure
     .route({ method: "POST", path: "/channels/{id}/join", summary: "Join a channel" })
     .input(ChannelInput)
     .output(ChannelInput)
@@ -590,7 +594,7 @@ export const channelProcedures = {
     }),
 
   /** Leaves a general channel. A private one cannot be joined again without being put back. */
-  leave: staffProcedure
+  leave: teamProcedure
     .route({ method: "POST", path: "/channels/{id}/leave", summary: "Leave a channel" })
     .input(ChannelInput)
     .output(ChannelInput)
@@ -619,7 +623,7 @@ export const channelProcedures = {
     }),
 
   /** Puts someone in a general channel. Anyone in it may. */
-  addMember: staffProcedure
+  addMember: teamProcedure
     .route({ method: "POST", path: "/channels/{id}/members", summary: "Put someone in a channel" })
     .input(z.object({ id: z.uuid(), membershipId: z.uuid() }))
     .output(z.object({ id: z.uuid(), membershipId: z.uuid() }))
@@ -635,10 +639,10 @@ export const channelProcedures = {
           throw new ORPCError("FORBIDDEN", { message: "Join the channel first." });
         }
         const [who] = await tx
-          .select({ role: membership.role })
+          .select({ client: membership.client })
           .from(membership)
           .where(and(activeMember, eq(membership.id, input.membershipId)));
-        if (!who || !doesTheWork(who.role)) {
+        if (!who || who.client) {
           throw new ORPCError("BAD_REQUEST", {
             message: "Only members of this workspace who are not clients go in a channel.",
           });
@@ -830,13 +834,22 @@ export async function typingEvent(
 ): Promise<ChannelEvent | null> {
   return database.withWorkspace(workspaceId, async (tx) => {
     const [me] = await tx
-      .select({ id: membership.id, role: membership.role, companyId: membership.companyId })
+      .select({
+        id: membership.id,
+        owner: membership.owner,
+        client: membership.client,
+        companyId: membership.companyId,
+      })
       .from(membership)
       .where(and(activeMember, eq(membership.id, membershipId)));
     if (!me) {
       return null;
     }
-    const caller: Caller = { workspaceId, membership: me };
+    const caller: Caller = {
+      workspaceId,
+      membership: me,
+      access: await accessFor({ database }, workspaceId, me),
+    };
     const access = await channelAccess(tx, caller, channelId).catch(() => null);
     if (!access?.canPost) {
       return null;

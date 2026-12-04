@@ -1,10 +1,12 @@
 // Money (CONTEXT.md: Invoice, Void, Payment, Ledger, Account, Journal entry), on the double-entry
 // ledger of ADR 0001.
 //
-// Who sees what:
-// - Owners and admins handle money: every procedure here is a moneyProcedure.
-// - Staff see none of it. The glossary gives them the projects and tasks they are on and their own
-//   earnings, which come later with pay rules; invoices and what clients owe are not theirs.
+// Who sees what (docs/adr/0014-roles-and-permissions.md):
+// - Each step is its own permission, so the work can be split between people: invoice.create
+//   writes drafts, invoice.send sends them, invoice.void voids them, payment.record records
+//   payments. invoice.view.all sees every invoice and the Money figures; invoice.view.project only
+//   the invoices of the projects the member is on, and drafts only for those projects.
+// - Team members without any of these see none of it.
 // - Client members see none of it here. The portal shows them their own company's invoices once
 //   they are sent (portal.ts), and they hear `invoice.changed` for those.
 //
@@ -28,27 +30,29 @@ import {
   payment,
   paymentMethod,
   project,
+  projectMember,
   user,
   workspace,
 } from "@basewyse/db/schema";
 import { ORPCError } from "@orpc/server";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
+import type { Permission } from "@basewyse/db/permissions";
 import { z } from "zod";
 
 import type { ApiContext } from "./context.ts";
 import { Currency, Day, ValueMinor } from "./pipeline.ts";
-import { activeMember, workspaceProcedure } from "./procedures.ts";
+import { holds, membersHolding } from "./access.ts";
+import { can, requirePermission, teamProcedure } from "./procedures.ts";
 import type { Caller } from "./work.ts";
-import { announce, clientsOf, CompanyRef, displayName, leadsWorkspace, Person } from "./work.ts";
+import { announce, clientsOf, CompanyRef, displayName, Person } from "./work.ts";
 
-/** Procedures on the workspace's money: owners and admins only. */
-export const moneyProcedure = workspaceProcedure.use(({ context, next }) => {
-  if (!leadsWorkspace(context.membership.role)) {
-    throw new ORPCError("FORBIDDEN", { message: "Only owners and admins handle money." });
-  }
-  return next();
-});
+/** A procedure for one money step: team members holding `permission` (or a wider one). */
+const moneyStep = (permission: Permission) =>
+  teamProcedure.use(({ context, next }) => {
+    requirePermission(context, permission);
+    return next();
+  });
 
 // ---------------------------------------------------------------------------------------------
 // Shapes
@@ -495,9 +499,30 @@ function checkDates(issuedOn: string | null, due: string | null) {
 /** Checks the company exists and the project, if any, is one of its projects. */
 async function checkCompanyAndProject(
   tx: Transaction,
+  caller: Caller,
   companyId: string,
   projectId: string | null,
 ) {
+  // Without invoice.view.all, an invoice is for one of the caller's own projects.
+  if (!can(caller, "invoice.view.all")) {
+    const [onIt] = projectId
+      ? await tx
+          .select({ id: projectMember.projectId })
+          .from(projectMember)
+          .where(
+            and(
+              eq(projectMember.projectId, projectId),
+              eq(projectMember.membershipId, caller.membership.id),
+            ),
+          )
+      : [];
+    if (!onIt) {
+      throw new ORPCError("FORBIDDEN", {
+        message: "You can invoice only for a project you are on.",
+        data: { permission: "invoice.view.all" },
+      });
+    }
+  }
   const [found] = await tx
     .select({ id: company.id, name: company.name })
     .from(company)
@@ -555,13 +580,24 @@ async function setLines(
   await tx.update(invoice).set({ totalMinor: total }).where(eq(invoice.id, invoiceId));
 }
 
-/** The owners and admins, who alone hear about money (docs/api.md). */
-async function moneyReaders(tx: Transaction) {
-  const rows = await tx
-    .select({ id: membership.id, role: membership.role })
-    .from(membership)
-    .where(activeMember);
-  return rows.filter((one) => leadsWorkspace(one.role)).map((one) => one.id);
+/**
+ * The team members who hear about an invoice (docs/api.md): everyone with invoice.view.all, and the
+ * members of its project with invoice.view.project.
+ */
+async function moneyReaders(tx: Transaction, projectId: string | null) {
+  const everyone = await membersHolding(tx, "invoice.view.all");
+  const onProject = projectId
+    ? await tx
+        .select({ id: projectMember.membershipId })
+        .from(projectMember)
+        .where(
+          and(
+            eq(projectMember.projectId, projectId),
+            holds(projectMember.membershipId, "invoice.view.project"),
+          ),
+        )
+    : [];
+  return [...new Set([...everyone, ...onProject.map((one) => one.id)])];
 }
 
 async function announceInvoice(context: ApiContext & Caller, invoiceId: string, to: Array<string>) {
@@ -584,7 +620,7 @@ async function changeInvoice(
     const page = await loadPage(tx, invoiceId);
     // Once sent, it is in its company's portal too, so their client members hear of it.
     const clients = page.number === null ? [] : await clientsOf(tx, page.company.id);
-    return { page, to: [...(await moneyReaders(tx)), ...clients] };
+    return { page, to: [...(await moneyReaders(tx, page.project?.id ?? null)), ...clients] };
   });
   await announceInvoice(context, page.id, to);
   return page;
@@ -646,7 +682,7 @@ const ListFilter = z.object({
 
 export const moneyProcedures = {
   /** Invoiced this month, paid this month, and owed to you with the overdue part. */
-  summary: moneyProcedure
+  summary: moneyStep("invoice.view.all")
     .route({ method: "GET", path: "/money", summary: "The Money figures" })
     .output(
       z.object({
@@ -665,7 +701,7 @@ export const invoiceProcedures = {
    * Invoices, drafts first then newest first. `state` filters by where they are (`open`: sent and
    * not fully paid; `overdue`: open and past due), `companyId` and `projectId` by whose they are.
    */
-  list: moneyProcedure
+  list: moneyStep("invoice.view.project")
     .route({ method: "GET", path: "/invoices", summary: "List invoices" })
     .input(ListFilter.optional())
     .output(z.object({ invoices: z.array(InvoiceSummary), nextCursor: z.uuid().nullable() }))
@@ -687,6 +723,16 @@ export const invoiceProcedures = {
         return loadInvoices(
           tx,
           and(
+            // invoice.view.project: the invoices of the caller's projects (row-level security too).
+            can(context, "invoice.view.all")
+              ? undefined
+              : inArray(
+                  invoice.projectId,
+                  tx
+                    .select({ id: projectMember.projectId })
+                    .from(projectMember)
+                    .where(eq(projectMember.membershipId, context.membership.id)),
+                ),
             input?.companyId ? eq(invoice.companyId, input.companyId) : undefined,
             input?.projectId ? eq(invoice.projectId, input.projectId) : undefined,
           ),
@@ -699,14 +745,14 @@ export const invoiceProcedures = {
     }),
 
   /** One invoice: its lines, payments and what it posted to the ledger. */
-  get: moneyProcedure
+  get: moneyStep("invoice.view.project")
     .route({ method: "GET", path: "/invoices/{id}", summary: "An invoice" })
     .input(z.object({ id: z.uuid() }))
     .output(InvoicePage)
     .handler(({ input, context }) => context.inWorkspace((tx) => loadPage(tx, input.id))),
 
   /** Starts a draft invoice for a company, optionally on one of its projects. */
-  create: moneyProcedure
+  create: moneyStep("invoice.create")
     .route({ method: "POST", path: "/invoices", summary: "Start a draft invoice" })
     .input(
       z.object({
@@ -723,7 +769,7 @@ export const invoiceProcedures = {
     .handler(({ input, context }) =>
       changeInvoice(context, async (tx) => {
         checkDates(input.issuedOn ?? null, input.dueOn ?? null);
-        await checkCompanyAndProject(tx, input.companyId, input.projectId ?? null);
+        await checkCompanyAndProject(tx, context, input.companyId, input.projectId ?? null);
         const [row] = await tx
           .insert(invoice)
           .values({
@@ -743,7 +789,7 @@ export const invoiceProcedures = {
     ),
 
   /** Changes a draft. A sent invoice is never edited: it is voided and cloned (CONTEXT.md, Void). */
-  update: moneyProcedure
+  update: moneyStep("invoice.create")
     .route({ method: "POST", path: "/invoices/{id}", summary: "Change a draft invoice" })
     .input(
       z.object({
@@ -773,7 +819,7 @@ export const invoiceProcedures = {
           changes.issuedOn === undefined ? row.issuedOn : changes.issuedOn,
           changes.dueOn === undefined ? row.dueOn : changes.dueOn,
         );
-        await checkCompanyAndProject(tx, companyId, projectId);
+        await checkCompanyAndProject(tx, context, companyId, projectId);
         await tx
           .update(invoice)
           .set({ ...changes, companyId, projectId, updatedAt: new Date() })
@@ -789,7 +835,7 @@ export const invoiceProcedures = {
    * Sends a draft: it takes the workspace's next number and posts its receivable. `issuedOn`
    * defaults to the draft's or today, `dueOn` to the draft's or fourteen days after issue.
    */
-  send: moneyProcedure
+  send: moneyStep("invoice.send")
     .route({ method: "POST", path: "/invoices/{id}/send", summary: "Send an invoice" })
     .input(z.object({ id: z.uuid(), issuedOn: Day.optional(), dueOn: Day.optional() }))
     .output(InvoicePage)
@@ -857,7 +903,7 @@ export const invoiceProcedures = {
    * Voids a draft or a sent invoice that has no payments, with a reason. A sent one's entry is
    * reversed by a new entry; its number stays used, so the numbers keep no gaps.
    */
-  void: moneyProcedure
+  void: moneyStep("invoice.void")
     .route({ method: "POST", path: "/invoices/{id}/void", summary: "Void an invoice" })
     .input(z.object({ id: z.uuid(), reason: z.string().trim().min(1).max(500) }))
     .output(InvoicePage)
@@ -923,7 +969,7 @@ export const paymentProcedures = {
    * Records money in against a sent invoice: all of what is owed, or part of it, never more.
    * `receivedOn` defaults to today. Cash goes to the cash account, everything else to the bank.
    */
-  record: moneyProcedure
+  record: moneyStep("payment.record")
     .route({
       method: "POST",
       path: "/invoices/{invoiceId}/payments",

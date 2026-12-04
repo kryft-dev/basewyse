@@ -1,11 +1,12 @@
 import { createAuth } from "@basewyse/auth";
 import { createDatabase } from "@basewyse/db";
-import { membership } from "@basewyse/db/schema";
+import { membership, membershipRole, role } from "@basewyse/db/schema";
+import { and, eq, inArray } from "drizzle-orm";
 import { createRouterClient, ORPCError } from "@orpc/server";
 import { Redis } from "ioredis";
 
 import type { InvitationMail, RealtimeEvent } from "../src/index.ts";
-import { router, valkeyLimiter } from "../src/index.ts";
+import { router, valkeyAccessCache, valkeyLimiter } from "../src/index.ts";
 
 const databaseUrl = process.env.DATABASE_URL;
 const redisUrl = process.env.REDIS_URL;
@@ -20,6 +21,7 @@ if (!databaseUrl || !redisUrl) {
 export const database = createDatabase(databaseUrl);
 export const redis = new Redis(redisUrl);
 export const limiter = valkeyLimiter(redis);
+export const accessCache = valkeyAccessCache(redis);
 export const events: Array<RealtimeEvent> = [];
 /** Every invite the API emailed, newest last. */
 export const invites: Array<InvitationMail> = [];
@@ -70,6 +72,7 @@ export function clientFor(headers: Headers) {
         },
       },
       limiter,
+      accessCache,
     },
   });
 }
@@ -89,19 +92,56 @@ export async function errorCode(promise: Promise<unknown>): Promise<string> {
   return "no error";
 }
 
-/** An owner's new workspace, and a way to bring more people into it with a role. */
+/**
+ * What the old fixed roles became (migration 0014): `admin` holds COO and CFO, `staff` Developer
+ * and Sales rep (as a staff member who owned deals does), `client` Client contributor.
+ */
+const LEGACY: Record<"admin" | "staff" | "client", Array<string>> = {
+  admin: ["coo", "cfo"],
+  staff: ["developer", "sales_rep"],
+  client: ["client_contributor"],
+};
+
+/** Who joins: one of the old roles, or the preset roles they hold, by key. */
+export type Joining = "admin" | "staff" | "client" | Array<string>;
+
+/** Gives a member the preset roles `keys` in their workspace, replacing what they held. */
+export async function givePresets(workspaceId: string, membershipId: string, keys: Array<string>) {
+  await database.db.delete(membershipRole).where(eq(membershipRole.membershipId, membershipId));
+  const roles = await database.db
+    .select({ id: role.id, client: role.client })
+    .from(role)
+    .where(and(eq(role.workspaceId, workspaceId), inArray(role.preset, keys)));
+  if (roles.length !== keys.length) {
+    throw new Error(`No such presets: ${keys.join(", ")}`);
+  }
+  await database.db
+    .insert(membershipRole)
+    .values(
+      roles.map((one) => ({ workspaceId, membershipId, roleId: one.id, client: one.client })),
+    );
+  await accessCache.forget(workspaceId);
+}
+
+/** An owner's new workspace, and a way to bring more people into it with roles. */
 export async function agency(name = "Agency") {
   const ownerSession = await newSession("owner");
   const owner = clientFor(ownerSession.headers);
   const ws = await owner.workspace.create({ name });
   const ownerId = (await owner.inbox.list()).membershipId;
-  /** A new member with `role`; a client of `companyId` if given, as an accepted invite makes them. */
-  async function join(label: string, role: "admin" | "staff" | "client", companyId?: string) {
+  /**
+   * A new member: a client of `companyId` if given, as an accepted invite makes them, holding
+   * the presets `joining` names, or what one of the old roles became.
+   */
+  async function join(label: string, joining: Joining, companyId?: string) {
+    const keys = Array.isArray(joining) ? joining : LEGACY[joining];
+    const client = joining === "client" || (Array.isArray(joining) && companyId !== undefined);
     const session = await newSession(label);
     const [row] = await database.db
       .insert(membership)
-      .values({ workspaceId: ws.id, userId: session.user.id, role, companyId: companyId ?? null })
+      .values({ workspaceId: ws.id, userId: session.user.id, client, companyId: companyId ?? null })
       .returning({ id: membership.id });
+    await givePresets(ws.id, row.id, keys);
     await auth.api.setActiveOrganization({
       body: { organizationId: ws.id },
       headers: session.headers,
@@ -114,4 +154,23 @@ export async function agency(name = "Agency") {
     };
   }
   return { owner, ownerId, ownerHeaders: ownerSession.headers, ws, join };
+}
+
+/** The ids of the presets `joining` names in the caller's workspace, as an invite takes them. */
+export async function presetIds(api: ReturnType<typeof clientFor>, joining: Joining) {
+  const keys = Array.isArray(joining) ? joining : LEGACY[joining];
+  const roles = await api.role.list();
+  return keys.map((key) => {
+    const found = roles.find((one) => one.preset === key);
+    if (!found) {
+      throw new Error(`No preset ${key}`);
+    }
+    return found.id;
+  });
+}
+
+/** The names of the roles the caller holds, sorted. */
+export async function roleNames(api: ReturnType<typeof clientFor>) {
+  const me = await api.me();
+  return (me.membership?.roles ?? []).map((one) => one.name).toSorted();
 }

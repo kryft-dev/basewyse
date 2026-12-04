@@ -4,7 +4,7 @@ import type { Auth } from "@basewyse/auth";
 
 import type { ApiContext } from "./context.ts";
 import { fromAllowedOrigin } from "./http.ts";
-import { findMembership, isClient } from "./procedures.ts";
+import { findMembership } from "./procedures.ts";
 
 export type SocketAccess =
   | { ok: true; workspaceId: string; membershipId: string; client: boolean }
@@ -36,5 +36,5 @@ export async function authorizeSocket(options: {
   if (!member) {
     return { ok: false, status: 403, message: "You are not a member of this workspace." };
   }
-  return { ok: true, workspaceId, membershipId: member.id, client: isClient(member.role) };
+  return { ok: true, workspaceId, membershipId: member.id, client: member.client };
 }

@@ -13,7 +13,7 @@ import { z } from "zod";
 
 import { loadChannels } from "./chat.ts";
 import { Amount, InvoiceSummary, loadInvoices, loadPage } from "./money.ts";
-import { portalProcedure } from "./procedures.ts";
+import { can, portalProcedure, requirePermission } from "./procedures.ts";
 import type { Caller } from "./work.ts";
 import { CompanyRef } from "./work.ts";
 
@@ -160,10 +160,13 @@ export const portalProcedures = {
           .select({ id: company.id, name: company.name })
           .from(company)
           .where(eq(company.id, companyId));
-        const invoices = await loadInvoices(tx, portalInvoices(companyId));
+        // Each part shows only with its portal permission (the client's roles).
+        const invoices = can(context, "portal.invoices.view")
+          ? await loadInvoices(tx, portalInvoices(companyId))
+          : [];
         return {
           company: found ?? null,
-          projects: await loadProjects(tx, context),
+          projects: can(context, "portal.projects") ? await loadProjects(tx, context) : [],
           invoices,
           owed: owedOf(invoices),
         };
@@ -175,8 +178,9 @@ export const portalProcedures = {
     .route({ method: "GET", path: "/portal/projects/{id}", summary: "A project in the portal" })
     .input(z.object({ id: z.uuid() }))
     .output(PortalProject.extend({ company: CompanyRef, invoices: z.array(InvoiceSummary) }))
-    .handler(({ input, context }) =>
-      context.inWorkspace(async (tx) => {
+    .handler(({ input, context }) => {
+      requirePermission(context, "portal.projects");
+      return context.inWorkspace(async (tx) => {
         const companyId = companyOf(context);
         const [found] = companyId ? await loadProjects(tx, context, eq(project.id, input.id)) : [];
         if (!companyId || !found) {
@@ -189,20 +193,23 @@ export const portalProcedures = {
         return {
           ...found,
           company: owner,
-          invoices: await loadInvoices(
-            tx,
-            and(portalInvoices(companyId), eq(invoice.projectId, input.id)),
-          ),
+          invoices: can(context, "portal.invoices.view")
+            ? await loadInvoices(
+                tx,
+                and(portalInvoices(companyId), eq(invoice.projectId, input.id)),
+              )
+            : [],
         };
-      }),
-    ),
+      });
+    }),
 
   /** One of the company's sent invoices: its lines, the payments against it, and what is owed. */
   invoice: portalProcedure
     .route({ method: "GET", path: "/portal/invoices/{id}", summary: "An invoice in the portal" })
     .input(z.object({ id: z.uuid() }))
     .output(PortalInvoicePage)
-    .handler(({ input, context }) =>
-      context.inWorkspace((tx) => portalInvoicePage(tx, companyOf(context), input.id)),
-    ),
+    .handler(({ input, context }) => {
+      requirePermission(context, "portal.invoices.view");
+      return context.inWorkspace((tx) => portalInvoicePage(tx, companyOf(context), input.id));
+    }),
 };

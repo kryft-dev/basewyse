@@ -187,9 +187,9 @@ describe("tasks on projects", () => {
     const { owner, join } = await agency();
     await join("sana", "staff");
     await join("oro-client", "client");
-    expect((await owner.member.list()).map((one) => [one.name, one.role])).toEqual([
-      ["owner", "owner"],
-      ["sana", "staff"],
+    expect((await owner.member.list()).map((one) => [one.name, one.owner])).toEqual([
+      ["owner", true],
+      ["sana", false],
     ]);
   });
 });

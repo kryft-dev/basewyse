@@ -276,9 +276,15 @@ step(
 );
 
 // Chat: invite a teammate by email, put them on the project, and talk.
+const roles = await api.role.list();
+const roleId = (key: string) => {
+  const found = roles.find((one) => one.preset === key);
+  assert(found !== undefined, `the workspace has the ${key} preset role`);
+  return found.id;
+};
 const teammateEmail = `smoke-teammate-${Date.now()}@example.com`;
 const invitedAt = Date.now();
-await api.invitation.create({ email: teammateEmail, role: "staff" });
+await api.invitation.create({ email: teammateEmail, roleIds: [roleId("developer")] });
 const teammateCookie = await acceptInvite(teammateEmail, invitedAt);
 const teammate = apiFor(teammateCookie);
 assert(
@@ -439,7 +445,7 @@ step("removed the teammate: their socket closed, the API refuses them, history s
 
 // Bringing them back: a new invite reactivates their own membership, with its history.
 const againAt = Date.now();
-const again = await api.invitation.create({ email: teammateEmail, role: "staff" });
+const again = await api.invitation.create({ email: teammateEmail, roleIds: [roleId("developer")] });
 assert(again.returning, "the invite says it brings a removed member back");
 const backCookie = await acceptInvite(teammateEmail, againAt);
 const back = apiFor(backCookie);
@@ -465,12 +471,16 @@ const oroDraft = await api.invoice.create({
 });
 const clientEmail = `smoke-client-${Date.now()}@example.com`;
 const clientAt = Date.now();
-await api.invitation.create({ email: clientEmail, role: "client", companyId: oro.id });
+await api.invitation.create({
+  email: clientEmail,
+  roleIds: [roleId("client_contributor")],
+  companyId: oro.id,
+});
 const clientCookie = await acceptInvite(clientEmail, clientAt);
 const client = apiFor(clientCookie);
 const clientMe = await client.me();
 assert(
-  clientMe.membership?.role === "client" && clientMe.membership.companyId === oro.id,
+  clientMe.membership?.client === true && clientMe.membership.companyId === oro.id,
   "the client is a client member of Oro Coffee",
 );
 step(`invited ${clientEmail} as a client of Oro Coffee; accepted from Mailpit`);

@@ -1,35 +1,49 @@
-// Invites (CONTEXT.md, Invite) and the people of a workspace as owners and admins manage them.
+// Invites (CONTEXT.md, Invite) and the people of a workspace as those who run it see them.
 //
-// - Owners and admins invite teammates (admin or staff) and clients, who belong to one company.
+// - people.invite.staff invites team members, people.invite.client client members, who belong to
+//   one company. An invite gives one or more roles of its kind; without roles.manage, only roles
+//   whose permissions the inviter holds themselves, so nobody hands out more than they have.
 // - The email carries a link with a secret token; the row keeps only its hash. Following the link
 //   and accepting (Better Auth, `/api/auth/invitation/accept`, packages/auth) signs the person in
 //   and makes their membership.
 // - Inviting someone who was removed brings their own membership back when they accept, with the
-//   new role, so everything they did keeps their name (ADR 0002).
+//   invite's roles, so everything they did keeps their name (ADR 0002).
 // - Resending makes a new link and a new week; the old link stops working. Cancelling ends it.
 //
 // Invitations and memberships are Better Auth's tables, so they are read and written as
 // basewyse_server (docs/database-roles.md); companies are checked under row-level security.
 import { INVITE_LIFETIME_MS, inviteState, newInviteToken } from "@basewyse/auth";
 import type { Transaction } from "@basewyse/db";
-import { company, invitation, membership, user, workspace } from "@basewyse/db/schema";
+import { can as allows, isPermission } from "@basewyse/db/permissions";
+import {
+  company,
+  invitation,
+  membership,
+  membershipRole,
+  role,
+  user,
+  workspace,
+} from "@basewyse/db/schema";
 import { ORPCError } from "@orpc/server";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 
 import type { ApiContext } from "./context.ts";
-import { activeMember, workspaceProcedure } from "./procedures.ts";
+import { activeMember, can, requireAny, requirePermission, teamProcedure } from "./procedures.ts";
 import type { Caller } from "./work.ts";
-import { announce, CompanyRef, displayName, leadsOnly, Person } from "./work.ts";
+import { announce, CompanyRef, displayName, Person } from "./work.ts";
 
-const InviteRole = z.enum(["admin", "staff", "client"]);
-type InviteRole = z.infer<typeof InviteRole>;
+/** A role as lists of people show it. */
+export const RoleRef = z.object({ id: z.uuid(), name: z.string() });
 
 export const Invitation = z.object({
   id: z.uuid(),
   email: z.string(),
-  role: InviteRole,
+  /** An invite for a client member of `company`. */
+  client: z.boolean(),
+  /** The roles accepting gives. */
+  roles: z.array(RoleRef),
   /** For a client: the company they will see the portal for. */
   company: CompanyRef.nullable(),
   state: z.enum(["pending", "accepted", "canceled", "expired"]),
@@ -42,10 +56,14 @@ export const Invitation = z.object({
 });
 export type Invitation = z.infer<typeof Invitation>;
 
-/** A member as owners and admins see them on the People screen: with email, company and removal. */
+/** A member as the People screen shows them: with email, roles, company and removal. */
 const MemberRow = Person.extend({
   email: z.string(),
-  role: z.string(),
+  /** The owner flag: every permission. */
+  owner: z.boolean(),
+  /** A client member, of `company`. */
+  client: z.boolean(),
+  roles: z.array(RoleRef),
   company: CompanyRef.nullable(),
   joinedAt: z.date(),
   /** Set once removed. Invite them again to bring them back. */
@@ -55,7 +73,7 @@ const MemberRow = Person.extend({
 type Context = ApiContext &
   Caller & {
     user: { id: string; email: string };
-    membership: { id: string; role: string; name: string };
+    membership: { id: string; client: boolean; name: string };
     inWorkspace: <T>(fn: (tx: Transaction) => Promise<T>) => Promise<T>;
   };
 
@@ -68,7 +86,8 @@ async function loadInvitations(context: Context, where: SQL | undefined) {
     .select({
       id: invitation.id,
       email: invitation.email,
-      role: invitation.role,
+      client: invitation.client,
+      roleIds: invitation.roleIds,
       status: invitation.status,
       companyId: invitation.companyId,
       invitedById: invitation.invitedById,
@@ -112,10 +131,23 @@ async function loadInvitations(context: Context, where: SQL | undefined) {
       ),
     );
   const returning = new Set(removed.map((one) => normalise(one.email)));
+  const roleIds = [...new Set(rows.flatMap((row) => row.roleIds))];
+  const roleRows =
+    roleIds.length === 0
+      ? []
+      : await context.database.db
+          .select({ id: role.id, name: role.name })
+          .from(role)
+          .where(and(eq(role.workspaceId, context.workspaceId), inArray(role.id, roleIds)));
+  const roleById = new Map(roleRows.map((one) => [one.id, one]));
   return rows.map((row): Invitation => ({
     id: row.id,
     email: row.email,
-    role: InviteRole.catch("staff").parse(row.role),
+    client: row.client,
+    roles: row.roleIds.flatMap((id) => {
+      const found = roleById.get(id);
+      return found ? [found] : [];
+    }),
     company: row.companyId ? (companyById.get(row.companyId) ?? null) : null,
     state: inviteState(row),
     invitedBy:
@@ -170,7 +202,7 @@ async function allowInviteEmail(context: Context, email: string) {
 /** Gives an invite a fresh link and a fresh week, and emails it. */
 async function sendLink(
   context: Context,
-  row: { id: string; email: string; role: InviteRole; companyName: string | null },
+  row: { id: string; email: string; roles: Array<string>; companyName: string | null },
 ) {
   const { token, hash } = newInviteToken();
   const expiresAt = new Date(Date.now() + INVITE_LIFETIME_MS);
@@ -190,52 +222,98 @@ async function sendLink(
       token,
       workspaceName: named.name,
       invitedByName: displayName(context.membership.name, context.user.email),
-      role: row.role,
+      roles: row.roles,
       companyName: row.companyName,
       expiresAt,
     });
   });
 }
 
-/** Tells the other owners' and admins' sockets the invites changed. */
+/** Tells the sockets of the people who invite that the invites changed. */
 async function announceInvites(context: Context) {
   await announce(context, { type: "invitation.changed", workspaceId: context.workspaceId });
 }
 
+/** The permission an invite of this kind needs. */
+const invitePermission = (client: boolean) =>
+  client ? ("people.invite.client" as const) : ("people.invite.staff" as const);
+
+/** The kinds of invite the caller may send, as a condition on `invitation`. */
+function invitesFor(context: Context) {
+  const staff = can(context, "people.invite.staff");
+  const clients = can(context, "people.invite.client");
+  return staff && clients ? undefined : eq(invitation.client, clients);
+}
+
+/**
+ * Checks the roles an invite gives: all in this workspace, all of one kind (that kind is the
+ * invite's), and without roles.manage none holding a permission the inviter lacks.
+ */
+async function checkInviteRoles(context: Context, roleIds: ReadonlyArray<string>) {
+  const rows = await context.database.db
+    .select({ id: role.id, name: role.name, client: role.client, permissions: role.permissions })
+    .from(role)
+    .where(and(eq(role.workspaceId, context.workspaceId), inArray(role.id, [...roleIds])));
+  if (rows.length !== new Set(roleIds).size) {
+    throw new ORPCError("BAD_REQUEST", { message: "No such role in this workspace." });
+  }
+  const client = rows[0]?.client ?? false;
+  if (rows.some((one) => one.client !== client)) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Give either client roles or team roles, not both.",
+    });
+  }
+  requirePermission(context, invitePermission(client));
+  if (!client && !can(context, "roles.manage")) {
+    const beyond = rows.find((one) =>
+      one.permissions.some(
+        (permission) => isPermission(permission) && !allows(context.access, permission),
+      ),
+    );
+    if (beyond) {
+      throw new ORPCError("FORBIDDEN", {
+        message: `${beyond.name} can do things you cannot, so someone with roles.manage has to give it.`,
+        data: { permission: "roles.manage" },
+      });
+    }
+  }
+  return { client, names: rows.map((one) => one.name) };
+}
+
 export const invitationProcedures = {
-  /** Open invites, pending and expired, newest first (owners and admins). */
-  list: workspaceProcedure
+  /** Open invites, pending and expired, newest first: the kinds the caller may send. */
+  list: teamProcedure
     .route({ method: "GET", path: "/invitations", summary: "Open invites" })
     .output(z.array(Invitation))
     .handler(({ context }) => {
-      leadsOnly(context, "see invites");
-      return loadInvitations(context, eq(invitation.status, "pending"));
+      requireAny(context, ["people.invite.staff", "people.invite.client"]);
+      return loadInvitations(context, and(eq(invitation.status, "pending"), invitesFor(context)));
     }),
 
   /**
-   * Invites someone by email (owners and admins): `admin` or `staff`, or `client` with the
-   * `companyId` they will see the portal for. Emails a link that works for seven days. A pending
-   * invite to the same address is replaced. Someone who was removed comes back on accepting.
+   * Invites someone by email with one or more roles (`roleIds`): team roles need
+   * people.invite.staff, client roles people.invite.client and the `companyId` they will see the
+   * portal for. Emails a link that works for seven days. A pending invite to the same address is
+   * replaced. Someone who was removed comes back on accepting.
    */
-  create: workspaceProcedure
+  create: teamProcedure
     .route({ method: "POST", path: "/invitations", summary: "Invite someone" })
     .input(
       z.object({
         email: z.email().max(254),
-        role: InviteRole,
+        roleIds: z.array(z.uuid()).min(1).max(20),
         companyId: z.uuid().optional(),
       }),
     )
     .output(Invitation)
     .handler(async ({ input, context }) => {
-      leadsOnly(context, "invite people");
       const email = normalise(input.email);
-      if ((input.role === "client") !== (input.companyId !== undefined)) {
+      const { client, names } = await checkInviteRoles(context, input.roleIds);
+      if (client !== (input.companyId !== undefined)) {
         throw new ORPCError("BAD_REQUEST", {
-          message:
-            input.role === "client"
-              ? "Say which company a client is with."
-              : "Only clients belong to a company.",
+          message: client
+            ? "Say which company a client is with."
+            : "Only clients belong to a company.",
         });
       }
       let companyName: string | null = null;
@@ -265,7 +343,7 @@ export const invitationProcedures = {
       }
       await allowInviteEmail(context, email);
       const id = await context.database.db.transaction(async (tx) => {
-        // One open invite per address: a new one replaces it, with the new role.
+        // One open invite per address: a new one replaces it, with the new roles.
         await tx
           .update(invitation)
           .set({ status: "canceled", tokenHash: null })
@@ -281,7 +359,9 @@ export const invitationProcedures = {
           .values({
             workspaceId: context.workspaceId,
             email,
-            role: input.role,
+            role: client ? "client" : "member",
+            client,
+            roleIds: [...new Set(input.roleIds)],
             companyId: input.companyId ?? null,
             status: "pending",
             inviterId: context.user.id,
@@ -292,7 +372,7 @@ export const invitationProcedures = {
         return row.id;
       });
       try {
-        await sendLink(context, { id, email, role: input.role, companyName });
+        await sendLink(context, { id, email, roles: names, companyName });
       } catch (error) {
         await context.database.db
           .update(invitation)
@@ -307,14 +387,14 @@ export const invitationProcedures = {
       return oneInvitation(context, id);
     }),
 
-  /** Sends a pending or expired invite again, with a new link and a new week (owners and admins). */
-  resend: workspaceProcedure
+  /** Sends a pending or expired invite again, with a new link and a new week. */
+  resend: teamProcedure
     .route({ method: "POST", path: "/invitations/{id}/resend", summary: "Resend an invite" })
     .input(z.object({ id: z.uuid() }))
     .output(Invitation)
     .handler(async ({ input, context }) => {
-      leadsOnly(context, "resend invites");
       const found = await oneInvitation(context, input.id);
+      requirePermission(context, invitePermission(found.client));
       if (found.state !== "pending" && found.state !== "expired") {
         throw new ORPCError("CONFLICT", { message: "This invite was already used or cancelled." });
       }
@@ -323,7 +403,7 @@ export const invitationProcedures = {
         await sendLink(context, {
           id: found.id,
           email: found.email,
-          role: found.role,
+          roles: found.roles.map((one) => one.name),
           companyName: found.company?.name ?? null,
         });
       } catch (error) {
@@ -336,14 +416,14 @@ export const invitationProcedures = {
       return oneInvitation(context, input.id);
     }),
 
-  /** Cancels an invite: its link stops working (owners and admins). */
-  cancel: workspaceProcedure
+  /** Cancels an invite: its link stops working. */
+  cancel: teamProcedure
     .route({ method: "DELETE", path: "/invitations/{id}", summary: "Cancel an invite" })
     .input(z.object({ id: z.uuid() }))
     .output(Invitation)
     .handler(async ({ input, context }) => {
-      leadsOnly(context, "cancel invites");
       const found = await oneInvitation(context, input.id);
+      requirePermission(context, invitePermission(found.client));
       if (found.state === "accepted") {
         throw new ORPCError("CONFLICT", { message: "This invite was already accepted." });
       }
@@ -357,20 +437,21 @@ export const invitationProcedures = {
 };
 
 /**
- * Everyone who has been a member, with email addresses, for owners and admins: clients with their
- * company, and removed members, who can be invited again. It is for running the workspace's
- * people, not for hiding addresses: staff may see members' email addresses too (Better Auth's
- * `/organization/list-members` gives them), and only client members never see the agency's.
+ * Everyone who has been a member, with email addresses and roles, for people.view: clients with
+ * their company, and removed members, who can be invited again. It is for running the workspace's
+ * people, not for hiding addresses: any team member may see members' email addresses (Better
+ * Auth's `/organization/list-members` gives them), and only client members never see the agency's.
  */
-export const listPeople = workspaceProcedure
+export const listPeople = teamProcedure
   .route({ method: "GET", path: "/people", summary: "Every member, with clients and removed ones" })
   .output(z.array(MemberRow))
   .handler(async ({ context }) => {
-    leadsOnly(context, "see everyone who has been a member");
+    requirePermission(context, "people.view");
     const rows = await context.database.db
       .select({
         id: membership.id,
-        role: membership.role,
+        owner: membership.owner,
+        client: membership.client,
         companyId: membership.companyId,
         joinedAt: membership.createdAt,
         removedAt: membership.removedAt,
@@ -385,8 +466,22 @@ export const listPeople = workspaceProcedure
       tx.select({ id: company.id, name: company.name }).from(company),
     );
     const companyById = new Map(companies.map((one) => [one.id, one]));
+    const held = await context.database.db
+      .select({ membershipId: membershipRole.membershipId, id: role.id, name: role.name })
+      .from(membershipRole)
+      .innerJoin(role, eq(role.id, membershipRole.roleId))
+      .where(eq(membershipRole.workspaceId, context.workspaceId))
+      .orderBy(asc(role.client), asc(role.createdAt));
+    const rolesOf = new Map<string, Array<{ id: string; name: string }>>();
+    for (const one of held) {
+      rolesOf.set(one.membershipId, [
+        ...(rolesOf.get(one.membershipId) ?? []),
+        { id: one.id, name: one.name },
+      ]);
+    }
     return rows.map(({ companyId, name, email, ...row }) => ({
       ...row,
+      roles: rolesOf.get(row.id) ?? [],
       name: displayName(name, email),
       email,
       company: companyId ? (companyById.get(companyId) ?? null) : null,

@@ -7,17 +7,26 @@
 // portal's, and anyone removed or moved out of reach in the meantime gets nothing.
 import { createHmac, timingSafeEqual } from "node:crypto";
 
+import { can as allows } from "@basewyse/db/permissions";
 import { invoice, membership } from "@basewyse/db/schema";
 import { ORPCError } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 
 import type { ApiContext } from "./context.ts";
-import { InvoiceState, loadPage, moneyProcedure } from "./money.ts";
+import { InvoiceState, loadPage } from "./money.ts";
 import { portalInvoicePage } from "./portal.ts";
-import { activeMember, API_LIMITS, base, isClient, portalProcedure } from "./procedures.ts";
+import {
+  accessFor,
+  activeMember,
+  API_LIMITS,
+  base,
+  portalProcedure,
+  requirePermission,
+  scopeFor,
+  teamProcedure,
+} from "./procedures.ts";
 import type { Caller } from "./work.ts";
-import { leadsWorkspace } from "./work.ts";
 
 /** How long a print link works: long enough to open it, too short to be worth passing around. */
 export const PRINT_LINK_SECONDS = 5 * 60;
@@ -136,9 +145,14 @@ export const printProcedures = {
         throw new ORPCError("NOT_FOUND", { message: EXPIRED });
       }
       const workspaceId = claims.w;
-      // The member as they are now: still in the workspace, and with what role.
+      // The member as they are now: still in the workspace, and with what permissions.
       const [member] = await context.database.db
-        .select({ role: membership.role, companyId: membership.companyId })
+        .select({
+          id: membership.id,
+          owner: membership.owner,
+          client: membership.client,
+          companyId: membership.companyId,
+        })
         .from(membership)
         .where(
           and(eq(membership.id, claims.m), eq(membership.workspaceId, workspaceId), activeMember),
@@ -146,31 +160,40 @@ export const printProcedures = {
       if (!member) {
         throw new ORPCError("NOT_FOUND", { message: EXPIRED });
       }
-      if (isClient(member.role)) {
+      const access = await accessFor(context, workspaceId, member);
+      if (member.client) {
+        if (!allows(access, "portal.invoices.view")) {
+          throw new ORPCError("NOT_FOUND", { message: EXPIRED });
+        }
         return context.database.withWorkspace(
           workspaceId,
           (tx) => portalInvoicePage(tx, member.companyId, claims.i),
-          { client: true, clientCompanyId: member.companyId },
+          scopeFor(member, access),
         );
       }
-      if (!leadsWorkspace(member.role)) {
+      if (!allows(access, "invoice.view.project")) {
         throw new ORPCError("NOT_FOUND", { message: EXPIRED });
       }
-      return context.database.withWorkspace(workspaceId, async (tx) => {
-        const [exists] = await tx
-          .select({ id: invoice.id })
-          .from(invoice)
-          .where(eq(invoice.id, claims.i));
-        if (!exists) {
-          throw new ORPCError("NOT_FOUND", { message: EXPIRED });
-        }
-        return loadPage(tx, claims.i);
-      });
+      // As the member, so row-level security shows them only the invoices their roles reach.
+      return context.database.withWorkspace(
+        workspaceId,
+        async (tx) => {
+          const [exists] = await tx
+            .select({ id: invoice.id })
+            .from(invoice)
+            .where(eq(invoice.id, claims.i));
+          if (!exists) {
+            throw new ORPCError("NOT_FOUND", { message: EXPIRED });
+          }
+          return loadPage(tx, claims.i);
+        },
+        scopeFor(member, access),
+      );
     }),
 };
 
-/** Asks for a print link for an invoice the agency sees. Owners and admins. */
-export const invoicePrintLink = moneyProcedure
+/** Asks for a print link for an invoice the caller sees. Needs invoice.view.project or wider. */
+export const invoicePrintLink = teamProcedure
   .route({
     method: "POST",
     path: "/invoices/{id}/print-link",
@@ -179,6 +202,7 @@ export const invoicePrintLink = moneyProcedure
   .input(z.object({ id: z.uuid() }))
   .output(PrintPath)
   .handler(async ({ input, context }) => {
+    requirePermission(context, "invoice.view.project");
     await context.inWorkspace(async (tx) => {
       const [found] = await tx
         .select({ id: invoice.id })
@@ -201,6 +225,7 @@ export const portalPrintLink = portalProcedure
   .input(z.object({ id: z.uuid() }))
   .output(PrintPath)
   .handler(async ({ input, context }) => {
+    requirePermission(context, "portal.invoices.view");
     await context.inWorkspace((tx) =>
       portalInvoicePage(tx, context.membership.companyId ?? null, input.id),
     );

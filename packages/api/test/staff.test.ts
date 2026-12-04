@@ -21,9 +21,17 @@ import {
   taskAssignee,
 } from "@basewyse/db/schema";
 import { eq } from "drizzle-orm";
+import { preset, visibilityOf } from "@basewyse/db/permissions";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
 import { agency, closeAll, database } from "./harness.ts";
+
+/** What a member who was staff sees now: Developer and Sales rep (migration 0014). */
+const STAFF_SEES = visibilityOf({
+  owner: false,
+  client: false,
+  permissions: ["developer", "sales_rep"].flatMap((key) => preset(key)?.permissions ?? []),
+});
 
 afterAll(closeAll);
 
@@ -78,7 +86,7 @@ async function studio() {
   await owner.invoice.send({ id: draft.id });
   await owner.payment.record({ invoiceId: draft.id, amountMinor: 10_000 });
   const asStaff = <T>(fn: Parameters<typeof database.withWorkspace<T>>[1], who = sana.id) =>
-    database.withWorkspace(ws.id, fn, { staffMembershipId: who });
+    database.withWorkspace(ws.id, fn, { membershipId: who, visibility: STAFF_SEES });
   return {
     ...team,
     ownerId,

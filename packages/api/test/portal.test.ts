@@ -23,7 +23,16 @@ import { z } from "zod";
 
 import { createHub } from "../src/hub.ts";
 import { authorizeSocket, openApiHandler, router } from "../src/index.ts";
-import { agency, auth, closeAll, database, errorCode, events, limiter } from "./harness.ts";
+import {
+  agency,
+  auth,
+  closeAll,
+  database,
+  errorCode,
+  events,
+  limiter,
+  presetIds,
+} from "./harness.ts";
 
 afterAll(closeAll);
 
@@ -447,7 +456,8 @@ describe("the access matrix for client members", () => {
     const general = await f.owner.channel.list().then((list) => list.channels[0].id);
     const mine = await api.message.send({ channelId: f.xClient, body: "Mine" });
     const inviteEmail = `matrix-${crypto.randomUUID().slice(0, 8)}@example.com`;
-    const pending = await f.owner.invitation.create({ email: inviteEmail, role: "staff" });
+    const staffRoles = await presetIds(f.owner, "staff");
+    const pending = await f.owner.invitation.create({ email: inviteEmail, roleIds: staffRoles });
     const deal = f.theDeal.id;
     const task = f.theTask.id;
 
@@ -464,10 +474,23 @@ describe("the access matrix for client members", () => {
       ["member.list", () => errorCode(api.member.list())],
       ["member.remove", () => errorCode(api.member.remove({ id: f.staff.id }))],
       ["member.people", () => errorCode(api.member.people())],
+      [
+        "member.setRoles",
+        () => errorCode(api.member.setRoles({ id: f.staff.id, roleIds: staffRoles })),
+      ],
+      ["member.setOwner", () => errorCode(api.member.setOwner({ id: a.id, owner: true }))],
+      ["role.catalogue", () => errorCode(api.role.catalogue())],
+      ["role.list", () => errorCode(api.role.list())],
+      [
+        "role.update",
+        () => errorCode(api.role.update({ id: staffRoles[0], permissions: ["deal.view.all"] })),
+      ],
+      ["role.reset", () => errorCode(api.role.reset({ id: staffRoles[0] }))],
+      ["role.create", () => errorCode(api.role.create({ name: "Mine" }))],
       ["invitation.list", () => errorCode(api.invitation.list())],
       [
         "invitation.create",
-        () => errorCode(api.invitation.create({ email: "x@example.com", role: "staff" })),
+        () => errorCode(api.invitation.create({ email: "x@example.com", roleIds: staffRoles })),
       ],
       ["invitation.resend", () => errorCode(api.invitation.resend({ id: pending.id }))],
       ["invitation.cancel", () => errorCode(api.invitation.cancel({ id: pending.id }))],
