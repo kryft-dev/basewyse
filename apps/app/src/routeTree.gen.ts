@@ -27,6 +27,8 @@ import { Route as SignInIndexRouteImport } from './routes/sign-in/index'
 import { Route as SignInLinkRouteImport } from './routes/sign-in/link'
 import { Route as AppChannelsIndexRouteImport } from './routes/_app/channels/index'
 import { Route as AppChannelsChannelIdRouteImport } from './routes/_app/channels/$channelId'
+import { Route as AppClientsIndexRouteImport } from './routes/_app/clients/index'
+import { Route as AppClientsCompanyIdRouteImport } from './routes/_app/clients/$companyId'
 import { Route as AppDocumentsIndexRouteImport } from './routes/_app/documents/index'
 import { Route as AppDocumentsDocumentIdRouteImport } from './routes/_app/documents/$documentId'
 import { Route as AppMoneyIndexRouteImport } from './routes/_app/money/index'
@@ -139,6 +141,16 @@ const AppChannelsChannelIdRoute = AppChannelsChannelIdRouteImport.update({
   id: '/$channelId',
   path: '/$channelId',
   getParentRoute: () => AppChannelsRoute,
+} as any)
+const AppClientsIndexRoute = AppClientsIndexRouteImport.update({
+  id: '/clients/',
+  path: '/clients/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppClientsCompanyIdRoute = AppClientsCompanyIdRouteImport.update({
+  id: '/clients/$companyId',
+  path: '/clients/$companyId',
+  getParentRoute: () => AppRoute,
 } as any)
 const AppDocumentsIndexRoute = AppDocumentsIndexRouteImport.update({
   id: '/documents/',
@@ -275,6 +287,7 @@ export interface FileRoutesByFullPath {
   '/portal/': typeof PortalIndexRoute
   '/sign-in/': typeof SignInIndexRoute
   '/channels/$channelId': typeof AppChannelsChannelIdRoute
+  '/clients/$companyId': typeof AppClientsCompanyIdRoute
   '/documents/$documentId': typeof AppDocumentsDocumentIdRoute
   '/money/$invoiceId': typeof AppMoneyInvoiceIdRoute
   '/pipeline/$dealId': typeof AppPipelineDealIdRoute
@@ -291,6 +304,7 @@ export interface FileRoutesByFullPath {
   '/print/link/$token': typeof PrintLinkTokenRoute
   '/print/portal/$invoiceId': typeof PrintPortalInvoiceIdRoute
   '/channels/': typeof AppChannelsIndexRoute
+  '/clients/': typeof AppClientsIndexRoute
   '/documents/': typeof AppDocumentsIndexRoute
   '/money/': typeof AppMoneyIndexRoute
   '/pipeline/': typeof AppPipelineIndexRoute
@@ -315,6 +329,7 @@ export interface FileRoutesByTo {
   '/portal': typeof PortalIndexRoute
   '/sign-in': typeof SignInIndexRoute
   '/channels/$channelId': typeof AppChannelsChannelIdRoute
+  '/clients/$companyId': typeof AppClientsCompanyIdRoute
   '/documents/$documentId': typeof AppDocumentsDocumentIdRoute
   '/money/$invoiceId': typeof AppMoneyInvoiceIdRoute
   '/pipeline/$dealId': typeof AppPipelineDealIdRoute
@@ -331,6 +346,7 @@ export interface FileRoutesByTo {
   '/print/link/$token': typeof PrintLinkTokenRoute
   '/print/portal/$invoiceId': typeof PrintPortalInvoiceIdRoute
   '/channels': typeof AppChannelsIndexRoute
+  '/clients': typeof AppClientsIndexRoute
   '/documents': typeof AppDocumentsIndexRoute
   '/money': typeof AppMoneyIndexRoute
   '/pipeline': typeof AppPipelineIndexRoute
@@ -359,6 +375,7 @@ export interface FileRoutesById {
   '/portal/': typeof PortalIndexRoute
   '/sign-in/': typeof SignInIndexRoute
   '/_app/channels/$channelId': typeof AppChannelsChannelIdRoute
+  '/_app/clients/$companyId': typeof AppClientsCompanyIdRoute
   '/_app/documents/$documentId': typeof AppDocumentsDocumentIdRoute
   '/_app/money/$invoiceId': typeof AppMoneyInvoiceIdRoute
   '/_app/pipeline/$dealId': typeof AppPipelineDealIdRoute
@@ -375,6 +392,7 @@ export interface FileRoutesById {
   '/print/link/$token': typeof PrintLinkTokenRoute
   '/print/portal/$invoiceId': typeof PrintPortalInvoiceIdRoute
   '/_app/channels/': typeof AppChannelsIndexRoute
+  '/_app/clients/': typeof AppClientsIndexRoute
   '/_app/documents/': typeof AppDocumentsIndexRoute
   '/_app/money/': typeof AppMoneyIndexRoute
   '/_app/pipeline/': typeof AppPipelineIndexRoute
@@ -403,6 +421,7 @@ export interface FileRouteTypes {
     | '/portal/'
     | '/sign-in/'
     | '/channels/$channelId'
+    | '/clients/$companyId'
     | '/documents/$documentId'
     | '/money/$invoiceId'
     | '/pipeline/$dealId'
@@ -419,6 +438,7 @@ export interface FileRouteTypes {
     | '/print/link/$token'
     | '/print/portal/$invoiceId'
     | '/channels/'
+    | '/clients/'
     | '/documents/'
     | '/money/'
     | '/pipeline/'
@@ -443,6 +463,7 @@ export interface FileRouteTypes {
     | '/portal'
     | '/sign-in'
     | '/channels/$channelId'
+    | '/clients/$companyId'
     | '/documents/$documentId'
     | '/money/$invoiceId'
     | '/pipeline/$dealId'
@@ -459,6 +480,7 @@ export interface FileRouteTypes {
     | '/print/link/$token'
     | '/print/portal/$invoiceId'
     | '/channels'
+    | '/clients'
     | '/documents'
     | '/money'
     | '/pipeline'
@@ -486,6 +508,7 @@ export interface FileRouteTypes {
     | '/portal/'
     | '/sign-in/'
     | '/_app/channels/$channelId'
+    | '/_app/clients/$companyId'
     | '/_app/documents/$documentId'
     | '/_app/money/$invoiceId'
     | '/_app/pipeline/$dealId'
@@ -502,6 +525,7 @@ export interface FileRouteTypes {
     | '/print/link/$token'
     | '/print/portal/$invoiceId'
     | '/_app/channels/'
+    | '/_app/clients/'
     | '/_app/documents/'
     | '/_app/money/'
     | '/_app/pipeline/'
@@ -657,6 +681,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/channels/$channelId'
       preLoaderRoute: typeof AppChannelsChannelIdRouteImport
       parentRoute: typeof AppChannelsRoute
+    }
+    '/_app/clients/': {
+      id: '/_app/clients/'
+      path: '/clients'
+      fullPath: '/clients/'
+      preLoaderRoute: typeof AppClientsIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/clients/$companyId': {
+      id: '/_app/clients/$companyId'
+      path: '/clients/$companyId'
+      fullPath: '/clients/$companyId'
+      preLoaderRoute: typeof AppClientsCompanyIdRouteImport
+      parentRoute: typeof AppRoute
     }
     '/_app/documents/': {
       id: '/_app/documents/'
@@ -844,11 +882,13 @@ interface AppRouteChildren {
   AppPeopleRoute: typeof AppPeopleRoute
   AppRecordsRoute: typeof AppRecordsRoute
   AppSettingsRoute: typeof AppSettingsRoute
+  AppClientsCompanyIdRoute: typeof AppClientsCompanyIdRoute
   AppDocumentsDocumentIdRoute: typeof AppDocumentsDocumentIdRoute
   AppMoneyInvoiceIdRoute: typeof AppMoneyInvoiceIdRoute
   AppPipelineDealIdRoute: typeof AppPipelineDealIdRoute
   AppProductionProjectIdRoute: typeof AppProductionProjectIdRoute
   AppProjectsProjectIdRoute: typeof AppProjectsProjectIdRoute
+  AppClientsIndexRoute: typeof AppClientsIndexRoute
   AppDocumentsIndexRoute: typeof AppDocumentsIndexRoute
   AppMoneyIndexRoute: typeof AppMoneyIndexRoute
   AppPipelineIndexRoute: typeof AppPipelineIndexRoute
@@ -866,11 +906,13 @@ const AppRouteChildren: AppRouteChildren = {
   AppPeopleRoute: AppPeopleRoute,
   AppRecordsRoute: AppRecordsRoute,
   AppSettingsRoute: AppSettingsRoute,
+  AppClientsCompanyIdRoute: AppClientsCompanyIdRoute,
   AppDocumentsDocumentIdRoute: AppDocumentsDocumentIdRoute,
   AppMoneyInvoiceIdRoute: AppMoneyInvoiceIdRoute,
   AppPipelineDealIdRoute: AppPipelineDealIdRoute,
   AppProductionProjectIdRoute: AppProductionProjectIdRoute,
   AppProjectsProjectIdRoute: AppProjectsProjectIdRoute,
+  AppClientsIndexRoute: AppClientsIndexRoute,
   AppDocumentsIndexRoute: AppDocumentsIndexRoute,
   AppMoneyIndexRoute: AppMoneyIndexRoute,
   AppPipelineIndexRoute: AppPipelineIndexRoute,

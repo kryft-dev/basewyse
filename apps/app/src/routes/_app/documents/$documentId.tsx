@@ -26,6 +26,7 @@ import {
 import type { DraftValues } from "#/components/documents.tsx";
 import { Icon } from "#/components/icons.tsx";
 import { SubmitButton } from "#/components/submit-button.tsx";
+import { ClientLink } from "#/components/client-link.tsx";
 import { client, orpc } from "#/lib/orpc.ts";
 
 export const Route = createFileRoute("/_app/documents/$documentId")({
@@ -70,7 +71,12 @@ function DocumentPage() {
         <div className="flex min-w-0 flex-col gap-1">
           <span className="text-sm font-semibold text-muted">
             {kindLabel(doc.kind)}
-            {doc.company && ` · ${doc.company.name}`}
+            {doc.company && (
+              <>
+                {" · "}
+                <ClientLink company={doc.company} />
+              </>
+            )}
             {doc.template && ` · ${doc.template.name} v${doc.template.version}`}
           </span>
           <h1 className="m-0 text-[34px] leading-tight font-bold tracking-[-0.03em] [overflow-wrap:anywhere]">

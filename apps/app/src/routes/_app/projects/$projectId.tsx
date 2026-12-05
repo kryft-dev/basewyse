@@ -16,6 +16,7 @@ import { ChannelView, ClientMark } from "#/components/chat.tsx";
 import { Icon } from "#/components/icons.tsx";
 import { StatusPill, statusWords } from "#/components/project-status.tsx";
 import { AddTask, TaskList } from "#/components/tasks.tsx";
+import { ClientLink } from "#/components/client-link.tsx";
 import { client, orpc } from "#/lib/orpc.ts";
 
 export const Route = createFileRoute("/_app/projects/$projectId")({
@@ -69,7 +70,7 @@ function ProjectPage() {
       <header className="flex flex-wrap items-center gap-3">
         <div className="flex min-w-0 flex-col gap-1">
           <span className="text-sm font-semibold text-muted">
-            {project.company?.name ?? "Internal project"}
+            {project.company ? <ClientLink company={project.company} /> : "Internal project"}
           </span>
           <h1 className="m-0 text-[34px] leading-tight font-bold tracking-[-0.03em] [overflow-wrap:anywhere]">
             {project.name}

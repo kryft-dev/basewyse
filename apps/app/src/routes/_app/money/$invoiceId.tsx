@@ -23,6 +23,7 @@ import {
 import type { InvoicePage as Page, LineDraft } from "#/components/money.tsx";
 import { SubmitButton } from "#/components/submit-button.tsx";
 import { when } from "#/components/tasks.tsx";
+import { ClientLink } from "#/components/client-link.tsx";
 import { client, orpc } from "#/lib/orpc.ts";
 
 export const Route = createFileRoute("/_app/money/$invoiceId")({
@@ -62,7 +63,7 @@ function InvoicePage() {
       <header className="flex flex-wrap items-center gap-3">
         <div className="flex min-w-0 flex-col gap-1">
           <span className="text-sm font-semibold text-muted">
-            {invoice.company.name}
+            <ClientLink company={invoice.company} />
             {invoice.project ? ` · ${invoice.project.name}` : ""}
           </span>
           <h1 className="m-0 text-[34px] leading-tight font-bold tracking-[-0.03em]">

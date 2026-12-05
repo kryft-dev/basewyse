@@ -352,6 +352,27 @@ const signerCount = sql<number>`(select count(*)::int from document_signer s whe
 const onPaper = sql<boolean>`exists (select 1 from document_version v where v.id = ${document.executedVersionId} and v.kind = 'signed_scan')`;
 
 /** Documents matching `where` that the transaction may see, newest change first. */
+/**
+ * Documents out for signing with a line the member may sign for the agency and has not signed on
+ * the version that was sent: theirs by name, or open to anyone allowed to sign for the agency.
+ * The caller checks document.sign_on_behalf first.
+ */
+export function toSignBy(membershipId: string): SQL | undefined {
+  return and(
+    inArray(document.status, SIGNING_STATUSES),
+    sql`exists (
+      select 1 from ${documentSigner} as s
+      where s.document_id = ${document.id}
+        and s.side = 'agency'
+        and (s.membership_id is null or s.membership_id = ${membershipId})
+        and not exists (
+          select 1 from ${documentSignature} as g
+          where g.signer_id = s.id and g.version_id = ${document.currentVersionId}
+        )
+    )`,
+  );
+}
+
 export async function loadDocuments(tx: Transaction, where?: SQL): Promise<Array<DocumentSummary>> {
   const rows = await tx
     .select({

@@ -4,6 +4,7 @@ import { ORPCError } from "@orpc/server";
 import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 
+import { clientPageProcedures } from "./clients.ts";
 import { createGeneralChannel } from "./channels.ts";
 import { channelProcedures, MentionItem, mentionsFor, messageProcedures } from "./chat.ts";
 import { brandProcedures } from "./brand.ts";
@@ -65,7 +66,7 @@ import {
 } from "./outreach.ts";
 import { templateProcedures } from "./templates.ts";
 import { auditProcedures, partyProcedures } from "./parties.ts";
-import { documentProcedures } from "./documents.ts";
+import { DocumentSummary, documentProcedures, loadDocuments, toSignBy } from "./documents.ts";
 import { documentLinkProcedures, portalDocumentLinkProcedures } from "./document-links.ts";
 import { portalDocumentProcedures } from "./portal-documents.ts";
 import { recordProcedures } from "./records.ts";
@@ -255,8 +256,8 @@ export const router = {
     /**
      * The caller's inbox in the active workspace. Needs you is `items`, open tasks on the caller,
      * overdue first, then by due day, then newest; `reviews`, tasks in review they check; `deals`, the caller's open deals past their expected close date, and
-     * `mentions`, messages naming the caller in channels they have not read since, and `briefs`,
-     * AI lead briefs for the caller's leads.
+     * `mentions`, messages naming the caller in channels they have not read since, `briefs`,
+     * AI lead briefs for the caller's leads, and `signatures`, documents waiting on their signature.
      * `waitingOnOthers`: open tasks the caller made that are on other people.
      */
     list: teamProcedure
@@ -274,6 +275,8 @@ export const router = {
           briefs: z.array(Brief),
           /** Approvals that name the caller and wait on their decision. */
           approvals: z.array(Approval),
+          /** Documents out for signing that wait on the caller's signature for the agency. */
+          signatures: z.array(DocumentSummary),
           waitingOnOthers: z.array(TaskItem),
         }),
       )
@@ -290,6 +293,9 @@ export const router = {
             ? await loadBriefs(tx, openBriefsFor(context.membership.id))
             : [],
           approvals: await loadApprovals(tx, pendingFor(context.membership.id)),
+          signatures: can(context, "document.sign_on_behalf")
+            ? await loadDocuments(tx, toSignBy(context.membership.id))
+            : [],
           waitingOnOthers: await loadTaskItems(tx, waitingOnOthers(tx, context.membership.id)),
         })),
       ),
@@ -306,7 +312,7 @@ export const router = {
     approvals: portalApprovalProcedures,
   },
   print: printProcedures,
-  company: companyProcedures,
+  company: { ...companyProcedures, ...clientPageProcedures },
   project: projectProcedures,
   production: { ...productionCoreProcedures, ...projectCostProcedures },
   renderRun: renderRunProcedures,

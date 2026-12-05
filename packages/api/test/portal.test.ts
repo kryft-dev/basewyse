@@ -533,6 +533,7 @@ describe("the access matrix for client members", () => {
       ["portal.project", () => errorCode(api.portal.project({ id: f.px.id }))],
       ["portal.invoice", () => errorCode(api.portal.invoice({ id: f.xInvoice.id }))],
       ["company.list", () => errorCode(api.company.list())],
+      ["company.get", () => errorCode(api.company.get({ id: f.x.id }))],
       ["company.create", () => errorCode(api.company.create({ name: "Another" }))],
       ["project.list", () => errorCode(api.project.list())],
       ["project.get", () => errorCode(api.project.get({ id: f.px.id }))],

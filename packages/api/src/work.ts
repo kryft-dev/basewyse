@@ -140,7 +140,7 @@ export const CompanyRef = z.object({ id: z.uuid(), name: z.string() });
 
 const Company = CompanyRef.extend({ projectCount: z.number().int(), createdAt: z.date() });
 
-const ProjectSummary = z.object({
+export const ProjectSummary = z.object({
   id: z.uuid(),
   name: z.string(),
   status: ProjectStatus,
@@ -471,7 +471,7 @@ async function oneTaskItem(tx: Transaction, taskId: string) {
   return item;
 }
 
-async function projectSummaries(tx: Transaction, caller: Caller, where?: SQL) {
+export async function projectSummaries(tx: Transaction, caller: Caller, where?: SQL) {
   const openTasks = tx
     .select({ projectId: task.projectId, open: count().as("open") })
     .from(task)
