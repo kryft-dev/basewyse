@@ -99,6 +99,8 @@ export function Floating({
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
   const close = useRef(onClose);
   const anchorRef = useRef(anchor);
+  // Where focus was before this layer: read on first render, before a child moves focus in.
+  const [restoreFocus] = useState(focusTracker);
   useLayoutEffect(() => {
     close.current = onClose;
     anchorRef.current = anchor;
@@ -128,8 +130,7 @@ export function Floating({
   useEffect(() => {
     const id = nextId++;
     stack.push(id);
-    // Focus moves in; it goes back to where it was on close.
-    const restore = focusTracker();
+    // Focus moves in (the child focuses its field); it goes back to where it was on close.
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape" && stack.at(-1) === id) {
         event.preventDefault();
@@ -169,9 +170,9 @@ export function Floating({
       window.removeEventListener("pointerdown", onPointer, true);
       window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("resize", onResize);
-      restore();
+      restoreFocus();
     };
-  }, []);
+  }, [restoreFocus]);
 
   return createPortal(
     <div
@@ -184,7 +185,9 @@ export function Floating({
         zIndex: 70,
         left: position?.left ?? -9999,
         top: position?.top ?? -9999,
-        visibility: position ? "visible" : "hidden",
+        // Transparent, not hidden, until placed: a hidden field cannot take focus.
+        opacity: position ? undefined : 0,
+        pointerEvents: position ? undefined : "none",
         ...style,
       }}
     >
@@ -206,13 +209,13 @@ export function Scrim({
 }) {
   useModal(true);
   const close = useRef(onClose);
+  const [restore] = useState(focusTracker);
   useLayoutEffect(() => {
     close.current = onClose;
   });
   useEffect(() => {
     const id = nextId++;
     stack.push(id);
-    const restore = focusTracker();
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape" && stack.at(-1) === id) {
         event.preventDefault();
@@ -226,7 +229,7 @@ export function Scrim({
       window.removeEventListener("keydown", onKey, true);
       restore();
     };
-  }, []);
+  }, [restore]);
   return createPortal(
     <div
       className="bw-cmdk-scrim"
