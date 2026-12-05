@@ -25,6 +25,7 @@ import { installKeyboard, useKeys } from "#/lib/keys/index.ts";
 import type { KeyBinding } from "#/lib/keys/index.ts";
 import { useLive } from "#/lib/live.ts";
 import type { LiveState } from "#/lib/live.ts";
+import { useNeedsYouCount } from "#/lib/inbox.ts";
 import { orpc } from "#/lib/orpc.ts";
 import { isPinned, pinLetters, pins, togglePin } from "#/lib/pins.ts";
 import { themeChoice } from "#/lib/theme.ts";
@@ -145,16 +146,8 @@ export function AppShell({
 
   // Counts: the Inbox's is bold for what needs you; My work's and Channels' are quiet.
   const inbox = useQuery(orpc.inbox.list.queryOptions());
-  const needsYou = inbox.data
-    ? inbox.data.items.length +
-      inbox.data.reviews.length +
-      inbox.data.approvals.length +
-      inbox.data.signatures.length +
-      inbox.data.mentions.length +
-      inbox.data.invoices.length +
-      inbox.data.deals.length +
-      inbox.data.briefs.length
-    : undefined;
+  // What is done or snoozed on this device is left out, as the Inbox leaves it out.
+  const needsYou = useNeedsYouCount(inbox.data);
   const work = useQuery(orpc.myWork.list.queryOptions());
   const myWorkCount = work.data?.groups.reduce((sum, group) => sum + group.tasks.length, 0);
   const channels = useQuery(orpc.channel.list.queryOptions());
