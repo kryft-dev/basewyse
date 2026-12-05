@@ -54,7 +54,9 @@ export function amount(
   }: { whole?: boolean; compact?: boolean; plain?: boolean } = {},
 ): string {
   const digits = minorDigitsOf(currency);
-  const major = minor / 10 ** digits;
+  // Nothing is never "-$0": a negative zero, or a few cents rounded away, reads as zero.
+  const exact = minor / 10 ** digits;
+  const major = Math.abs(whole ? Math.round(exact) : exact) === 0 ? 0 : exact;
   if (compact && Math.abs(major) >= 1000) {
     const [value, suffix] =
       Math.abs(major) >= 1_000_000 ? [major / 1_000_000, "m"] : [major / 1000, "k"];
