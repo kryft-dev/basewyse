@@ -2,7 +2,7 @@
 
 This is the UX spec the UI build works from. It says how the app is structured and how it is used: the shell, the keyboard, the list and detail patterns, how agents appear, and what each core page holds and why. The visual layer (tokens, glass, logo) is in [the glass and mono decision](../decisions/2026-12-05-glass-mono-look.md) and [ADR 0013](../adr/0013-liquid-glass-on-every-platform.md); section 2 below adds what this review changed in it.
 
-- **Prototypes:** the Doop canvas "Basewyse — interaction model" (`doop.design/c/dKnSQDENhJ`), one frame per screen, built from the components named here, on pretend data (the agency "Northlight" and its clients are made up).
+- **Prototypes:** the Doop canvas "Basewyse — interaction model" (`doop.design/c/dKnSQDENhJ`), one frame per screen, built from the components named here, on pretend data (the agency "Northlight" and its clients are made up). Frames: 01 Inbox, 02 Task, 03 Project, 04 Client, 05 Receivables with a peek, 06 This week, 07 My work with ⌘K, 08 Pipeline, 09 Ledger, 10 Document signing, 11 Video review, 12 Client portal.
 - **Research behind it:** [research/linear.md](research/linear.md) and [research/figma-and-others.md](research/figma-and-others.md). Claims there are tagged `[doc]` (from the vendor's own pages) or `[obs]` (observed behaviour).
 - **Why this exists:** Hammad rejected the earlier UI's structure: "cards everywhere", "cards in a grid with no hierarchy", "lists thrown everywhere", "pretty but not functional". He asked for what Linear has: the page structure and the way you use it, not its tokens. Then, seeing the first prototypes, he asked that it not be a Linear clone: keep the glass, add colour for agents, and have elements of its own (section 2).
 - **Usability findings it answers** are cited as S1-xx from [the first usability session](../decisions/2026-12-05-usability-session-1.md).
@@ -11,7 +11,7 @@ This is the UX spec the UI build works from. It says how the app is structured a
 
 Each principle is a rule the build can be checked against.
 
-1. **Hierarchy comes from type and position, never from boxes.** One weight of title per page, muted secondary text, alignment in fixed lanes, whitespace between groups. A box is allowed only for something that floats (menu, peek, command menu, sheet, toast) or for the one paper document on a page (an invoice, a contract, an email about to be sent). No card grids. No card per list item.
+1. **Hierarchy comes from type and position, never from boxes.** One weight of title per page, muted secondary text, alignment in fixed lanes, whitespace between groups. A box is allowed only for something that floats (menu, peek, command menu, sheet, toast, the properties rail) or for an agent's proposal strip. No card grids. No card per list item.
 2. **Collections are lists of one-line rows.** A board is the same list drawn in columns, used only where columns are the work (deal stages, production stages). A table is the same list with header labels, used for money.
 3. **Every object opens into the same detail layout:** a reading column (title, body, sub-items, activity) and a properties rail on the right. The rail is where "every context it has so I can make a decision" lives (S1-07).
 4. **Everything links to everything** (S1-11, S1-12, S1-18). Every object has a key and a parent chain shown as a breadcrumb, can be referenced from any text, and lists what references it.
@@ -24,16 +24,20 @@ Each principle is a rule the build can be checked against.
 
 ## 2. Visual identity: what makes it Basewyse, not Linear
 
-The structure is Linear's discipline. The look must not be. Hammad, on the first prototypes: the UX is "amazing", but "the UI feels cloned"; "you dropped the glass look"; "have some creativity, some unique element"; it is "too plain / grey".
+The structure is Linear's discipline. The look must not be. Hammad, on the first prototypes: the UX is "amazing", but "the UI feels cloned"; "you dropped the glass look"; "have some creativity, some unique element"; it is "too plain / grey". He reviewed two more rounds on the canvas: round 2 was "closer, push further", and round 3 he approved as the visual language to build. Everything in this section is decided.
 
-- **Glass, layered.** The app sits on the soft field (the neutral radial glows from the glass and mono decision). The sidebar is clear glass on the field; the main pane is a frosted glass sheet with a highlight on its top edge, floating with a gap around it; the properties rail and the peek are a more solid glass layer inside it. Menus, the command menu and toasts are the strongest glass. Depth comes from these layers, not from boxes inside the page.
-- **Capsules.** Tabs, view switches, filter chips and the key-hint dock are round capsules, Liquid Glass style. Rows stay flat.
-- **Purple is the agents' colour.** `agent` (about `#7a5af8`, lighter in dark mode) marks anything an agent did, is doing or proposes: the agent chip, agent lines in activity, composer suggestions, the "proposed by an agent" approval mark, agent-done counts in reports. Nothing else is purple. Status colour stays green, amber and red; ink and white lead everything else.
-- **Signature elements**, to be refined on the canvas:
-  - **The thread:** the breadcrumb is a glass capsule showing the object's chain (Client › Programme › Project › Task), each step with its glyph; each step opens a menu of its siblings. It is the app's answer to "where am I and what is this part of".
-  - **The key dock:** a small floating glass capsule at the bottom of each page showing the three or four keys that matter here (J K move, E done, ⌘K). It replaces Linear-style plain hint text and fades after a person has used those keys a few times.
-  - **Paper moments:** the one thing a decision is about (the email an agent will send, the invoice, the contract) is shown as paper on the glass, so the eye goes there first.
-  - **Big numerals for money:** totals are large Geist Mono figures, never a KPI tile.
+- **Glass, layered.** The app sits on a coloured field of soft radial glows. The sidebar is clear glass on the field. The main pane is a frosted glass sheet (`pane`, blur 30 px, saturate 160 %) with a white highlight on its top edge, floating 8 px from the window edge with a 22 px radius. The properties rail and the peek are a more solid glass layer (`pane-solid`) that floats inside the pane with its own 18 px radius and soft shadow, not a bordered column. Menus, the command menu and toasts are the strongest glass. Depth comes from these layers, not from boxes inside the page.
+- **Each dashboard has its own light.** The field's two main glows take the dashboard's colour, so a person can tell where they are from the edge of the screen: Work (projects, tasks, clients) sea glass, Finance amber, Sales clear blue, Production dusk (rose and deep blue). Personal pages (Inbox, My work, This week) and the portal keep the neutral field. The tints are tokens (`field-work-a/b`, `field-finance-a/b`, `field-sales-a/b`, `field-production-a/b`, with dark-mode values), never hard-coded. None of them is purple.
+- **Capsules.** Tabs, view switches, filter chips, the thread and the dock are round capsules, Liquid Glass style. The selected tab is a raised white glass capsule inside a clear track.
+- **The focus capsule.** The keyboard cursor (and the selected board card) lifts its row into a glass capsule: strong white glass, inset 8 px from the list edges, 12 px radius, a top highlight and a soft shadow, with the title in a heavier weight. Hover is the same capsule, fainter and without shadow. There is no grey band and no ink bar.
+- **Purple is the agents' colour.** `agent` (about `#7a5af8`, lighter in dark mode) marks anything an agent did, is doing or proposes: the agent chip, agent lines in activity, composer suggestions, agent-done counts in reports, and the agent strip (below). Nothing else is purple. Status colour stays green, amber and red; ink and white lead everything else.
+- **Signature elements** (kept by Hammad):
+  - **The thread:** the breadcrumb is a glass capsule showing the object's chain (Client › Programme › Project › Task), each step with its glyph, the current step raised. Each step opens a menu of its siblings. It sits at the top left of every page in place of a page title bar, and answers "where am I and what is this part of".
+  - **The key dock:** a small floating glass capsule centred at the bottom of each page showing the three or four keys that matter here (on a ledger: Space peek, A post proposal, F filter account, ⌘K). It replaces plain hint text and fades after a person has used those keys a few times.
+  - **The agent strip:** an agent's proposal on the page it concerns is a purple glass strip (soft purple gradient, purple inset border): the agent chip, one line saying what it proposes, and one primary button with its key (`A`). On the Ledger it holds the whole proposed entry; on a document it holds the drafted nudge; on a video review it holds the tasks it grouped from notes.
+- **Basewyse's own glyphs.** Status is a rounded square that fills like a glass of liquid as work moves (section 7), and priority is three rungs in a matching square. They replace Linear-style rings and bars.
+- **Big numerals for money:** totals are large Geist Mono figures, never a KPI tile.
+- **No paper.** Documents, invoices and emails read in the same glass as the page, as a reading column; there is no warm paper sheet or heavy shadow (Hammad dropped "paper moments" in round 2). An invoice in a peek sits on a light inner glass panel.
 
 ## 3. Objects and references
 
@@ -111,7 +115,7 @@ Single keys act on the focused or hovered row, the selection, or the open object
 ### List row (the `Row` component)
 
 - 38 px, one line. Left to right: priority glyph lane, key (mono, muted), status glyph, **title** (the only full-strength text), one muted sub-line, then right-aligned lanes: related object, due day, people. Lanes are fixed per view, so the eye scans down a column. An empty property draws nothing.
-- Hover tints the row. The keyboard cursor adds a short ink bar on the left. Selected rows show a check and a stronger tint.
+- Hover shows a faint glass capsule behind the row. The keyboard cursor lifts the row into the focus capsule (section 2) and makes the title heavier. Selected rows show a check in the priority lane and keep a faint capsule.
 - Click a trailing property to open its picker; click the title to open; double-click the title to rename.
 - Due days read as words near the present ("Fri", "today", "2d late") and turn amber when due within two days, red when late.
 
@@ -121,7 +125,8 @@ Single keys act on the focused or hovered row, the selection, or the open object
 
 ### Status and priority glyphs
 
-- Status is a circle that fills with progress: backlog dashed, to do empty, doing half, in review three-quarters, done green with a tick, won't do grey with a cross, waiting on client amber with a clock. Priority is three bars filling for low, normal, high; urgent is a red rounded square. No priority draws nothing.
+- Status is a 14 px rounded square (4 px radius) that fills from the bottom like liquid: backlog a dashed outline, to do an empty outline, doing half full with a light tint behind, in review three-quarters full, done solid green with a white tick, won't do solid grey with a cross, waiting on client amber tint with an amber clock.
+- Priority is a lightly tinted rounded square of the same size holding three short rungs that fill from the bottom: low one, normal two (muted), high three (ink). Urgent is a solid red rounded square with `!`. No priority draws nothing.
 
 ### Filters, display options, views
 
@@ -137,7 +142,7 @@ Single keys act on the focused or hovered row, the selection, or the open object
 
 ### Peek
 
-- `Space` on a row opens the object in a solid glass sheet on the right, over the list; the list narrows so its lanes stay readable. Enter expands to the page, Esc closes. Inbox and search use a permanent split instead.
+- `Space` on a row opens the object in a solid glass sheet floating on the right of the pane (10 px inset, 22 px radius), over the list; the list narrows so its lanes stay readable. Enter expands to the page, Esc closes. Inbox and search use a permanent split instead.
 
 ### Bulk bar, toasts, undo
 
@@ -158,7 +163,7 @@ Single keys act on the focused or hovered row, the selection, or the open object
 - **Assign a person, delegate an agent.** A task's assignee is always a person; an agent is its delegate ("Sara's agent · working for Sara"). An agent can't be held accountable, so a person always is. Agents appear in the assignee picker in their own group; picking one sets the delegate and keeps or asks for a person.
 - **Attribution everywhere.** Every rail ends with "Created by / Changed by", naming the agent and for whom. Activity lines name the agent. Reports count agent work separately (This week shows "Agents 9" beside people).
 - **Approvals.** The agent rules (sending to a client, changing what a client sees, signing, ledger entries, paying, deleting) become Inbox items with the verb Approve. Opening one shows:
-  1. what will happen, as paper: the email with its recipients and subject, the ledger lines, the portal change;
+  1. what will happen, written out in full: the email with its recipients and subject, the ledger lines, the portal change;
   2. why now, in the agent's words, citing the guide it followed ("Chasing payments says to remind at 14 and 30 days");
   3. Approve and send (`A`), Edit (`E`), Decline with a note (`Shift+D`).
      Many approvals from one agent run batch into one item.
@@ -214,37 +219,49 @@ Single keys act on the focused or hovered row, the selection, or the open object
 ### Receivables and invoices (S1-15)
 
 - Receivables: the total owed as a big figure, an aging bar with its legend, then invoices grouped by age (90+, 61–90, 31–60, 1–30, not due) with a total per group; rows show client, what it is for, days late, when last reminded, amount. `R` reminds; `X` then `R` reminds several.
-- Invoice peek or page: client, due, programme; Send reminder, Record payment, Copy portal link; the invoice as paper; its history (issued, viewed, reminded, paid) with the agent's draft marked in purple.
+- Invoice peek or page: client, due, programme; Send reminder, Record payment, Copy portal link; the invoice on a light inner glass panel; its history (issued, viewed, reminded, paid) with the agent's draft marked in purple.
 
-### Ledger and statements (to prototype next)
+### Ledger and statements (frame 09)
 
-- Ledger: a true table with date, entry, account, debit, credit and running balance, all figures in mono and right-aligned, grouped by month with subtotals; a closed month's header carries a lock. A line opens the journal entry in a peek.
-- Statements: profit and loss and balance sheet as indented account trees that expand, with period columns and comparison.
+- Ledger: the thread (Finance › Ledger) and capsule tabs Journal, Accounts, Trial balance. The journal is a true table with fixed columns: date, entry key (`JE-1043`), description with its account lines indented under it (debits first, credits indented further), linked objects (`INV-0053 · D-21`), debit, credit. Figures are mono and right-aligned; text cells never wrap, they truncate. Entries are grouped by month; the month header shows money in and out, and a closed month's header carries a lock capsule ("closed by Hammad, 3 Dec"). The focused entry lifts into one focus capsule covering its lines. `Space` opens the entry in a peek.
+- An agent's proposed entry sits above the journal in the agent strip, laid out on the same grid as the journal so it reads as the row it will become, with Post (`A`) and Edit (`E`). Posting needs a person's yes; nothing an agent proposes is in the ledger until then.
+- The rail: cash today as a big figure with "Ledger balances, 2,318 entries" in green (or what is out of balance in red), account balances as a short tree, and this month's income, costs and unreconciled lines.
+- Statements: profit and loss and balance sheet as indented account trees that expand, with period columns and comparison. Not drawn yet; it follows the same table rules.
 
-### Documents and signing (to prototype next)
+### Documents and signing (frame 10)
 
-- A document page shows the paper in the centre, page thumbnails on the left and the parties on the right: signers in order with their status, and the selected signer's fields. A status timeline sits in the rail. Signing needs a person (agents never sign).
+- The document reads in the centre of the pane as a reading column of about 680 px, in the same glass as the page (no paper sheet). Above it, when an agent has something for this document, the agent strip ("drafted a nudge to Martin Hale for Mon 9:00", Approve `A`).
+- Signature fields are rounded blocks at the end: a signed field is green-tinted with the signature, name, organisation and time; the field waiting for someone is amber with diagonal stripes and "Martin signs here".
+- The rail: status as an amber or green capsule ("Waiting on Martin · 1 of 2"), signers in order as a numbered vertical line (green tick when signed, amber ring for the one it waits on, with "opened twice, last 2h ago, page 2"), linked objects as reference capsules (the deal, and the invoice that is raised on signing), the template, then the audit trail in muted mono dates. The seal line ("Sealed on last signature") ends the rail.
+- Header: the thread (Client › Deal › Document) and Download PDF, Remind (`R`). The dock: R remind, V versions, M comment on a line, ⌘K. Signing needs a person; agents never sign.
 
-### Video production (to prototype next)
+### Video production review (frame 11)
 
-- A video project's Overview adds the stage line (brief → … → delivered). Review page: the player in the centre, versions, comments pinned to timecodes on the right (click to jump), Approve or Request changes as the one primary action, and the deliverables list.
+- The thread (Client › Project › Cut) with version capsules (v2, v3, v4 today) beside it, "Compare v3 ⇄ v4", and Send to client (`⇧S`) as the one primary action.
+- The player fills the reading column, rounded 20 px. Its controls are a dark glass capsule floating over the bottom of the picture: play, timecode, the track with note markers (white for open notes, green for resolved, purple for an agent's), format. A note pinned to a point on the frame shows as a numbered pin with its text beside it.
+- Below the player, the notes on this version as rows: a timecode capsule (ink when open, grey and struck through when resolved), who, the note, and what came of it ("#226 done", "2 replies"). The focused note is the focus capsule and seeks the player. An agent strip can offer to turn notes into tasks ("grouped Ana's notes into 3 tasks for Jonah, due Tue", Create tasks `A`).
+- The rail: the production stage line (Brief, Script, Shoot, Edit · client review, Colour and sound, Delivery) with dates, the cut's editor, reviewer and length, the versions, and an amber note when the next stage waits on the client's sign-off. The dock: Space play, M note at this time, [ ] previous and next note, , . frame by frame.
 
-### Portal (to prototype next; S1-20, S1-21, S1-22)
+### Portal (frame 12; S1-20, S1-21, S1-22)
 
-- The client's front page: "Waiting on you" first (approvals, tasks on the client, documents to sign), then each project with its next milestone and progress, then a feed of what happened. Team names only where the project's setting allows.
+- The client's view has no sidebar. A glass capsule bar at the top holds the agency's mark and name "for" the client, capsule tabs (Home, Projects, Reviews with a count, Invoices, Files, Messages) and the contact's name. The field is neutral; the agency's own brand colour can replace it later.
+- Home is a reading column: a greeting and one sentence saying how much needs them ("Three things need you this week; everything else is moving."), then **Needs you** as lifted glass rows, each with its one action (Watch and comment, Pay with the amount, Read and sign), then **Where things are**: each project with its stage, a segmented progress line (green done, ink current, grey to come), the next date, and one sentence on what happens next and whether it waits on them.
+- Beside it, two floating glass panels: what they owe (big figure, due date, the open and paid invoices) and their team (the account lead, the latest message, a reply field). Team names appear only where the project's setting allows.
+- The client never sees agents as such: a message an agent drafted is sent by a person after their yes, under that person's name. No purple in the portal.
 
 ## 10. Phone
 
-- The same objects, patterns and words. The header holds the dashboard switcher and the floating tab bar shows the dashboard's first four pages plus More (decided). Rows are the same rows, taller for touch. Detail pages put the rail's properties in a sheet under the title. Swipe on an Inbox row: right is done, left is snooze. Approvals open as a sheet with the paper and one Approve button.
+- The same objects, patterns and words. The header holds the dashboard switcher and the floating tab bar shows the dashboard's first four pages plus More (decided). Rows are the same rows, taller for touch. Detail pages put the rail's properties in a sheet under the title. Swipe on an Inbox row: right is done, left is snooze. Approvals open as a sheet with exactly what will happen and one Approve button.
 
 ## 11. Building and checking it
 
-- Build each pattern once (Row, GroupHeader, PropRow, Status, Priority, Avatar, AgentChip, Kbd, Button, NavItem, Sidebar, InboxRow) and compose pages from them; the canvas's components are the reference for each.
+- Build each pattern once (Row, GroupHeader, PropRow, Status, Priority, Avatar, AgentChip, Kbd, Button, NavItem, Sidebar, InboxRow, Thread, ThreadStep, Dock) and compose pages from them; the canvas's components are the reference for each.
 - Every page is checked in a real browser on pretend data at scale (the generator in `packages/api/scripts/fill.ts`): keyboard only, then mouse only; light and dark; with 2,000 rows in a list; with an agent mid-run; with reduced motion and reduced transparency.
 - A page passes when: the title is the only full-strength text in its rows; lanes line up down the list; every action shown has a key and appears in ⌘K; Esc always gets out; no spinner appears after first load; nothing has a sharp corner.
 
 ## Open points
 
-- The signature elements in section 2 are being drawn on the canvas; this section will name what Hammad keeps.
-- Ledger, signing, production and portal screens are next on the canvas.
+- Statements (profit and loss, balance sheet), the This week page and the phone screens are not yet drawn in the new look; they follow this spec.
 - How the dock learns that a person knows the keys, and whether it can be turned off.
+- Whether the portal takes the agency's brand colour for its field, and how a workspace sets it.
+- The dashboard field tints in dark mode are first guesses; check them in the build.
