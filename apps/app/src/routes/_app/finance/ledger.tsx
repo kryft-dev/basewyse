@@ -10,10 +10,6 @@ import type { ReactNode } from "react";
 import { z } from "zod";
 
 import {
-  ACCOUNT_KINDS,
-  AccountName,
-  accountLabel,
-  accountOptions,
   amount,
   ChoiceField,
   FinanceThread,
@@ -495,7 +491,7 @@ function Journal({
             onClick={onClearAccount}
             className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border-0 bg-tint px-3 py-1 font-[inherit] text-sm text-ink"
           >
-            <AccountName path={account.path} /> <Glyph name="x" size={12} />
+            {account.path} <Glyph name="x" size={12} />
           </button>
         </div>
       )}
@@ -670,7 +666,7 @@ function EntryRows({
           <span className="@max-[700px]:hidden" />
           <span className="@max-[700px]:hidden" />
           <span className="c pl-4">
-            <AccountName path={line.path} />
+            {line.path}
             {line.currency !== base && (
               <span className="faint"> · {amount(line.amountMinor, line.currency)}</span>
             )}
@@ -718,7 +714,7 @@ function EntryPeek({
               className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 py-1.5 text-sm"
             >
               <span className={`min-w-0 break-words ${line.baseMinor < 0 ? "pl-5" : ""}`}>
-                <AccountName path={line.path} />
+                {line.path}
               </span>
               <span className="text-right font-mono tabular-nums">
                 {line.baseMinor < 0
@@ -867,7 +863,7 @@ function Accounts({
     getId: (one) => one.path,
     subjectOf: (one) => ({
       key: one.account?.code.startsWith("custom:") ? "" : (one.account?.code ?? ""),
-      label: one.account ? accountLabel(one.path) : one.name,
+      label: one.path,
       icon: icon("ledger"),
     }),
     noun: ["account", "accounts"],
@@ -913,9 +909,7 @@ function Accounts({
                 update(
                   one,
                   { archived: !one.archived },
-                  one.archived
-                    ? `${accountLabel(one.path)} is back`
-                    : `${accountLabel(one.path)} archived`,
+                  one.archived ? `${one.path} is back` : `${one.path} archived`,
                 ),
             },
           ]
@@ -1099,9 +1093,7 @@ function Trial() {
           </div>
           {rows.map((one) => (
             <div key={one.accountId ?? one.path} className="tr">
-              <span className="c">
-                <AccountName path={one.path} />
-              </span>
+              <span className="c">{one.path}</span>
               <span className="num">{one.minor > 0 ? amount(one.minor, c) : ""}</span>
               <span className="num">{one.minor < 0 ? amount(-one.minor, c) : ""}</span>
             </div>
@@ -1249,7 +1241,9 @@ function NewEntryDialog({
     { accountId: null, debit: "", credit: "" },
     { accountId: null, debit: "", credit: "" },
   ]);
-  const options = accountOptions(accounts.filter((one) => !one.archived));
+  const options = accounts
+    .filter((one) => !one.archived)
+    .map((one) => ({ value: one.id, label: one.path }));
   const minorOf = (line: DraftLine) =>
     (toMinor(line.debit, base) ?? 0) - (toMinor(line.credit, base) ?? 0);
   const off = lines.reduce((sum, one) => sum + minorOf(one), 0);
@@ -1463,51 +1457,26 @@ const FLAG_WORDS = {
 
 function AccountDialog({ account, onClose }: { account?: Account; onClose: () => void }) {
   const queryClient = useQueryClient();
-  const accounts = useQuery(orpc.ledger.accounts.list.queryOptions());
-  // People name an account and say what it sits under; the API stores both as one colon path.
-  const parts = account?.path.split(":") ?? ["Expenses", ""];
-  const [name, setName] = useState(parts.at(-1) ?? "");
-  const [under, setUnder] = useState(parts.slice(0, -1).join(":") || "Expenses");
+  const [path, setPath] = useState(account?.path ?? "Expenses:");
   const [description, setDescription] = useState(account?.description ?? "");
   const [flags, setFlags] = useState({
     cash: account?.cash ?? false,
     receiptRequired: account?.receiptRequired ?? false,
     sensitive: account?.sensitive ?? false,
   });
-  // Any kind, or any account but this one and those under it, can hold the new one.
-  const parents = [
-    ...ACCOUNT_KINDS.map((kind) => ({ id: kind, path: kind })),
-    ...(accounts.data ?? [])
-      .filter(
-        (one) =>
-          !account || (one.path !== account.path && !one.path.startsWith(`${account.path}:`)),
-      )
-      .map((one) => ({ id: one.path, path: one.path })),
-  ];
-  const options = accountOptions(parents).map((one) =>
-    ACCOUNT_KINDS.includes(one.value) ? { ...one, hint: "at the top" } : one,
-  );
   return (
     <FormDialog
       title={account ? `Change ${account.name}` : "New account"}
-      sub="Name it and say what it sits under, such as Hosting under Expenses."
+      sub="A colon path under its kind, such as Expenses:Hosting."
       submit={account ? "Save" : "Add account"}
       onClose={onClose}
       onSubmit={async () => {
-        const clean = name.trim();
-        if (!clean) {
-          return "Give it a name.";
-        }
-        if (clean.includes(":")) {
-          return "A name can’t have a colon in it.";
-        }
-        const path = `${under}:${clean}`;
         try {
           await (account
             ? client.ledger.accounts.update({ id: account.id, path, description, ...flags })
             : client.ledger.accounts.create({ path, description, ...flags }));
           await queryClient.invalidateQueries({ queryKey: orpc.ledger.key() });
-          toast(account ? `${accountLabel(path)} saved` : `${accountLabel(path)} added`);
+          toast(account ? `${path} saved` : `${path} added`);
           onClose();
           return null;
         } catch (error) {
@@ -1515,10 +1484,7 @@ function AccountDialog({ account, onClose }: { account?: Account; onClose: () =>
         }
       }}
     >
-      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3 max-md:grid-cols-1">
-        <TextField label="Name" value={name} onChange={setName} autoFocus />
-        <ChoiceField label="Under" value={under} options={options} onChange={setUnder} />
-      </div>
+      <TextField label="Path" value={path} onChange={setPath} autoFocus />
       <TextField label="What it is for" value={description} onChange={setDescription} />
       <div className="flex flex-col gap-1.5">
         {FLAGS.map((flag) => (

@@ -134,78 +134,6 @@ export function useBooks() {
   };
 }
 
-// ---- Accounts ---------------------------------------------------------------------------------
-
-/** The kinds in chart order, as the first part of an account's stored path names them. */
-export const ACCOUNT_KINDS: ReadonlyArray<string> = [
-  "Assets",
-  "Liabilities",
-  "Equity",
-  "Income",
-  "Expenses",
-];
-
-/**
- * An account as people read it. The API keeps each account's place in the chart as a ledger-cli
- * colon path ("Assets:Receivable:Summit Travel Collective"); the UI never shows that. `name` is
- * the account's own name, `context` its parent in plain words when the name alone is ambiguous
- * ("receivable"), `kind` the top of the path ("Assets") and `parts` every part, for search.
- */
-export function accountParts(path: string) {
-  const parts = path.split(":");
-  const name = parts.at(-1) ?? path;
-  // The kind alone adds nothing ("Bank", not "Bank · assets"); a parent under it does.
-  const parent = parts.length > 2 ? parts.at(-2)! : null;
-  // A category straight under the kind is a common word ("receivable", "due to"); deeper
-  // parents are names of their own ("Meezan") and keep their capital.
-  const words =
-    parent && parts.length === 3 ? parent.charAt(0).toLowerCase() + parent.slice(1) : parent;
-  const context = words && !name.toLowerCase().includes(words.toLowerCase()) ? words : null;
-  return { name, context, kind: parts[0], parts };
-}
-
-/** An account in one line of plain text, for toasts, labels and aria: "Summit · receivable". */
-export function accountLabel(path: string): string {
-  const { name, context } = accountParts(path);
-  return context ? `${name} · ${context}` : name;
-}
-
-/** An account's name with its parent as quiet context when the name alone is ambiguous. */
-export function AccountName({ path }: { path: string }) {
-  const { name, context } = accountParts(path);
-  return (
-    <>
-      {name}
-      {context && <span className="text-faint"> · {context}</span>}
-    </>
-  );
-}
-
-/** Where an account's kind comes in the chart: assets first, expenses last. */
-function kindOrder(path: string) {
-  const at = ACCOUNT_KINDS.indexOf(path.split(":")[0]);
-  return at < 0 ? ACCOUNT_KINDS.length : at;
-}
-
-/** Accounts as picker options: the name, its context as the hint, grouped by kind, searchable by
- *  any part of where it sits. */
-export function accountOptions(
-  accounts: ReadonlyArray<{ id: string; path: string }>,
-): Array<PickerOption<string>> {
-  return [...accounts]
-    .sort((a, b) => kindOrder(a.path) - kindOrder(b.path) || a.path.localeCompare(b.path))
-    .map((one) => {
-      const { name, context, kind, parts } = accountParts(one.path);
-      return {
-        value: one.id,
-        label: name,
-        hint: context ?? undefined,
-        keywords: parts,
-        group: kind,
-      };
-    });
-}
-
 /** Currencies to offer in a picker: the common ones, the workspace's own first. */
 export const CURRENCIES = ["USD", "EUR", "GBP", "PKR", "AED", "CAD", "AUD", "INR", "SAR"] as const;
 
@@ -699,12 +627,11 @@ export function ChoiceField<V extends string>({
             open();
           }
         }}
-        aria-label={`${label}: ${current ? [current.label, current.hint].filter(Boolean).join(", ") : "none"}`}
+        aria-label={`${label}: ${current?.label ?? "none"}`}
       >
         {current?.icon}
         <span className={`min-w-0 flex-1 truncate ${current ? "text-ink" : "text-faint"}`}>
           {current?.label ?? placeholder}
-          {current?.hint && <span className="text-faint"> · {current.hint}</span>}
         </span>
         <Glyph name="chevronUpDown" size={14} />
       </button>

@@ -8,7 +8,6 @@ import type { ReactNode } from "react";
 import { z } from "zod";
 
 import {
-  AccountName,
   amount,
   ChoiceField,
   CURRENCIES,
@@ -198,9 +197,7 @@ function Summary({ setDialog }: { setDialog: (node: ReactNode) => void }) {
           </div>
           {o.cash.map((one) => (
             <div key={one.id} className="tr">
-              <span className="c">
-                <AccountName path={one.path} />
-              </span>
+              <span className="c">{one.path.split(":").slice(1).join(" › ") || one.name}</span>
               <span className="c muted @max-[640px]:hidden">
                 {one.amounts.length === 1 && one.amounts[0].currency === c
                   ? ""
@@ -585,9 +582,7 @@ function People() {
               </div>
               {data.partners.map((one) => (
                 <div key={one.path} className="tr">
-                  <span className="c">
-                    <AccountName path={one.path} />
-                  </span>
+                  <span className="c">{one.path.split(":").slice(1).join(" › ")}</span>
                   <span className="num">{amount(one.minor, c)}</span>
                 </div>
               ))}

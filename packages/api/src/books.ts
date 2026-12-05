@@ -341,9 +341,6 @@ export async function storeReceipts(
   }
 }
 
-/** An account's own name, the last part of its path, for messages people read. */
-export const nameOf = (path: string) => path.split(":").at(-1) ?? path;
-
 /** Accounts a manual entry names: the workspace's, open, and visible to the caller. */
 async function postableAccounts(tx: Transaction, ids: Array<string>) {
   const found = await tx
@@ -361,7 +358,7 @@ async function postableAccounts(tx: Transaction, ids: Array<string>) {
       throw new ORPCError("BAD_REQUEST", { message: "One of those accounts is not in the chart." });
     }
     if (one.archivedAt) {
-      throw new ORPCError("BAD_REQUEST", { message: `${nameOf(one.path)} is archived.` });
+      throw new ORPCError("BAD_REQUEST", { message: `${one.path} is archived.` });
     }
   }
   return found;
@@ -375,7 +372,7 @@ export function requireReceipt(
   const needing = accounts.find((one) => one.receiptRequired);
   if (needing && receipts === 0) {
     throw new ORPCError("BAD_REQUEST", {
-      message: `${nameOf(needing.path)} needs a receipt: attach the invoice or the bank's confirmation.`,
+      message: `${needing.path} needs a receipt: attach the invoice or the bank's confirmation.`,
       data: { receiptRequired: needing.path },
     });
   }
@@ -625,9 +622,7 @@ export const ledgerProcedures = {
             .from(ledgerAccount)
             .where(sql`lower(${ledgerAccount.path}) = lower(${input.path})`);
           if (taken) {
-            throw new ORPCError("CONFLICT", {
-              message: `${nameOf(input.path)} is already in the chart.`,
-            });
+            throw new ORPCError("CONFLICT", { message: `${input.path} is already in the chart.` });
           }
           const [row] = await tx
             .insert(ledgerAccount)
