@@ -18,6 +18,7 @@ import { QuickAdd } from "#/components/work/quick-add.tsx";
 import type { QuickAddHandle } from "#/components/work/quick-add.tsx";
 import { openTask } from "#/components/work/task-list.tsx";
 import { TaskView } from "#/components/work/task-view.tsx";
+import { glyphOf } from "#/components/work/inbox-glyph.tsx";
 import { dueDay, invoiceKey, money } from "#/lib/format.ts";
 import {
   entryWords,
@@ -45,7 +46,7 @@ import { InboxRow, List, PropRow, Rail } from "#/ui/list.tsx";
 import { contextMenu, openPicker } from "#/ui/menu.tsx";
 import type { MenuEntry } from "#/ui/menu.tsx";
 import { Dock, PageHeader } from "#/ui/pane.tsx";
-import { AgentChip, AgentMark, Avatar } from "#/ui/people.tsx";
+import { AgentChip, Avatar } from "#/ui/people.tsx";
 import { Status } from "#/ui/status.tsx";
 import { Thread } from "#/ui/thread.tsx";
 import { toast } from "#/ui/toast.tsx";
@@ -65,7 +66,7 @@ type View = (typeof VIEWS)[number];
 
 export const Route = createFileRoute("/_app/inbox")({
   staticData: { pane: "bare" },
-  validateSearch: z.object({ view: z.enum(VIEWS).optional() }),
+  validateSearch: z.object({ view: z.enum(VIEWS).optional(), item: z.string().optional() }),
   loader: ({ context }) => context.queryClient.prefetchQuery(orpc.inbox.list.queryOptions()),
   head: () => ({ meta: [{ title: "Inbox · Basewyse" }] }),
   component: InboxPage,
@@ -99,26 +100,6 @@ function snoozeUntil(choice: (typeof SNOOZE)[number]["value"], now = new Date())
 const isTaskEntry = (
   entry: InboxEntry | undefined,
 ): entry is Extract<InboxEntry, { source: "task" }> => entry?.source === "task";
-
-function glyphOf(entry: InboxEntry): ReactNode {
-  switch (entry.source) {
-    case "task":
-      return <Status status={entry.task.status} label="" />;
-    case "approval":
-      return <Glyph name="check" size={14} />;
-    case "signature":
-      return <Glyph name="compose" size={14} />;
-    case "mention":
-      return <Glyph name="chat" size={14} />;
-    case "invoice":
-      return <Glyph name="invoice" size={14} />;
-    case "deal":
-      return <Glyph name="deal" size={14} />;
-    case "brief":
-      // Purple only for agents: a brief an agent wrote carries the agent's mark.
-      return entry.brief.byAgent ? <AgentMark /> : <Glyph name="lead" size={14} />;
-  }
-}
 
 /** Where Enter takes an entry: its own page. */
 function hrefOf(entry: InboxEntry): string {
@@ -169,14 +150,15 @@ function InboxPage() {
   const navigate = useNavigate({ from: "/inbox" });
   const queryClient = useQueryClient();
   const { me } = useRouteContext({ from: "/_app" });
-  const view: View = Route.useSearch().view ?? "all";
+  const search = Route.useSearch();
+  const view: View = search.view ?? "all";
   const inbox = useQuery(orpc.inbox.list.queryOptions());
   const actions = useTaskActions();
   const cleared = inboxCleared.use();
   const snoozed = inboxSnoozed.use();
   const read = inboxRead.use();
   const quickAdd = useRef<QuickAddHandle>(null);
-  const [openKey, setOpenKey] = useState<string | null>(null);
+  const [openKey, setOpenKey] = useState<string | null>(search.item ?? null);
   const [showAll, setShowAll] = useState<ReadonlySet<string>>(new Set());
   const [phoneOpen, setPhoneOpen] = useState(false);
 

@@ -81,7 +81,16 @@ export const DASHBOARDS: ReadonlyArray<Dashboard> = [
     name: "Work",
     icon: "project",
     pages: [
-      // This week and Clients join here when their routes exist (go "w" and "c").
+      // The default home: a dashboard opens on its first page. Clients joins when its route
+      // exists (go "c").
+      {
+        id: "this-week",
+        label: "This week",
+        icon: "week",
+        to: "/this-week",
+        go: "w",
+        keywords: ["briefing", "monday", "check-in"],
+      },
       {
         id: "projects",
         label: "Projects",
@@ -304,7 +313,9 @@ export function placeLocation(
     other ||
     PERSONAL_PATHS.some((path) => under(pathname, path))
   ) {
-    return { dashboard: mine, field: "neutral", page: personal ?? other };
+    // A personal page a dashboard lists (This week) still lights its row in that sidebar.
+    const listed = mine?.pages.find((page) => isCurrentPage(page, pathname, tab));
+    return { dashboard: mine, field: "neutral", page: personal ?? other ?? listed };
   }
   const holds = (one: Dashboard) => one.pages.find((page) => isCurrentPage(page, pathname, tab));
   const declaredOne = declared ? dashboards.find((one) => one.key === declared) : undefined;

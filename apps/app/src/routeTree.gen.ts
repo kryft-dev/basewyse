@@ -21,6 +21,7 @@ import { Route as AppMyWorkRouteImport } from './routes/_app/my-work'
 import { Route as AppPeopleRouteImport } from './routes/_app/people'
 import { Route as AppRecordsRouteImport } from './routes/_app/records'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
+import { Route as AppThisWeekRouteImport } from './routes/_app/this-week'
 import { Route as AppUiRouteImport } from './routes/_app/ui'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as PortalIndexRouteImport } from './routes/portal/index'
@@ -110,6 +111,11 @@ const AppRecordsRoute = AppRecordsRouteImport.update({
 const AppSettingsRoute = AppSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppThisWeekRoute = AppThisWeekRouteImport.update({
+  id: '/this-week',
+  path: '/this-week',
   getParentRoute: () => AppRoute,
 } as any)
 const AppUiRoute = AppUiRouteImport.update({
@@ -282,6 +288,7 @@ export interface FileRoutesByFullPath {
   '/people': typeof AppPeopleRoute
   '/records': typeof AppRecordsRoute
   '/settings': typeof AppSettingsRoute
+  '/this-week': typeof AppThisWeekRoute
   '/ui': typeof AppUiRoute
   '/api/health': typeof ApiHealthRoute
   '/sign-in/link': typeof SignInLinkRoute
@@ -324,6 +331,7 @@ export interface FileRoutesByTo {
   '/people': typeof AppPeopleRoute
   '/records': typeof AppRecordsRoute
   '/settings': typeof AppSettingsRoute
+  '/this-week': typeof AppThisWeekRoute
   '/ui': typeof AppUiRoute
   '/api/health': typeof ApiHealthRoute
   '/sign-in/link': typeof SignInLinkRoute
@@ -370,6 +378,7 @@ export interface FileRoutesById {
   '/_app/people': typeof AppPeopleRoute
   '/_app/records': typeof AppRecordsRoute
   '/_app/settings': typeof AppSettingsRoute
+  '/_app/this-week': typeof AppThisWeekRoute
   '/_app/ui': typeof AppUiRoute
   '/api/health': typeof ApiHealthRoute
   '/sign-in/link': typeof SignInLinkRoute
@@ -416,6 +425,7 @@ export interface FileRouteTypes {
     | '/people'
     | '/records'
     | '/settings'
+    | '/this-week'
     | '/ui'
     | '/api/health'
     | '/sign-in/link'
@@ -458,6 +468,7 @@ export interface FileRouteTypes {
     | '/people'
     | '/records'
     | '/settings'
+    | '/this-week'
     | '/ui'
     | '/api/health'
     | '/sign-in/link'
@@ -503,6 +514,7 @@ export interface FileRouteTypes {
     | '/_app/people'
     | '/_app/records'
     | '/_app/settings'
+    | '/_app/this-week'
     | '/_app/ui'
     | '/api/health'
     | '/sign-in/link'
@@ -638,6 +650,13 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof AppSettingsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/this-week': {
+      id: '/_app/this-week'
+      path: '/this-week'
+      fullPath: '/this-week'
+      preLoaderRoute: typeof AppThisWeekRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/ui': {
@@ -882,6 +901,7 @@ interface AppRouteChildren {
   AppPeopleRoute: typeof AppPeopleRoute
   AppRecordsRoute: typeof AppRecordsRoute
   AppSettingsRoute: typeof AppSettingsRoute
+  AppThisWeekRoute: typeof AppThisWeekRoute
   AppUiRoute: typeof AppUiRoute
   AppDocumentsDocumentIdRoute: typeof AppDocumentsDocumentIdRoute
   AppMoneyInvoiceIdRoute: typeof AppMoneyInvoiceIdRoute
@@ -906,6 +926,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppPeopleRoute: AppPeopleRoute,
   AppRecordsRoute: AppRecordsRoute,
   AppSettingsRoute: AppSettingsRoute,
+  AppThisWeekRoute: AppThisWeekRoute,
   AppUiRoute: AppUiRoute,
   AppDocumentsDocumentIdRoute: AppDocumentsDocumentIdRoute,
   AppMoneyInvoiceIdRoute: AppMoneyInvoiceIdRoute,
