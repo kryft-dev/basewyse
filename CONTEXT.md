@@ -183,12 +183,16 @@ A task on a client's project the agency marks for the portal, where the client s
 _Avoid_: public task, client task, shared task
 
 **Subtask**:
-A task with a parent task. One level only.
+A step of a task: a task with a parent task, on its parent's project. One level deep.
 _Avoid_: checklist item
 
 **Status**:
-Where a task is on the board: to do, doing, in review, done.
+Where a task is on the board: backlog, to do, doing, in review, done, won't do. Done and won't do close a task. Backlog is not yet planned: it stays in My work but out of Needs you.
 _Avoid_: state, column, stage (stages belong to deals)
+
+**Priority**:
+How much a task matters: low, normal, high, or urgent. Normal unless set. The Inbox puts urgent first.
+_Avoid_: severity, importance
 
 **Assignee**:
 A member a task is on. A task can have several or none.

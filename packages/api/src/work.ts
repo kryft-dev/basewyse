@@ -11,6 +11,7 @@
 //   task.view.all.
 import type { Transaction } from "@basewyse/db";
 import {
+  CLOSED_TASK_STATUSES,
   channel,
   company,
   membership,
@@ -20,6 +21,8 @@ import {
   projectStatus,
   task,
   taskAssignee,
+  taskPriority,
+  taskStatus,
   user,
 } from "@basewyse/db/schema";
 import type { Access } from "@basewyse/db/permissions";
@@ -98,7 +101,9 @@ async function announceProject(
 // ---------------------------------------------------------------------------------------------
 // Shapes
 
-const TaskStatus = z.enum(["to_do", "doing", "in_review", "done"]);
+const TaskStatus = z.enum(taskStatus.enumValues);
+const TaskPriority = z.enum(taskPriority.enumValues);
+const Notes = z.string().max(20_000);
 const ProjectStatus = z.enum(projectStatus.enumValues);
 const ProjectRoleSchema = z.enum(projectRole.enumValues);
 
@@ -111,6 +116,9 @@ export const Task = z.object({
   number: z.number().int(),
   title: z.string(),
   status: TaskStatus,
+  priority: TaskPriority,
+  /** The task this is a subtask of, or null. */
+  parentId: z.uuid().nullable(),
   /** The day it is due, `YYYY-MM-DD`. */
   dueOn: z.string().nullable(),
   /** Open and past its due day. */
@@ -135,6 +143,21 @@ export const TaskItem = Task.extend({
   project: z.object({ id: z.uuid(), name: z.string() }).nullable(),
 });
 export type TaskItem = z.infer<typeof TaskItem>;
+
+/** A task's page: the task, what it is about, and the records around it. */
+const TaskPage = TaskItem.extend({
+  notes: z.string(),
+  /** The client its project is for, if any. */
+  company: z.object({ id: z.uuid(), name: z.string() }).nullable(),
+  /** The task this is a step of. */
+  parent: z.object({ id: z.uuid(), number: z.number().int(), title: z.string() }).nullable(),
+  /** Its steps, oldest first. */
+  subtasks: z.array(TaskItem),
+  /** Its project's channels: internal, and the client channel when it is for a company. */
+  channels: z.array(z.object({ id: z.uuid(), kind: z.enum(["project", "client"]) })),
+  /** May change it: its status, priority, notes, people and subtasks. */
+  canWork: z.boolean(),
+});
 
 export const CompanyRef = z.object({ id: z.uuid(), name: z.string() });
 
@@ -178,8 +201,17 @@ export interface Caller {
   access: Access;
 }
 
+/** Not done or won't do: still to be dealt with, backlog included. */
+export const taskOpen = notInArray(task.status, CLOSED_TASK_STATUSES);
+
+/** Open, out of the backlog: work someone should be doing now. */
+const taskActive = notInArray(task.status, [...CLOSED_TASK_STATUSES, "backlog"]);
+
 /** Open and past its due day, by the database's clock. */
-export const taskOverdue = sql<boolean>`coalesce(${task.status} <> 'done' and ${task.dueOn} < current_date, false)`;
+export const taskOverdue = sql<boolean>`coalesce(${task.status} not in ('done', 'wont_do') and ${task.dueOn} < current_date, false)`;
+
+/** Urgent first, then high, normal and low. */
+const priorityRank = sql`case ${task.priority} when 'urgent' then 3 when 'high' then 2 when 'normal' then 1 else 0 end`;
 
 /** Loads tasks matching `where`, with their creator, assignees, reviewer and project. */
 export async function loadTaskItems(
@@ -193,6 +225,8 @@ export async function loadTaskItems(
       number: task.number,
       title: task.title,
       status: task.status,
+      priority: task.priority,
+      parentId: task.parentId,
       dueOn: task.dueOn,
       overdue: taskOverdue,
       reviewerId: task.reviewerId,
@@ -256,17 +290,20 @@ export async function loadTaskItems(
 const isAssignee = (membershipId: string) =>
   sql`exists (select 1 from ${taskAssignee} where ${taskAssignee.taskId} = ${task.id} and ${taskAssignee.membershipId} = ${membershipId})`;
 
-/** The caller's open tasks: Needs you in the inbox, and My work. */
-export const openTasksOn = (membershipId: string) =>
-  and(ne(task.status, "done"), isAssignee(membershipId));
+/** The caller's open tasks, backlog included: My work. */
+export const openTasksOn = (membershipId: string) => and(taskOpen, isAssignee(membershipId));
+
+/** The caller's open tasks out of the backlog: Needs you in the Inbox. */
+export const activeTasksOn = (membershipId: string) => and(taskActive, isAssignee(membershipId));
 
 /** Tasks in review that the caller checks: Needs you in their Inbox. */
 export const reviewsFor = (membershipId: string) =>
   and(eq(task.status, "in_review"), eq(task.reviewerId, membershipId));
 
-/** Overdue first, then soonest due, then newest: how the Inbox orders tasks. */
+/** Overdue first, then the most urgent, then soonest due, then newest: how the Inbox orders tasks. */
 export const inboxOrder = [
   desc(taskOverdue),
+  desc(priorityRank),
   sql`${task.dueOn} asc nulls last`,
   desc(task.createdAt),
 ];
@@ -275,7 +312,7 @@ export const inboxOrder = [
 export function waitingOnOthers(tx: Transaction, membershipId: string) {
   return and(
     eq(task.createdById, membershipId),
-    ne(task.status, "done"),
+    taskActive,
     exists(
       tx
         .select({ one: sql`1` })
@@ -475,7 +512,7 @@ async function projectSummaries(tx: Transaction, caller: Caller, where?: SQL) {
   const openTasks = tx
     .select({ projectId: task.projectId, open: count().as("open") })
     .from(task)
-    .where(ne(task.status, "done"))
+    .where(taskOpen)
     .groupBy(task.projectId)
     .as("open_tasks");
   const members = tx
@@ -632,7 +669,7 @@ export const projectProcedures = {
           .where(eq(projectMember.projectId, input.id))
           .orderBy(asc(projectMember.createdAt));
         const tasks = await loadTaskItems(tx, eq(task.projectId, input.id), [
-          sql`(${task.status} = 'done')`,
+          sql`(${task.status} in ('done', 'wont_do'))`,
           desc(sql`coalesce(${task.completedAt}, ${task.createdAt})`),
         ]);
         const channels = await tx
@@ -818,6 +855,64 @@ async function announceTask(context: ApiContext & Caller, taskId: string) {
 
 export const taskProcedures = {
   /**
+   * One task with everything its page shows: notes, its project and client, its parent or
+   * subtasks, the project's channels, and whether the caller may change it.
+   */
+  get: teamProcedure
+    .route({ method: "GET", path: "/tasks/{id}", summary: "A task and its context" })
+    .input(z.object({ id: z.uuid() }))
+    .output(TaskPage)
+    .handler(({ input, context }) => {
+      requirePermission(context, "task.view.own");
+      return context.inWorkspace(async (tx) => {
+        const item = await oneTaskItem(tx, input.id);
+        if (!item) {
+          throw new ORPCError("NOT_FOUND", { message: "No such task in this workspace." });
+        }
+        const [extra] = await tx
+          .select({ notes: task.notes, companyId: company.id, companyName: company.name })
+          .from(task)
+          .leftJoin(project, eq(project.id, task.projectId))
+          .leftJoin(company, eq(company.id, project.companyId))
+          .where(eq(task.id, input.id));
+        const [parent] = item.parentId
+          ? await tx
+              .select({ id: task.id, number: task.number, title: task.title })
+              .from(task)
+              .where(eq(task.id, item.parentId))
+          : [];
+        const subtasks = await loadTaskItems(tx, eq(task.parentId, input.id), [
+          asc(task.createdAt),
+        ]);
+        const channels = item.projectId
+          ? await tx
+              .select({ id: channel.id, kind: channel.kind })
+              .from(channel)
+              .where(eq(channel.projectId, item.projectId))
+              .orderBy(asc(channel.kind))
+          : [];
+        const canWork = await taskForWork(tx, context, input.id).then(
+          () => true,
+          () => false,
+        );
+        return {
+          ...item,
+          notes: extra?.notes ?? "",
+          company:
+            extra?.companyId && extra.companyName
+              ? { id: extra.companyId, name: extra.companyName }
+              : null,
+          parent: parent ?? null,
+          subtasks,
+          channels: channels.flatMap((one) =>
+            one.kind === "general" ? [] : [{ id: one.id, kind: one.kind }],
+          ),
+          canWork,
+        };
+      });
+    }),
+
+  /**
    * Creates a task, on a project or not. It goes on the caller unless `assigneeIds` says
    * otherwise; an empty list leaves it open to anyone.
    */
@@ -831,15 +926,33 @@ export const taskProcedures = {
         dueOn: z.iso.date().nullable().optional(),
         /** Who checks it when it goes in review. */
         reviewerId: z.uuid().nullable().optional(),
+        priority: TaskPriority.optional(),
+        notes: Notes.optional(),
+        /** Makes it a subtask of this task. It goes on the parent's project. */
+        parentId: z.uuid().optional(),
       }),
     )
     .output(TaskItem)
-    .handler(async ({ input, context }) => {
+    .handler(async ({ input: asked, context }) => {
       requirePermission(context, "task.manage.own");
+      let input = asked;
       if (input.assigneeIds?.some((id) => id !== context.membership.id)) {
         requirePermission(context, "task.assign", "You need task.assign to put tasks on others.");
       }
       const created = await context.inWorkspace(async (tx) => {
+        if (input.parentId) {
+          // A subtask is a step of a task the caller may work on, on that task's project.
+          const { row: parent } = await taskForWork(tx, context, input.parentId);
+          if (parent.parentId) {
+            throw new ORPCError("BAD_REQUEST", { message: "A subtask cannot have subtasks." });
+          }
+          if (input.projectId && input.projectId !== parent.projectId) {
+            throw new ORPCError("BAD_REQUEST", {
+              message: "A subtask goes on its parent task's project.",
+            });
+          }
+          input = { ...input, projectId: parent.projectId ?? undefined };
+        }
         if (input.projectId) {
           const access = await projectAccess(tx, context, input.projectId);
           if (!access.canWork) {
@@ -862,6 +975,9 @@ export const taskProcedures = {
             workspaceId: context.workspaceId,
             projectId: input.projectId ?? null,
             title: input.title,
+            notes: input.notes ?? "",
+            priority: input.priority ?? "normal",
+            parentId: input.parentId ?? null,
             dueOn: input.dueOn ?? null,
             reviewerId: input.reviewerId ?? null,
             createdById: context.membership.id,
@@ -875,7 +991,7 @@ export const taskProcedures = {
     }),
 
   /**
-   * Changes a task's title, due day or reviewer. Whoever may work it may change these; the
+   * Changes a task's title, notes, priority, due day or reviewer. Whoever may work it may change these; the
    * reviewer must be able to see the task's project, as an assignee must. `clientVisible` shows
    * it in the portal to its project's company (task.client_visible).
    */
@@ -888,6 +1004,8 @@ export const taskProcedures = {
         dueOn: z.iso.date().nullable().optional(),
         reviewerId: z.uuid().nullable().optional(),
         clientVisible: z.boolean().optional(),
+        priority: TaskPriority.optional(),
+        notes: Notes.optional(),
       }),
     )
     .output(TaskItem)
@@ -936,7 +1054,9 @@ export const taskProcedures = {
           .update(task)
           .set({
             status: input.status,
-            completedAt: input.status === "done" ? (row.completedAt ?? new Date()) : null,
+            completedAt: (CLOSED_TASK_STATUSES as ReadonlyArray<string>).includes(input.status)
+              ? (row.completedAt ?? new Date())
+              : null,
           })
           .where(eq(task.id, input.id));
         // The reviewer may stop seeing it once it leaves review, so it is read as it was moved.

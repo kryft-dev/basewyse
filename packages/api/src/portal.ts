@@ -7,7 +7,15 @@
 // scoped to the client's company (`withWorkspace`), so a mistake here cannot widen it.
 import type { Transaction } from "@basewyse/db";
 import { PRODUCTION_FORMATS, PRODUCTION_STAGES } from "@basewyse/db/schema";
-import { channel, company, invoice, production, project, task } from "@basewyse/db/schema";
+import {
+  channel,
+  company,
+  invoice,
+  production,
+  project,
+  task,
+  taskStatus,
+} from "@basewyse/db/schema";
 import { ORPCError } from "@orpc/server";
 import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -38,7 +46,7 @@ export const PortalTask = z.object({
   id: z.uuid(),
   number: z.number().int(),
   title: z.string(),
-  status: z.enum(["to_do", "doing", "in_review", "done"]),
+  status: z.enum(taskStatus.enumValues),
   dueOn: z.string().nullable(),
   completedAt: z.date().nullable(),
 });
@@ -56,7 +64,11 @@ async function loadPortalTasks(tx: Transaction, projectId: string) {
     })
     .from(task)
     .where(and(eq(task.projectId, projectId), eq(task.clientVisible, true)))
-    .orderBy(sql`(${task.status} = 'done')`, sql`${task.dueOn} asc nulls last`, desc(task.number));
+    .orderBy(
+      sql`(${task.status} in ('done', 'wont_do'))`,
+      sql`${task.dueOn} asc nulls last`,
+      desc(task.number),
+    );
 }
 
 const PortalInvoicePage = InvoiceSummary.extend({

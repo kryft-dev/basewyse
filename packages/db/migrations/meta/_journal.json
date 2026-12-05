@@ -288,6 +288,13 @@
       "when": 1796404675194,
       "tag": "0040_template_data_files",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796465771139,
+      "tag": "0041_task_priority_backlog_subtasks",
+      "breakpoints": true
     }
   ]
 }

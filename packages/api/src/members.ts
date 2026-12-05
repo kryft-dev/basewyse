@@ -5,6 +5,7 @@
 // their name. From that moment they reach nothing: `findMembership` leaves them out, so the API
 // answers FORBIDDEN and the socket refuses them, and the hub closes the sockets they have open.
 import {
+  CLOSED_TASK_STATUSES,
   channelMember,
   invitation,
   membership,
@@ -14,7 +15,7 @@ import {
 } from "@basewyse/db/schema";
 import { enterWorkspace } from "@basewyse/db";
 import { ORPCError } from "@orpc/server";
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { forgetAccess } from "./access.ts";
@@ -65,7 +66,10 @@ export const removeMember = teamProcedure
       await tx.delete(projectMember).where(eq(projectMember.membershipId, input.id));
       await tx.delete(channelMember).where(eq(channelMember.membershipId, input.id));
       // Off the tasks still to do, which may leave some open to anyone. Done ones keep their name.
-      const open = tx.select({ id: task.id }).from(task).where(ne(task.status, "done"));
+      const open = tx
+        .select({ id: task.id })
+        .from(task)
+        .where(notInArray(task.status, CLOSED_TASK_STATUSES));
       await tx
         .delete(taskAssignee)
         .where(and(eq(taskAssignee.membershipId, input.id), inArray(taskAssignee.taskId, open)));

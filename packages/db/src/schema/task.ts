@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   date,
   foreignKey,
   index,
@@ -25,9 +26,23 @@ import {
   scopeOf,
 } from "./rls.ts";
 
-/** Where a task is on the board (CONTEXT.md). */
-export const taskStatus = pgEnum("task_status", ["to_do", "doing", "in_review", "done"]);
+/** Where a task is on the board (CONTEXT.md). Done and won't do close it. */
+export const taskStatus = pgEnum("task_status", [
+  "backlog",
+  "to_do",
+  "doing",
+  "in_review",
+  "done",
+  "wont_do",
+]);
 export type TaskStatus = (typeof taskStatus.enumValues)[number];
+
+/** The statuses that close a task: it is no longer open, overdue or waiting on anyone. */
+export const CLOSED_TASK_STATUSES = ["done", "wont_do"] as const satisfies Array<TaskStatus>;
+
+/** How urgent a task is (CONTEXT.md). */
+export const taskPriority = pgEnum("task_priority", ["low", "normal", "high", "urgent"]);
+export type TaskPriority = (typeof taskPriority.enumValues)[number];
 
 /** A piece of work on a person, a project, or both (CONTEXT.md). */
 export const task = pgTable(
@@ -39,15 +54,20 @@ export const task = pgTable(
     workspaceId: uuid("workspace_id")
       .notNull()
       .references(() => workspace.id, { onDelete: "cascade" }),
-    /** The project the task is on, if any. */
+    /** The project the task is on, if any. A subtask is always on its parent's. */
     projectId: uuid("project_id"),
+    /** The task this one is a step of (CONTEXT.md: Subtask). Subtasks have no subtasks. */
+    parentId: uuid("parent_id"),
     /**
      * Its number in the workspace, #1, #2, …, given by a trigger from task_sequence as it is
      * added, so two tasks added at once never share one.
      */
     number: integer("number").default(0).notNull(),
     title: text("title").notNull(),
+    /** What it is about, in plain text. */
+    notes: text("notes").default("").notNull(),
     status: taskStatus("status").default("to_do").notNull(),
+    priority: taskPriority("priority").default("normal").notNull(),
     /** The day it is due; past it while open, it is overdue. */
     dueOn: date("due_on", { mode: "string" }),
     /** Who checks it when it is in review: it waits in their Inbox then. */
@@ -68,6 +88,13 @@ export const task = pgTable(
     index("task_workspace_reviewer_idx").on(t.workspaceId, t.reviewerId, t.status),
     index("task_workspace_project_idx").on(t.workspaceId, t.projectId, t.status),
     index("task_workspace_created_by_idx").on(t.workspaceId, t.createdById, t.status),
+    index("task_workspace_parent_idx").on(t.workspaceId, t.parentId),
+    foreignKey({
+      name: "task_parent_fk",
+      columns: [t.workspaceId, t.parentId],
+      foreignColumns: [t.workspaceId, t.id],
+    }).onDelete("cascade"),
+    check("task_not_own_parent_check", sql`${t.parentId} is null or ${t.parentId} <> ${t.id}`),
     foreignKey({
       name: "task_project_fk",
       columns: [t.workspaceId, t.projectId],
