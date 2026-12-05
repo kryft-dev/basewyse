@@ -375,12 +375,16 @@ function ClientHead({
         <Figure label="Open tasks" value={String(openTasks)} note="on running projects" />
         <Figure
           label="Owes"
-          mono
+          mono={Boolean(owed)}
           value={owed ? sums(owed.owed) : "Nothing"}
           tone={owed && owed.lateCount > 0 ? "bad" : undefined}
           note={owed && owed.lateCount > 0 ? `${count(owed.lateCount, "invoice")} late` : undefined}
         />
-        <Figure label={`Billed in ${year}`} mono value={sums(billed) || "Nothing yet"} />
+        <Figure
+          label={`Billed in ${year}`}
+          mono={billed.size > 0}
+          value={sums(billed) || "Nothing yet"}
+        />
         <Figure
           label="Open deals"
           value={String(openDeals.length)}
@@ -755,6 +759,10 @@ function ClientRail({ page, onInvite }: { page: ClientPage; onInvite?: () => voi
   const contacts = (people.data ?? []).filter(
     (one) => one.client && one.company?.id === page.id && !one.removedAt,
   );
+  const invites = useQuery({ ...orpc.invitation.list.queryOptions(), enabled: Boolean(onInvite) });
+  const invited = (invites.data ?? []).filter(
+    (one) => one.client && one.company?.id === page.id && one.state === "pending",
+  );
   const documents = useQuery({
     ...orpc.document.list.queryOptions({ input: { companyId: page.id, status: "open" } }),
     enabled: seeDocuments,
@@ -791,7 +799,7 @@ function ClientRail({ page, onInvite }: { page: ClientPage; onInvite?: () => voi
       </RailHead>
       {!seePeople ? (
         <p className="m-0 py-1 text-sm text-faint">You don’t see people here.</p>
-      ) : contacts.length === 0 ? (
+      ) : contacts.length === 0 && invited.length === 0 ? (
         <p className="m-0 py-1 text-sm text-muted">Nobody from {page.name} is in the portal yet.</p>
       ) : (
         <ul className="m-0 flex list-none flex-col gap-2 p-0 py-1">
@@ -805,6 +813,18 @@ function ClientRail({ page, onInvite }: { page: ClientPage; onInvite?: () => voi
                 </span>
               </span>
               <span className="text-xs text-faint">portal</span>
+            </li>
+          ))}
+          {invited.map((one) => (
+            <li key={one.id} className="flex min-w-0 items-center gap-2.5 text-sm">
+              <Avatar name={one.email} size="lg" title={false} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium">{one.email}</span>
+                <span className="block truncate text-xs text-muted">
+                  {one.roles.map((role) => role.name).join(", ")}
+                </span>
+              </span>
+              <span className="text-xs text-wait-ink">invited</span>
             </li>
           ))}
         </ul>
