@@ -38,7 +38,7 @@ import {
   workspace,
 } from "@basewyse/db/schema";
 import { ORPCError } from "@orpc/server";
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { Permission } from "@basewyse/db/permissions";
 import { z } from "zod";
@@ -189,13 +189,19 @@ const bigintSum = (expression: SQL) =>
   sql<number>`coalesce(${expression}, 0)::bigint`.mapWith(Number);
 
 /**
- * What the ledger says about the invoice in the row beside it, joined laterally so it adds up
- * only that invoice's lines (by `journal_entry_invoice_idx`), never the whole ledger: what is
- * still owed, and what has been paid.
+ * What the ledger says about each invoice, added up per invoice in one grouped pass over the
+ * receivable lines and joined on `invoice_id`: what is still owed, and what has been paid.
+ *
+ * A lateral join per invoice looked cheaper but let the planner start from the receivable
+ * accounts and probe every receivable line once per invoice (seconds on a few thousand lines,
+ * because row-level security checks each probe). Grouping is one scan; with a single invoice in
+ * `where`, Postgres pushes its id into the group and reads only its entries by
+ * `journal_entry_invoice_idx`.
  */
 function ledgerOfInvoice(tx: Transaction) {
   return tx
     .select({
+      invoiceId: sql<string>`${journalEntry.invoiceId}`.as("ledger_invoice_id"),
       dueMinor: bigintSum(sql`sum(${journalLine.amountMinor})`).as("due_minor"),
       paidMinor: bigintSum(
         sql`-sum(${journalLine.amountMinor}) filter (where ${journalEntry.paymentId} is not null)`,
@@ -204,13 +210,8 @@ function ledgerOfInvoice(tx: Transaction) {
     .from(journalLine)
     .innerJoin(journalEntry, eq(journalEntry.id, journalLine.entryId))
     .innerJoin(ledgerAccount, eq(ledgerAccount.id, journalLine.accountId))
-    .where(
-      and(
-        eq(ledgerAccount.code, "receivable"),
-        eq(journalEntry.workspaceId, invoice.workspaceId),
-        eq(journalEntry.invoiceId, invoice.id),
-      ),
-    )
+    .where(and(eq(ledgerAccount.code, "receivable"), isNotNull(journalEntry.invoiceId)))
+    .groupBy(journalEntry.invoiceId)
     .as("ledger");
 }
 
@@ -295,7 +296,7 @@ export async function loadInvoices(
     .from(invoice)
     .innerJoin(company, eq(company.id, invoice.companyId))
     .leftJoin(project, eq(project.id, invoice.projectId))
-    .leftJoinLateral(ledger, sql`true`)
+    .leftJoin(ledger, eq(ledger.invoiceId, invoice.id))
     .where(
       and(
         where,
