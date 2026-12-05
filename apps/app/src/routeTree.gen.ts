@@ -39,6 +39,7 @@ import { Route as AppProductionIndexRouteImport } from './routes/_app/production
 import { Route as AppProductionProjectIdRouteImport } from './routes/_app/production/$projectId'
 import { Route as AppProjectsIndexRouteImport } from './routes/_app/projects/index'
 import { Route as AppProjectsProjectIdRouteImport } from './routes/_app/projects/$projectId'
+import { Route as AppTasksTaskIdRouteImport } from './routes/_app/tasks/$taskId'
 import { Route as AppSalesIndexRouteImport } from './routes/_app/sales/index'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiRpcSplatRouteImport } from './routes/api/rpc/$'
@@ -202,6 +203,11 @@ const AppProjectsProjectIdRoute = AppProjectsProjectIdRouteImport.update({
   path: '/projects/$projectId',
   getParentRoute: () => AppRoute,
 } as any)
+const AppTasksTaskIdRoute = AppTasksTaskIdRouteImport.update({
+  id: '/tasks/$taskId',
+  path: '/tasks/$taskId',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSalesIndexRoute = AppSalesIndexRouteImport.update({
   id: '/sales/',
   path: '/sales/',
@@ -293,6 +299,7 @@ export interface FileRoutesByFullPath {
   '/pipeline/$dealId': typeof AppPipelineDealIdRoute
   '/production/$projectId': typeof AppProductionProjectIdRoute
   '/projects/$projectId': typeof AppProjectsProjectIdRoute
+  '/tasks/$taskId': typeof AppTasksTaskIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
@@ -335,6 +342,7 @@ export interface FileRoutesByTo {
   '/pipeline/$dealId': typeof AppPipelineDealIdRoute
   '/production/$projectId': typeof AppProductionProjectIdRoute
   '/projects/$projectId': typeof AppProjectsProjectIdRoute
+  '/tasks/$taskId': typeof AppTasksTaskIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
@@ -381,6 +389,7 @@ export interface FileRoutesById {
   '/_app/pipeline/$dealId': typeof AppPipelineDealIdRoute
   '/_app/production/$projectId': typeof AppProductionProjectIdRoute
   '/_app/projects/$projectId': typeof AppProjectsProjectIdRoute
+  '/_app/tasks/$taskId': typeof AppTasksTaskIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
@@ -427,6 +436,7 @@ export interface FileRouteTypes {
     | '/pipeline/$dealId'
     | '/production/$projectId'
     | '/projects/$projectId'
+    | '/tasks/$taskId'
     | '/api/auth/$'
     | '/api/rpc/$'
     | '/api/v1/$'
@@ -469,6 +479,7 @@ export interface FileRouteTypes {
     | '/pipeline/$dealId'
     | '/production/$projectId'
     | '/projects/$projectId'
+    | '/tasks/$taskId'
     | '/api/auth/$'
     | '/api/rpc/$'
     | '/api/v1/$'
@@ -514,6 +525,7 @@ export interface FileRouteTypes {
     | '/_app/pipeline/$dealId'
     | '/_app/production/$projectId'
     | '/_app/projects/$projectId'
+    | '/_app/tasks/$taskId'
     | '/api/auth/$'
     | '/api/rpc/$'
     | '/api/v1/$'
@@ -766,6 +778,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppProjectsProjectIdRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/tasks/$taskId': {
+      id: '/_app/tasks/$taskId'
+      path: '/tasks/$taskId'
+      fullPath: '/tasks/$taskId'
+      preLoaderRoute: typeof AppTasksTaskIdRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/sales/': {
       id: '/_app/sales/'
       path: '/sales'
@@ -888,6 +907,7 @@ interface AppRouteChildren {
   AppPipelineDealIdRoute: typeof AppPipelineDealIdRoute
   AppProductionProjectIdRoute: typeof AppProductionProjectIdRoute
   AppProjectsProjectIdRoute: typeof AppProjectsProjectIdRoute
+  AppTasksTaskIdRoute: typeof AppTasksTaskIdRoute
   AppClientsIndexRoute: typeof AppClientsIndexRoute
   AppDocumentsIndexRoute: typeof AppDocumentsIndexRoute
   AppMoneyIndexRoute: typeof AppMoneyIndexRoute
@@ -912,6 +932,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppPipelineDealIdRoute: AppPipelineDealIdRoute,
   AppProductionProjectIdRoute: AppProductionProjectIdRoute,
   AppProjectsProjectIdRoute: AppProjectsProjectIdRoute,
+  AppTasksTaskIdRoute: AppTasksTaskIdRoute,
   AppClientsIndexRoute: AppClientsIndexRoute,
   AppDocumentsIndexRoute: AppDocumentsIndexRoute,
   AppMoneyIndexRoute: AppMoneyIndexRoute,

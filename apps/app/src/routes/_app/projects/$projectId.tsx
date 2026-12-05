@@ -18,6 +18,7 @@ import { StatusPill, statusWords } from "#/components/project-status.tsx";
 import { AddTask, TaskList } from "#/components/tasks.tsx";
 import { ClientLink } from "#/components/client-link.tsx";
 import { client, orpc } from "#/lib/orpc.ts";
+import { isClosed } from "#/lib/tasks.ts";
 
 export const Route = createFileRoute("/_app/projects/$projectId")({
   loader: ({ context, params }) =>
@@ -54,8 +55,8 @@ function ProjectPage() {
     return null;
   }
   const project = page.data;
-  const open = project.tasks.filter((task) => task.status !== "done");
-  const done = project.tasks.filter((task) => task.status === "done");
+  const open = project.tasks.filter((task) => !isClosed(task.status));
+  const done = project.tasks.filter((task) => isClosed(task.status));
 
   return (
     <>
@@ -147,9 +148,9 @@ function ProjectPage() {
 
       {done.length > 0 && (
         <section className="flex flex-col gap-2.5">
-          <h2 className="m-0 px-2 text-[17px] font-semibold">Done · {done.length}</h2>
+          <h2 className="m-0 px-2 text-[17px] font-semibold">Closed · {done.length}</h2>
           <TaskList
-            label="Done tasks"
+            label="Closed tasks"
             tasks={done}
             showProject={false}
             canWork={false}

@@ -22,6 +22,7 @@ import { orpc } from "#/lib/orpc.ts";
 type InboxData = Awaited<ReturnType<ApiClient["inbox"]["list"]>>;
 
 import { Icon } from "./icons.tsx";
+import { Toaster } from "./toaster.tsx";
 
 function initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -166,6 +167,7 @@ export function AppShell({
       <main className="flex min-w-0 flex-1 flex-col gap-5 px-1 pt-1 md:px-2 md:pt-2">
         <LiveContext value={live}>{children}</LiveContext>
       </main>
+      <Toaster />
     </div>
   );
 }

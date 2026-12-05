@@ -17,8 +17,11 @@ import type { ReactNode } from "react";
 import type { ApiClient } from "@basewyse/api/client";
 
 import { client, orpc } from "#/lib/orpc.ts";
+import { isClosed, statusWords } from "#/lib/tasks.ts";
+import type { TaskPriority, TaskStatus } from "#/lib/tasks.ts";
 
 import { Icon } from "./icons.tsx";
+import { toast } from "./toaster.tsx";
 
 export type TaskItem = Awaited<ReturnType<ApiClient["inbox"]["list"]>>["items"][number];
 export interface Person {
@@ -49,6 +52,78 @@ function useTaskChange<I>(run: (input: I) => Promise<TaskItem>) {
     mutationFn: run,
     onSettled: () => queryClient.invalidateQueries(),
   });
+}
+
+/**
+ * Moves a task to a status. Closing it, as done or won't do, shows a toast whose Undo puts back
+ * the status it had. Every list refetches after, as with any task change.
+ */
+export function useSetTaskStatus() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ task, status }: { task: TaskRef; status: TaskStatus }) =>
+      status === "done"
+        ? client.task.complete({ id: task.id })
+        : client.task.setStatus({ id: task.id, status }),
+    onSuccess: (_moved, { task, status }) => {
+      if (isClosed(status) && task.status !== status) {
+        toast(status === "done" ? "Marked done" : "Marked won't do", {
+          description: `#${task.number} ${task.title}`,
+          action: {
+            label: "Undo",
+            onAction: async () => {
+              await client.task.setStatus({ id: task.id, status: task.status });
+              await queryClient.invalidateQueries();
+            },
+          },
+        });
+      }
+    },
+    onSettled: () => queryClient.invalidateQueries(),
+  });
+}
+
+/** What a status change needs to know of a task, and to name it in its toast. */
+interface TaskRef {
+  id: string;
+  number: number;
+  title: string;
+  status: TaskStatus;
+}
+
+const STATUS_TONES: Record<TaskStatus, string> = {
+  backlog: "bg-[rgb(var(--bw-fg-rgb)/0.06)] text-muted",
+  to_do: "bg-[rgb(var(--bw-fg-rgb)/0.07)] text-ink",
+  doing: "bg-[rgb(var(--bw-wait-rgb)/0.16)] text-wait",
+  in_review: "bg-[rgb(var(--bw-wait-rgb)/0.16)] text-wait",
+  done: "bg-[rgb(var(--bw-good-rgb)/0.14)] text-good",
+  wont_do: "bg-[rgb(var(--bw-fg-rgb)/0.06)] text-muted",
+};
+
+/** A task's status as a small rounded pill. Colour is for status only. */
+export function TaskStatusPill({ status, children }: { status: TaskStatus; children?: ReactNode }) {
+  return (
+    <span
+      className={`inline-flex h-6 flex-none items-center rounded-full px-2.5 text-xs font-semibold whitespace-nowrap ${STATUS_TONES[status]}`}
+    >
+      {children ?? statusWords[status]}
+    </span>
+  );
+}
+
+/** A small mark for high and urgent tasks; low and normal show nothing. */
+export function PriorityMark({ priority }: { priority: TaskPriority }) {
+  if (priority !== "high" && priority !== "urgent") {
+    return null;
+  }
+  return (
+    <span
+      title={priority === "urgent" ? "Urgent" : "High priority"}
+      className={`mr-1.5 inline-flex h-5 items-center rounded-full px-1.5 align-[2px] text-[11px] font-semibold ${priority === "urgent" ? "bg-[rgb(var(--bw-bad-rgb)/0.12)] text-bad" : "bg-[rgb(var(--bw-fg-rgb)/0.07)] text-muted"}`}
+    >
+      {priority === "urgent" ? "Urgent" : "High"}
+    </span>
+  );
 }
 
 /** "On you and Sana", "On Sana", or "Open to anyone"; then who it is from, unless that is you. */
@@ -131,12 +206,12 @@ function TaskRow({
   canWork: boolean;
   people?: ReadonlyArray<Person>;
 }) {
-  const complete = useTaskChange((id: string) => client.task.complete({ id }));
+  const move = useSetTaskStatus();
   const claim = useTaskChange((id: string) => client.task.claim({ id }));
   const setStatus = useTaskChange((status: "doing" | "in_review" | "done") =>
     client.task.setStatus({ id: task.id, status }),
   );
-  const done = task.status === "done";
+  const done = isClosed(task.status);
   const mine = me !== undefined && task.assigneeIds.includes(me);
   const reviewing = task.status === "in_review" && me !== undefined && task.reviewerId === me;
   const mayWork = canWork || mine;
@@ -166,11 +241,21 @@ function TaskRow({
           className={`text-[15px] font-semibold [overflow-wrap:anywhere] sm:truncate ${done ? "text-muted line-through decoration-[rgb(var(--bw-fg-rgb)/0.35)]" : ""}`}
         >
           <span className="mr-1.5 font-medium text-muted tabular-nums">#{task.number}</span>
-          {task.title}
+          {!done && <PriorityMark priority={task.priority} />}
+          <Link
+            to="/tasks/$taskId"
+            params={{ taskId: task.id }}
+            className="rounded-[6px] text-inherit no-underline hover:underline"
+          >
+            {task.title}
+          </Link>
         </span>
-        {(task.dueOn || task.status === "in_review") && !done && (
+        {(task.dueOn || task.status !== "to_do") && task.status !== "done" && (
           <span className="flex flex-wrap gap-1.5">
-            {task.dueOn && (
+            {(task.status === "backlog" ||
+              task.status === "doing" ||
+              task.status === "wont_do") && <TaskStatusPill status={task.status} />}
+            {task.dueOn && !done && (
               <span
                 className={`inline-flex h-6 items-center rounded-full px-2 text-xs font-semibold ${task.overdue ? "bg-[rgb(var(--bw-bad-rgb)/0.14)] text-bad" : "bg-[rgb(var(--bw-fg-rgb)/0.06)] text-muted"}`}
                 suppressHydrationWarning
@@ -193,7 +278,7 @@ function TaskRow({
             // The server may be in another time zone than the browser.
             suppressHydrationWarning
           >
-            {done ? "done " : ""}
+            {done ? `${statusWords[task.status].toLowerCase()} ` : ""}
             {when(task.completedAt ?? task.createdAt)}
           </time>
         </span>
@@ -234,13 +319,13 @@ function TaskRow({
           <Button
             className="btn btn-glass btn-small max-sm:!w-[38px] max-sm:!px-0"
             aria-label={`Mark “${task.title}” done`}
-            onClick={() => complete.mutateAsync(task.id)}
+            onClick={() => move.mutateAsync({ task, status: "done" })}
           >
             <Icon name="check" size={15} />
             <span className="hidden sm:inline">Done</span>
           </Button>
         )}
-        {done && <Icon name="check" size={18} color="var(--bw-muted)" />}
+        {task.status === "done" && <Icon name="check" size={18} color="var(--bw-muted)" />}
       </div>
     </li>
   );
