@@ -1,4 +1,4 @@
-import type { InvitationMail } from "@basewyse/api";
+import type { InvitationMail, InvoiceReminderMail } from "@basewyse/api";
 import type { MagicLinkMail } from "@basewyse/auth";
 import nodemailer from "nodemailer";
 import type { Transporter } from "nodemailer";
@@ -86,6 +86,46 @@ export async function sendInvitationEmail(mail: InvitationMail, instance: string
 <p style="margin:0 0 24px;font-size:15px;line-height:1.5;color:rgba(20,20,22,.7)">${escapeHtml(line)}</p>
 <a href="${escapeHtml(link)}" style="display:inline-block;padding:12px 22px;border-radius:22px;background:#F2542D;color:#141416;font-weight:600;text-decoration:none">Accept the invite</a>
 <p style="margin:24px 0 0;font-size:13px;line-height:1.5;color:rgba(20,20,22,.58)">The link works once, for ${days} days. If you did not expect it, ignore this email.</p>
+</div></body></html>`,
+  });
+}
+
+/** "$4,800.00" in the invoice's currency. */
+const owed = (minor: number, currency: string) => {
+  const digits =
+    new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions()
+      .maximumFractionDigits ?? 2;
+  return new Intl.NumberFormat("en", { style: "currency", currency }).format(minor / 10 ** digits);
+};
+
+/**
+ * A reminder to a client of what is still owed on an invoice (`invoice.remind`). Its link opens
+ * the invoice in their portal, where they sign in as usual.
+ */
+export async function sendInvoiceReminderEmail(mail: InvoiceReminderMail, instance: string) {
+  const link = `${instance}/portal/invoices/${encodeURIComponent(mail.invoiceId)}`;
+  const amount = owed(mail.dueMinor, mail.currency);
+  const due = mail.dueOn
+    ? new Intl.DateTimeFormat("en-GB", {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+        timeZone: "UTC",
+      }).format(new Date(`${mail.dueOn}T00:00:00Z`))
+    : null;
+  const heading = `${mail.label}: ${amount} still owed`;
+  const line = `A reminder from ${mail.workspaceName}: ${amount} is still owed on ${mail.label} for ${mail.companyName}${due ? `, which was due on ${due}` : ""}.`;
+  await getTransport().sendMail({
+    from: process.env.SMTP_FROM ?? "Basewyse <basewyse@localhost>",
+    to: mail.to,
+    subject: `Reminder: ${mail.label} from ${mail.workspaceName}`,
+    text: `${line}\n\nSee the invoice and how to pay:\n\n${link}\n\nIf you have already paid, thank you, and please ignore this email.\n\n${mail.sentByName}, ${mail.workspaceName}`,
+    html: `<!doctype html><html><body style="margin:0;padding:32px;background:#F6F5F1;font-family:Geist,Helvetica,Arial,sans-serif;color:#141416">
+<div style="max-width:440px;margin:0 auto;padding:32px;border-radius:28px;background:#FFFFFF">
+<p style="margin:0 0 8px;font-size:22px;font-weight:700;letter-spacing:-0.02em">${escapeHtml(heading)}</p>
+<p style="margin:0 0 24px;font-size:15px;line-height:1.5;color:rgba(20,20,22,.7)">${escapeHtml(line)}</p>
+<a href="${escapeHtml(link)}" style="display:inline-block;padding:12px 22px;border-radius:22px;background:#F2542D;color:#141416;font-weight:600;text-decoration:none">See the invoice</a>
+<p style="margin:24px 0 0;font-size:13px;line-height:1.5;color:rgba(20,20,22,.58)">If you have already paid, thank you, and please ignore this email. ${escapeHtml(mail.sentByName)}, ${escapeHtml(mail.workspaceName)}</p>
 </div></body></html>`,
   });
 }

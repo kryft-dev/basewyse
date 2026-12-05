@@ -7,7 +7,7 @@ import type { Auth, AuthDeps } from "@basewyse/auth";
 import { getDatabase } from "@basewyse/db";
 import { Redis } from "ioredis";
 
-import { sendInvitationEmail, sendMagicLinkEmail } from "./mail.ts";
+import { sendInvitationEmail, sendInvoiceReminderEmail, sendMagicLinkEmail } from "./mail.ts";
 
 function env(name: string, fallback?: string) {
   const value = process.env[name] ?? fallback;
@@ -68,7 +68,10 @@ export function apiContext(headers: Headers, auth: Auth): ApiContext {
     auth,
     database: getDatabase(),
     realtime: valkeyPublisher(getRedis()),
-    mail: { sendInvitation: (mail) => sendInvitationEmail(mail, baseURL()) },
+    mail: {
+      sendInvitation: (mail) => sendInvitationEmail(mail, baseURL()),
+      sendInvoiceReminder: (mail) => sendInvoiceReminderEmail(mail, baseURL()),
+    },
     limiter: valkeyLimiter(getRedis()),
     // Members' permissions, forgotten whenever a role in their workspace changes.
     accessCache: valkeyAccessCache(getRedis()),

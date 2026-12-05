@@ -3,7 +3,7 @@ import { invoice, journalEntry, journalLine, ledgerAccount, payment } from "@bas
 import { eq, sql } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
-import { agency, closeAll, database, errorCode, events } from "./harness.ts";
+import { agency, closeAll, database, errorCode, events, reminders } from "./harness.ts";
 
 afterAll(closeAll);
 
@@ -374,6 +374,45 @@ describe("invoices", () => {
       { companyId: acme.id, currency: "USD", owedMinor: 15_000, lateMinor: 0, lateCount: 0 },
     ]);
     expect(await errorCode(client.api.company.owed())).toBe("FORBIDDEN");
+  });
+
+  it("reminds a client of what is still owed, keeps it, and shows it in Receivables", async () => {
+    const { owner, oro, join, staff } = await books();
+    const draft = await owner.invoice.create({ companyId: oro.id, lines });
+    // Not sent yet: nothing to chase.
+    expect(await errorCode(owner.invoice.remind({ id: draft.id }))).toBe("NOT_FOUND");
+    await owner.invoice.send({ id: draft.id, issuedOn: day(-40), dueOn: day(-20) });
+    // No address and no portal member: nobody to remind.
+    expect(await errorCode(owner.invoice.remind({ id: draft.id }))).toBe("BAD_REQUEST");
+
+    const member = await join("oro-client", "client", oro.id);
+    await owner.party.update({ id: oro.id, email: "accounts@oro.example" });
+    const sent = await owner.invoice.remind({ id: draft.id });
+    expect(sent.sentTo.sort()).toEqual(["accounts@oro.example", member.email.toLowerCase()].sort());
+    expect(sent.count).toBe(1);
+    const mail = reminders.at(-1)!;
+    expect(mail).toMatchObject({
+      invoiceId: draft.id,
+      companyName: "Oro Coffee",
+      dueMinor: 20_000,
+    });
+    expect(mail.label).toMatch(/^INV-\d{4}$/);
+
+    const page = await owner.invoice.get({ id: draft.id });
+    expect(page.reminders).toHaveLength(1);
+    expect(page.reminders[0].sentTo).toEqual(sent.sentTo);
+    const aging = await owner.report.aging();
+    const row = aging.invoices.find((one) => one.id === draft.id)!;
+    expect(row).toMatchObject({ remindedCount: 1, companyId: oro.id, project: null });
+    expect(row.lastRemindedAt).toBeInstanceOf(Date);
+
+    // Staff who cannot send invoices cannot chase them, and clients never see reminders.
+    expect(await errorCode(staff.api.invoice.remind({ id: draft.id }))).toBe("FORBIDDEN");
+    expect(await errorCode(member.api.invoice.remind({ id: draft.id }))).toBe("FORBIDDEN");
+
+    // Paid in full: nothing left to chase.
+    await owner.payment.record({ invoiceId: draft.id, amountMinor: 20_000 });
+    expect(await errorCode(owner.invoice.remind({ id: draft.id }))).toBe("CONFLICT");
   });
 
   it("reads the figures from monthly balances that always equal the ledger's sums", async () => {

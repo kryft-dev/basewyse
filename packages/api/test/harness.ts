@@ -5,7 +5,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { createRouterClient, ORPCError } from "@orpc/server";
 import { Redis } from "ioredis";
 
-import type { InvitationMail, RealtimeEvent } from "../src/index.ts";
+import type { InvitationMail, InvoiceReminderMail, RealtimeEvent } from "../src/index.ts";
 import { localFileStore, router, valkeyAccessCache, valkeyLimiter } from "../src/index.ts";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -27,6 +27,8 @@ export const events: Array<RealtimeEvent> = [];
 export const files = localFileStore(`${process.env.TMPDIR ?? "/tmp"}/basewyse-test-files`);
 /** Every invite the API emailed, newest last. */
 export const invites: Array<InvitationMail> = [];
+/** Every invoice reminder the API emailed, newest last. */
+export const reminders: Array<InvoiceReminderMail> = [];
 
 export const auth = createAuth({
   db: database.db,
@@ -71,6 +73,9 @@ export function clientFor(headers: Headers) {
       mail: {
         sendInvitation: async (mail) => {
           invites.push(mail);
+        },
+        sendInvoiceReminder: async (mail) => {
+          reminders.push(mail);
         },
       },
       limiter,

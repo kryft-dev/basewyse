@@ -246,7 +246,7 @@ describe("client isolation", () => {
             auth,
             database,
             realtime: { publish: async () => {} },
-            mail: { sendInvitation: async () => {} },
+            mail: { sendInvitation: async () => {}, sendInvoiceReminder: async () => {} },
             limiter,
           },
         },
@@ -594,6 +594,7 @@ describe("the access matrix for client members", () => {
       ["invoice.update", () => errorCode(api.invoice.update({ id: f.xDraft.id, notes: "Mine" }))],
       ["invoice.send", () => errorCode(api.invoice.send({ id: f.xDraft.id }))],
       ["invoice.void", () => errorCode(api.invoice.void({ id: f.xInvoice.id, reason: "Mine" }))],
+      ["invoice.remind", () => errorCode(api.invoice.remind({ id: f.xInvoice.id }))],
       [
         "payment.record",
         () => errorCode(api.payment.record({ invoiceId: f.xInvoice.id, amountMinor: 1 })),

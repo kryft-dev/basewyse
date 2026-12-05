@@ -24,7 +24,7 @@ import { z } from "zod";
 import type { ApiContext } from "./context.ts";
 import { loadAccounts } from "./books.ts";
 import { settingsOf, today } from "./ledger.ts";
-import { loadInvoices } from "./money.ts";
+import { loadInvoices, remindersOf } from "./money.ts";
 import { Day } from "./pipeline.ts";
 import { can, requirePermission, teamProcedure } from "./procedures.ts";
 import type { Caller } from "./work.ts";
@@ -376,6 +376,13 @@ const AgingShape = z.object({
       bucket: Bucket,
       /** Paid in part and still owed: a short payment to chase, write off or roll on. */
       short: z.boolean(),
+      companyId: z.uuid(),
+      /** What it is for. */
+      project: z.object({ id: z.uuid(), name: z.string() }).nullable(),
+      issuedOn: z.string().nullable(),
+      /** Reminders emailed about it (`invoice.remind`), and when the last went. */
+      remindedCount: z.number().int(),
+      lastRemindedAt: z.date().nullable(),
     }),
   ),
 });
@@ -407,6 +414,10 @@ async function aging(tx: Transaction, caller: Pick<Caller, "workspaceId">, asOf:
             ),
           )
           .groupBy(journalEntry.invoiceId);
+  const reminded = await remindersOf(
+    tx,
+    open.map((one) => one.id),
+  );
   const invoices = open.map((one) => {
     const days = one.dueOn
       ? Math.floor((Date.parse(asOf) - Date.parse(one.dueOn)) / 86_400_000)
@@ -425,6 +436,10 @@ async function aging(tx: Transaction, caller: Pick<Caller, "workspaceId">, asOf:
       daysOverdue: Math.max(0, days),
       bucket: bucketOf(days),
       short: one.paidMinor > 0,
+      project: one.project,
+      issuedOn: one.issuedOn,
+      remindedCount: reminded.get(one.id)?.count ?? 0,
+      lastRemindedAt: reminded.get(one.id)?.lastAt ?? null,
     };
   });
   const names = ["current", "1-30", "31-60", "61-90", "90+"] as const;
@@ -456,9 +471,7 @@ async function aging(tx: Transaction, caller: Pick<Caller, "workspaceId">, asOf:
         .reduce((sum, one) => sum + one.dueBaseMinor, 0),
     })),
     companies: [...byCompany.values()].sort((a, b) => b.totalMinor - a.totalMinor),
-    invoices: invoices
-      .map(({ companyId: _c, ...one }) => one)
-      .sort((a, b) => b.daysOverdue - a.daysOverdue),
+    invoices: invoices.sort((a, b) => b.daysOverdue - a.daysOverdue),
   };
 }
 

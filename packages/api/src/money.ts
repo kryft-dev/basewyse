@@ -23,6 +23,7 @@ import {
   deal,
   invoice,
   invoiceLine,
+  invoiceReminder,
   invoiceSequence,
   journalEntry,
   journalLine,
@@ -50,7 +51,7 @@ import { proportion } from "@basewyse/db/currencies";
 import { accountFor, post, rateOn, settingsOf, today } from "./ledger.ts";
 import type { RoleCode } from "./ledger.ts";
 import { LEG_KINDS, LegInput, planRoute, valueRoute } from "./routes.ts";
-import { can, requirePermission, teamProcedure } from "./procedures.ts";
+import { activeMember, can, requirePermission, teamProcedure } from "./procedures.ts";
 import type { Caller } from "./work.ts";
 import { announce, clientsOf, CompanyRef, displayName, Person } from "./work.ts";
 
@@ -169,6 +170,8 @@ const InvoicePage = InvoiceSummary.extend({
   voidReason: z.string().nullable(),
   /** The workspace sending it, for the printed invoice. */
   from: z.string(),
+  /** Reminders emailed to the client, oldest first (staff only; none for a client). */
+  reminders: z.array(z.object({ sentAt: z.date(), sentTo: z.array(z.string()), by: Person })),
 });
 export type InvoicePage = z.infer<typeof InvoicePage>;
 
@@ -433,6 +436,19 @@ export async function loadPage(tx: Transaction, invoiceId: string): Promise<Invo
           )
           // Debits first, as a ledger is read.
           .orderBy(desc(journalLine.amountMinor));
+  const reminders = await tx
+    .select({
+      sentAt: invoiceReminder.sentAt,
+      sentTo: invoiceReminder.sentTo,
+      byId: invoiceReminder.sentById,
+      byName: user.name,
+      byEmail: user.email,
+    })
+    .from(invoiceReminder)
+    .innerJoin(membership, eq(membership.id, invoiceReminder.sentById))
+    .innerJoin(user, eq(user.id, membership.userId))
+    .where(eq(invoiceReminder.invoiceId, invoiceId))
+    .orderBy(asc(invoiceReminder.sentAt));
   return {
     ...summary,
     notes: row.notes,
@@ -458,7 +474,51 @@ export async function loadPage(tx: Transaction, invoiceId: string): Promise<Invo
         .filter((line) => line.entryId === entry.id)
         .map(({ entryId: _entry, ...line }) => line),
     })),
+    reminders: reminders.map(({ byId, byName, byEmail, ...one }) => ({
+      ...one,
+      by: { id: byId, name: displayName(byName, byEmail) },
+    })),
   };
+}
+
+/** How many reminders each invoice has had and when the last went, for Receivables. */
+export async function remindersOf(tx: Transaction, invoiceIds: ReadonlyArray<string>) {
+  if (invoiceIds.length === 0) {
+    return new Map<string, { count: number; lastAt: Date }>();
+  }
+  const rows = await tx
+    .select({
+      invoiceId: invoiceReminder.invoiceId,
+      count: sql<number>`count(*)::int`.mapWith(Number),
+      lastAt: sql<Date>`max(${invoiceReminder.sentAt})`.mapWith(
+        (value: string | Date) => new Date(value),
+      ),
+    })
+    .from(invoiceReminder)
+    .where(inArray(invoiceReminder.invoiceId, [...invoiceIds]))
+    .groupBy(invoiceReminder.invoiceId);
+  return new Map(rows.map((one) => [one.invoiceId, { count: one.count, lastAt: one.lastAt }]));
+}
+
+/** Reminders one invoice may have in a day, so a held-down key cannot flood a client's inbox. */
+const REMINDERS_PER_INVOICE_PER_DAY = 3;
+
+/** Who a reminder goes to: the company's own address and its portal members, once each. */
+async function reminderAddresses(tx: Transaction, companyId: string) {
+  const [own] = await tx
+    .select({ email: company.email })
+    .from(company)
+    .where(eq(company.id, companyId));
+  const members = await tx
+    .select({ email: user.email })
+    .from(membership)
+    .innerJoin(user, eq(user.id, membership.userId))
+    .where(and(activeMember, eq(membership.client, true), eq(membership.companyId, companyId)));
+  const all = [own?.email ?? "", ...members.map((one) => one.email)].flatMap((one) => {
+    const address = one.trim().toLowerCase();
+    return /^[^\s@]+@[^\s@]+$/.test(address) ? [address] : [];
+  });
+  return [...new Set(all)];
 }
 
 /** Locks one invoice for a change, so two sends, payments or voids happen one after the other. */
@@ -1053,6 +1113,78 @@ export const invoiceProcedures = {
    * Voids a draft or a sent invoice that has no payments, with a reason. A sent one's entry is
    * reversed by a new entry; its number stays used, so the numbers keep no gaps.
    */
+  /**
+   * Emails the client a reminder of what is still owed on a sent invoice, to the company's address
+   * and its portal members, and keeps it for Receivables' "last reminded".
+   */
+  remind: moneyStep("invoice.send")
+    .route({ method: "POST", path: "/invoices/{id}/remind", summary: "Remind a client" })
+    .input(z.object({ id: z.uuid() }))
+    .output(z.object({ sentTo: z.array(z.string()), sentAt: z.date(), count: z.number().int() }))
+    .handler(async ({ input, context }) => {
+      const result = await context.inWorkspace(async (tx) => {
+        await lockInvoice(tx, input.id);
+        const [summary] = await loadInvoices(tx, eq(invoice.id, input.id));
+        if (!summary || summary.number === null) {
+          throw new ORPCError("NOT_FOUND", { message: "No such invoice in this workspace." });
+        }
+        if (summary.state !== "sent" && summary.state !== "partly_paid") {
+          throw new ORPCError("CONFLICT", { message: "Only an invoice still owed can be chased." });
+        }
+        const to = await reminderAddresses(tx, summary.company.id);
+        if (to.length === 0) {
+          throw new ORPCError("BAD_REQUEST", {
+            message: `${summary.company.name} has no email address or portal member to remind.`,
+          });
+        }
+        if (
+          !(await context.limiter.allow(
+            `remind:${input.id}`,
+            REMINDERS_PER_INVOICE_PER_DAY,
+            86_400,
+          ))
+        ) {
+          throw new ORPCError("TOO_MANY_REQUESTS", {
+            message: "This invoice was reminded enough today. Try again tomorrow.",
+          });
+        }
+        const [row] = await tx
+          .insert(invoiceReminder)
+          .values({
+            workspaceId: context.workspaceId,
+            invoiceId: input.id,
+            sentTo: to,
+            sentById: context.membership.id,
+          })
+          .returning({ sentAt: invoiceReminder.sentAt });
+        const [named] = await tx
+          .select({ name: workspace.name })
+          .from(workspace)
+          .where(eq(workspace.id, context.workspaceId));
+        // In the transaction: if the email cannot go, the reminder is not kept as sent.
+        await context.mail.sendInvoiceReminder({
+          to,
+          invoiceId: input.id,
+          label: invoiceLabel(summary.number),
+          workspaceName: named?.name ?? "",
+          companyName: summary.company.name,
+          currency: summary.currency,
+          dueMinor: summary.dueMinor,
+          dueOn: summary.dueOn,
+          sentByName: displayName(context.membership.name, context.user.email),
+        });
+        const counted = await remindersOf(tx, [input.id]);
+        return {
+          sentTo: to,
+          sentAt: row.sentAt,
+          count: counted.get(input.id)?.count ?? 1,
+          readers: await moneyReaders(tx, summary.project?.id ?? null),
+        };
+      });
+      await announceInvoice(context, input.id, result.readers);
+      return { sentTo: result.sentTo, sentAt: result.sentAt, count: result.count };
+    }),
+
   void: moneyStep("invoice.void")
     .route({ method: "POST", path: "/invoices/{id}/void", summary: "Void an invoice" })
     .input(z.object({ id: z.uuid(), reason: z.string().trim().min(1).max(500) }))

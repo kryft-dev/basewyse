@@ -13,7 +13,7 @@ const get = async (path: string) => {
       auth,
       database,
       realtime: { publish: async () => {} },
-      mail: { sendInvitation: async () => {} },
+      mail: { sendInvitation: async () => {}, sendInvoiceReminder: async () => {} },
       limiter,
     },
   });

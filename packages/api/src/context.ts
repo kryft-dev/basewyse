@@ -19,6 +19,24 @@ export interface InvitationMail {
   expiresAt: Date;
 }
 
+/**
+ * A reminder to a client about an invoice still owed (`invoice.remind`). The portal link is
+ * `<instance>/portal/invoices/<invoiceId>`.
+ */
+export interface InvoiceReminderMail {
+  to: Array<string>;
+  invoiceId: string;
+  /** INV-0042 */
+  label: string;
+  workspaceName: string;
+  companyName: string;
+  currency: string;
+  /** Still owed, in minor units of `currency`. */
+  dueMinor: number;
+  dueOn: string | null;
+  sentByName: string;
+}
+
 /** What every procedure gets. The web app, the phone app and the public API all build it the same way. */
 export interface ApiContext {
   /** The request's headers: Better Auth reads the session cookie or bearer token from them. */
@@ -27,7 +45,10 @@ export interface ApiContext {
   database: ReturnType<typeof createDatabase>;
   realtime: Publisher;
   /** Email the API sends itself. Sign-in links go through Better Auth instead. */
-  mail: { sendInvitation: (mail: InvitationMail) => Promise<void> };
+  mail: {
+    sendInvitation: (mail: InvitationMail) => Promise<void>;
+    sendInvoiceReminder: (mail: InvoiceReminderMail) => Promise<void>;
+  };
   /** Caps on what callers can make the instance do over and over, such as emailing invites. */
   limiter: Limiter;
   /**

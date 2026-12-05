@@ -124,7 +124,7 @@ describe("inbox and tasks", () => {
         realtime: {
           publish: () => Promise.reject(new Error("Valkey is down")),
         },
-        mail: { sendInvitation: async () => {} },
+        mail: { sendInvitation: async () => {}, sendInvoiceReminder: async () => {} },
         limiter,
       },
     });

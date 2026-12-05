@@ -389,7 +389,7 @@ function clientFor(headers: Headers) {
       auth,
       database,
       realtime: { publish: async () => {} },
-      mail: { sendInvitation: async () => {} },
+      mail: { sendInvitation: async () => {}, sendInvoiceReminder: async () => {} },
       limiter: { allow: async () => true },
       accessCache,
       files,

@@ -549,6 +549,42 @@ export const payment = pgTable(
   ],
 );
 
+/**
+ * A reminder emailed to a client about an invoice still owed (spec: Receivables, `R`). Kept so
+ * Receivables can say when a client was last chased and how often. Staff only; never changed.
+ */
+export const invoiceReminder = pgTable(
+  "invoice_reminder",
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    invoiceId: uuid("invoice_id").notNull(),
+    /** The addresses it went to. */
+    sentTo: text("sent_to").array().notNull(),
+    sentById: uuid("sent_by_id").notNull(),
+    sentAt: timestamp("sent_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("invoice_reminder_invoice_idx").on(t.workspaceId, t.invoiceId, t.sentAt),
+    foreignKey({
+      name: "invoice_reminder_invoice_fk",
+      columns: [t.workspaceId, t.invoiceId],
+      foreignColumns: [invoice.workspaceId, invoice.id],
+    }),
+    foreignKey({
+      name: "invoice_reminder_sent_by_fk",
+      columns: [t.workspaceId, t.sentById],
+      foreignColumns: [membership.workspaceId, membership.id],
+    }),
+    inWorkspace("invoice_reminder_in_workspace", t.workspaceId),
+    notForClients("invoice_reminder_client"),
+    forStaff(
+      "invoice_reminder_staff",
+      sql`exists (select 1 from "invoice" i where i."id" = ${t.invoiceId})`,
+    ),
+  ],
+);
+
 /** What happened to a payment on its way in (CONTEXT.md, Payment route). */
 export const legKind = pgEnum("payment_leg_kind", [
   "platform_fee",

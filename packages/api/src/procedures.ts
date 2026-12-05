@@ -91,6 +91,7 @@ export const API_LIMITS: Readonly<Record<string, Rate>> & {
   "invoice.update": { max: 60, windowSeconds: 60 },
   "invoice.send": { max: 60, windowSeconds: 60 },
   "invoice.void": { max: 60, windowSeconds: 60 },
+  "invoice.remind": { max: 60, windowSeconds: 60 },
   "invoice.printLink": { max: 60, windowSeconds: 60 },
   "portal.printLink": { max: 60, windowSeconds: 60 },
   "payment.record": { max: 60, windowSeconds: 60 },
