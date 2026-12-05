@@ -16,6 +16,7 @@
     "@basewyse/auth": "workspace:*",
     "@basewyse/db": "workspace:*",
     "@fontsource-variable/geist": "catalog:",
+    "@fontsource-variable/geist-mono": "catalog:",
     "@orpc/client": "catalog:",
     "@orpc/server": "catalog:",
     "@orpc/tanstack-query": "catalog:",

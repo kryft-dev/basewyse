@@ -2,6 +2,8 @@ import { HeadContent, Scripts, createRootRouteWithContext } from "@tanstack/reac
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
 import { TanStackDevtools } from "@tanstack/react-devtools";
 
+import { THEME_SCRIPT, useThemeSync } from "#/lib/theme.ts";
+
 import type { RouterContext } from "../router.tsx";
 import appCss from "../styles.css?url";
 
@@ -25,11 +27,15 @@ export const Route = createRootRouteWithContext<RouterContext>()({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    // data-theme is set by THEME_SCRIPT before React hydrates, so it may differ from the server's.
+    <html lang="en" suppressHydrationWarning>
       <head>
+        {}
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
         <HeadContent />
       </head>
       <body>
+        <ThemeSync />
         {children}
         {import.meta.env.DEV && (
           <TanStackDevtools
@@ -41,4 +47,9 @@ function RootDocument({ children }: { children: React.ReactNode }) {
       </body>
     </html>
   );
+}
+
+function ThemeSync() {
+  useThemeSync();
+  return null;
 }
