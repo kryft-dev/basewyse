@@ -2127,9 +2127,8 @@ body {
     grid-template-columns: var(--cols);
     font-size: var(--text-base);
   }
-  .bw-table > .tr,
-  .bw-table > .tg,
-  .bw-table > .tg > .tr {
+  .bw-table .tr,
+  .bw-table .tg {
     display: grid;
     grid-column: 1 / -1;
     grid-template-columns: subgrid;
