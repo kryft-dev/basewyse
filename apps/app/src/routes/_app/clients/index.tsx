@@ -80,7 +80,7 @@ function ClientsPage() {
   const { filters, clear } = useUrlFilters();
   const order = ordering.use();
   const actions = useClientActions();
-  const owedBy = useOwedByClient();
+  const { owedBy, pending: owedPending } = useOwedByClient();
   const newLine = useRef<NewClientHandle>(null);
   const display = useRef<HTMLButtonElement>(null);
   const [peekId, setPeekId] = useState<string | null>(null);
@@ -282,7 +282,8 @@ function ClientsPage() {
         </div>
       )}
 
-      {clients.isPending ? (
+      {clients.isPending ||
+      (owedPending && (view === "owes" || filters.some((one) => one.field === "money"))) ? (
         <ListSkeleton />
       ) : clients.isError ? (
         <EmptyState next={<Button onClick={() => void clients.refetch()}>Try again</Button>}>
@@ -326,6 +327,7 @@ function ClientsPage() {
         <ClientPeek
           companyId={peekId}
           owed={owedBy.get(peekId)}
+          owedPending={owedPending}
           onClose={() => setPeekId(null)}
           onExpand={() => openClient(router, { id: peekId })}
         />

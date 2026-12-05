@@ -125,7 +125,8 @@ function ClientBody({ page }: { page: ClientPage }) {
   const { me } = Route.useRouteContext();
   const tab: Tab = Route.useSearch().tab ?? "work";
   const actions = useClientActions();
-  const owed = useOwedByClient().get(page.id);
+  const { owedBy, pending: owedPending } = useOwedByClient();
+  const owed = owedBy.get(page.id);
   const newProject = useRef<NewProjectHandle>(null);
   const [renaming, setRenaming] = useState(false);
   const [inviting, setInviting] = useState(false);
@@ -230,6 +231,7 @@ function ClientBody({ page }: { page: ClientPage }) {
           <ClientHead
             page={page}
             owed={owed}
+            owedPending={owedPending}
             renaming={renaming}
             onRenamed={() => setRenaming(false)}
             onRename={actions.mayManage ? () => setRenaming(true) : undefined}
@@ -282,6 +284,7 @@ function ClientBody({ page }: { page: ClientPage }) {
 function ClientHead({
   page,
   owed,
+  owedPending,
   renaming,
   onRename,
   onRenamed,
@@ -289,6 +292,7 @@ function ClientHead({
 }: {
   page: ClientPage;
   owed: Owed | undefined;
+  owedPending: boolean;
   renaming: boolean;
   onRename?: () => void;
   onRenamed: () => void;
@@ -326,9 +330,9 @@ function ClientHead({
 
   return (
     <header className="px-[30px] pt-6 pb-5 max-md:px-4 max-md:pt-3">
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-4 max-md:flex-wrap max-md:gap-y-3">
         <ClientMark name={page.name} size="lg" />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 max-md:basis-[calc(100%-5rem)]">
           <h1 className="m-0 text-xl leading-[1.25] font-semibold tracking-[-0.02em]">
             {renaming ? (
               <RenameField
@@ -376,14 +380,14 @@ function ClientHead({
         <Figure
           label="Owes"
           mono={Boolean(owed)}
-          value={owed ? sums(owed.owed) : "Nothing"}
+          value={owed ? sums(owed.owed) : owedPending ? "…" : "Nothing"}
           tone={owed && owed.lateCount > 0 ? "bad" : undefined}
           note={owed && owed.lateCount > 0 ? `${count(owed.lateCount, "invoice")} late` : undefined}
         />
         <Figure
           label={`Billed in ${year}`}
           mono={billed.size > 0}
-          value={sums(billed) || "Nothing yet"}
+          value={sums(billed) || (invoices.isPending ? "…" : "Nothing yet")}
         />
         <Figure
           label="Open deals"

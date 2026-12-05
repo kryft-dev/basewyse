@@ -68,7 +68,8 @@ export const sums = (map: ReadonlyMap<string, number>) =>
     .join(" + ");
 
 /** What each client owes, by company id. Empty for those who do not see invoices. */
-export function useOwedByClient(): ReadonlyMap<string, Owed> {
+/** What each client owes, by company id; `pending` until the first answer, so "Nothing" is never a guess. */
+export function useOwedByClient() {
   const { me } = useRouteContext({ from: "/_app" });
   const owed = useQuery({
     ...orpc.company.owed.queryOptions(),
@@ -88,7 +89,7 @@ export function useOwedByClient(): ReadonlyMap<string, Owed> {
     }
     entry.lateCount += one.lateCount;
   }
-  return out;
+  return { owedBy: out, pending: owed.isPending && owed.fetchStatus !== "idle" };
 }
 
 /** A single number to order by: the largest owed amount in any currency. */
@@ -231,11 +232,13 @@ export function ClientListRow({
 export function ClientPeek({
   companyId,
   owed,
+  owedPending = false,
   onClose,
   onExpand,
 }: {
   companyId: string;
   owed: Owed | undefined;
+  owedPending?: boolean;
   onClose: () => void;
   onExpand: () => void;
 }) {
@@ -260,7 +263,7 @@ export function ClientPeek({
           </div>
           <div className="mb-4">
             <PropRow label="Running">{count(running.length, "project")}</PropRow>
-            <PropRow label="Owes" empty="Nothing">
+            <PropRow label="Owes" empty={owedPending ? "…" : "Nothing"}>
               {owed && (
                 <span className={`font-mono ${owed.lateCount > 0 ? "text-bad" : ""}`}>
                   {sums(owed.owed)}
