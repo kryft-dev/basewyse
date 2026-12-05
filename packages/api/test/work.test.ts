@@ -31,7 +31,12 @@ describe("companies and projects", () => {
       ["Hiring", null],
       ["Website", "Oro Coffee"],
     ]);
-    expect((await owner.company.list())[0]).toMatchObject({ name: "Oro Coffee", projectCount: 1 });
+    expect((await owner.company.list())[0]).toMatchObject({
+      name: "Oro Coffee",
+      projectCount: 1,
+      activeProjectCount: 1,
+      openTaskCount: 0,
+    });
 
     const page = await owner.project.get({ id });
     expect(page).toMatchObject({
@@ -46,6 +51,15 @@ describe("companies and projects", () => {
 
     await owner.project.update({ id, status: "on_hold" });
     expect((await owner.project.get({ id })).status).toBe("on_hold");
+
+    // The clients list counts running work and moves with the latest change to it.
+    const before = (await owner.company.list())[0];
+    await owner.task.create({ title: "Menu page", projectId: id });
+    const after = (await owner.company.list())[0];
+    expect(after).toMatchObject({ activeProjectCount: 0, openTaskCount: 1 });
+    expect(after?.lastActivityAt.getTime()).toBeGreaterThanOrEqual(
+      before?.lastActivityAt.getTime() ?? Infinity,
+    );
   });
 
   it("will not put a project on another workspace's company", async () => {

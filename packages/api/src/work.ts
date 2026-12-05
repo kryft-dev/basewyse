@@ -163,6 +163,16 @@ export const CompanyRef = z.object({ id: z.uuid(), name: z.string() });
 
 const Company = CompanyRef.extend({ projectCount: z.number().int(), createdAt: z.date() });
 
+/** A company as the clients list shows it: how much work is running and when it last moved. */
+const ClientRow = Company.extend({
+  /** Its projects that are active (not on hold or done). */
+  activeProjectCount: z.number().int(),
+  /** Open tasks across its projects. */
+  openTaskCount: z.number().int(),
+  /** The latest change to it, its projects or their tasks. */
+  lastActivityAt: z.date(),
+});
+
 export const ProjectSummary = z.object({
   id: z.uuid(),
   name: z.string(),
@@ -589,24 +599,48 @@ export const companyProcedures = {
   /** Every company in the workspace, by name. */
   list: teamProcedure
     .route({ method: "GET", path: "/companies", summary: "List companies" })
-    .output(z.array(Company))
+    .output(z.array(ClientRow))
     .handler(({ context }) => {
       requirePermission(context, "company.view.all");
       return context.inWorkspace((tx) => {
         const projects = tx
-          .select({ companyId: project.companyId, projects: count().as("projects") })
+          .select({
+            companyId: project.companyId,
+            projects: count().as("projects"),
+            active: sql<number>`count(*) filter (where ${project.status} = 'active')`.as("active"),
+            changed: sql<Date>`max(${project.updatedAt})`.as("project_changed"),
+          })
           .from(project)
           .groupBy(project.companyId)
           .as("projects");
+        const tasks = tx
+          .select({
+            companyId: project.companyId,
+            open: sql<number>`count(*) filter (where ${task.status} not in ('done', 'wont_do'))`.as(
+              "open",
+            ),
+            changed: sql<Date>`max(${task.updatedAt})`.as("task_changed"),
+          })
+          .from(task)
+          .innerJoin(project, eq(project.id, task.projectId))
+          .groupBy(project.companyId)
+          .as("tasks");
         return tx
           .select({
             id: company.id,
             name: company.name,
             createdAt: company.createdAt,
             projectCount: sql<number>`coalesce(${projects.projects}, 0)::int`,
+            activeProjectCount: sql<number>`coalesce(${projects.active}, 0)::int`,
+            openTaskCount: sql<number>`coalesce(${tasks.open}, 0)::int`,
+            lastActivityAt:
+              sql<Date>`greatest(${company.updatedAt}, ${projects.changed}, ${tasks.changed})`.mapWith(
+                (value: string | Date) => new Date(value),
+              ),
           })
           .from(company)
           .leftJoin(projects, eq(projects.companyId, company.id))
+          .leftJoin(tasks, eq(tasks.companyId, company.id))
           .orderBy(asc(sql`lower(${company.name})`));
       });
     }),
