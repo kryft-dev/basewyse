@@ -21,6 +21,7 @@ import { Route as AppMyWorkRouteImport } from './routes/_app/my-work'
 import { Route as AppPeopleRouteImport } from './routes/_app/people'
 import { Route as AppRecordsRouteImport } from './routes/_app/records'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
+import { Route as AppUiRouteImport } from './routes/_app/ui'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as PortalIndexRouteImport } from './routes/portal/index'
 import { Route as SignInIndexRouteImport } from './routes/sign-in/index'
@@ -108,6 +109,11 @@ const AppRecordsRoute = AppRecordsRouteImport.update({
 const AppSettingsRoute = AppSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppUiRoute = AppUiRouteImport.update({
+  id: '/ui',
+  path: '/ui',
   getParentRoute: () => AppRoute,
 } as any)
 const ApiHealthRoute = ApiHealthRouteImport.update({
@@ -270,6 +276,7 @@ export interface FileRoutesByFullPath {
   '/people': typeof AppPeopleRoute
   '/records': typeof AppRecordsRoute
   '/settings': typeof AppSettingsRoute
+  '/ui': typeof AppUiRoute
   '/api/health': typeof ApiHealthRoute
   '/sign-in/link': typeof SignInLinkRoute
   '/portal/': typeof PortalIndexRoute
@@ -310,6 +317,7 @@ export interface FileRoutesByTo {
   '/people': typeof AppPeopleRoute
   '/records': typeof AppRecordsRoute
   '/settings': typeof AppSettingsRoute
+  '/ui': typeof AppUiRoute
   '/api/health': typeof ApiHealthRoute
   '/sign-in/link': typeof SignInLinkRoute
   '/portal': typeof PortalIndexRoute
@@ -354,6 +362,7 @@ export interface FileRoutesById {
   '/_app/people': typeof AppPeopleRoute
   '/_app/records': typeof AppRecordsRoute
   '/_app/settings': typeof AppSettingsRoute
+  '/_app/ui': typeof AppUiRoute
   '/api/health': typeof ApiHealthRoute
   '/sign-in/link': typeof SignInLinkRoute
   '/portal/': typeof PortalIndexRoute
@@ -398,6 +407,7 @@ export interface FileRouteTypes {
     | '/people'
     | '/records'
     | '/settings'
+    | '/ui'
     | '/api/health'
     | '/sign-in/link'
     | '/portal/'
@@ -438,6 +448,7 @@ export interface FileRouteTypes {
     | '/people'
     | '/records'
     | '/settings'
+    | '/ui'
     | '/api/health'
     | '/sign-in/link'
     | '/portal'
@@ -481,6 +492,7 @@ export interface FileRouteTypes {
     | '/_app/people'
     | '/_app/records'
     | '/_app/settings'
+    | '/_app/ui'
     | '/api/health'
     | '/sign-in/link'
     | '/portal/'
@@ -614,6 +626,13 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof AppSettingsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/ui': {
+      id: '/_app/ui'
+      path: '/ui'
+      fullPath: '/ui'
+      preLoaderRoute: typeof AppUiRouteImport
       parentRoute: typeof AppRoute
     }
     '/api/health': {
@@ -844,6 +863,7 @@ interface AppRouteChildren {
   AppPeopleRoute: typeof AppPeopleRoute
   AppRecordsRoute: typeof AppRecordsRoute
   AppSettingsRoute: typeof AppSettingsRoute
+  AppUiRoute: typeof AppUiRoute
   AppDocumentsDocumentIdRoute: typeof AppDocumentsDocumentIdRoute
   AppMoneyInvoiceIdRoute: typeof AppMoneyInvoiceIdRoute
   AppPipelineDealIdRoute: typeof AppPipelineDealIdRoute
@@ -866,6 +886,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppPeopleRoute: AppPeopleRoute,
   AppRecordsRoute: AppRecordsRoute,
   AppSettingsRoute: AppSettingsRoute,
+  AppUiRoute: AppUiRoute,
   AppDocumentsDocumentIdRoute: AppDocumentsDocumentIdRoute,
   AppMoneyInvoiceIdRoute: AppMoneyInvoiceIdRoute,
   AppPipelineDealIdRoute: AppPipelineDealIdRoute,
