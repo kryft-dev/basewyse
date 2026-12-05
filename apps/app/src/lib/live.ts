@@ -68,6 +68,8 @@ export function useLive(): LiveState {
     let retry: ReturnType<typeof setTimeout> | undefined;
     let attempts = 0;
     let stopped = false;
+    // Offline only after the socket was up once: a first connect that is slow stays "connecting".
+    let opened = false;
 
     const connect = () => {
       const url = new URL("/api/socket", window.location.href);
@@ -76,6 +78,7 @@ export function useLive(): LiveState {
       current = socket;
       socket.addEventListener("open", () => {
         attempts = 0;
+        opened = true;
         setState("live");
         // Catch up on anything missed while the socket was down, and on what the caller may do:
         // the server closes the socket when their roles change.
@@ -108,7 +111,7 @@ export function useLive(): LiveState {
         }
       });
       socket.addEventListener("close", () => {
-        setState("offline");
+        setState(opened ? "offline" : "connecting");
         if (stopped) {
           return;
         }
