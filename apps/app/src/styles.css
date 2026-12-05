@@ -1441,6 +1441,10 @@ body {
   .bw-pane-layer:has(.bw-bulk) .bw-dockwrap {
     display: none;
   }
+  /* A toast rises where the dock sits: the dock steps aside until it goes. */
+  body:has(.bw-toast) .bw-dockwrap {
+    visibility: hidden;
+  }
   @keyframes bw-rise {
     from {
       opacity: 0;
