@@ -258,7 +258,11 @@ function InboxPage() {
 
   // ---- Done, snooze, unread ----
 
-  const targets = () => nav.targets();
+  // The focused row or the selection; with neither (a row was clicked), the item open beside.
+  const targets = (): ReadonlyArray<InboxEntry> => {
+    const chosen = nav.targets();
+    return chosen.length > 0 ? chosen : opened ? [opened] : [];
+  };
   const done = (entries: ReadonlyArray<InboxEntry>) => {
     nextAfter(entries);
     const tasks = entries.flatMap((entry) =>
