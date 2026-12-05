@@ -25,7 +25,7 @@ export function hrefFor(
     case "deal":
       return `/pipeline/${object.id}`;
     case "invoice":
-      return `/money/${object.id}`;
+      return `/finance/invoices/${object.id}`;
     case "document":
       return `/documents/${object.id}`;
     case "lead":

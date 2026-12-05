@@ -1,8 +1,8 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
-// Money grew into the finance dashboard: its invoices are a tab there now.
+// The old Money page: invoices live on Finance › Invoices now.
 export const Route = createFileRoute("/_app/money/")({
   beforeLoad: () => {
-    throw redirect({ to: "/finance", search: { tab: "invoices" } });
+    throw redirect({ to: "/finance/invoices", replace: true });
   },
 });

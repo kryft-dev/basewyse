@@ -303,7 +303,7 @@ export function AppShell({
         {
           id: "invoice",
           label: "New invoice",
-          to: "/finance?tab=invoices",
+          to: "/finance/invoices?new=1",
           icon: "invoice",
           needs: ["invoice.create"],
         },
