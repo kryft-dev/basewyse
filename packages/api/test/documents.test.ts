@@ -259,6 +259,19 @@ describe("who signs", () => {
     ).toBe("FORBIDDEN");
   }, 60_000);
 
+  it("puts a sent document in the Inbox of those who sign it for the agency, until they do", async () => {
+    const { owner, join, draft } = await setUp();
+    const coo = await join("coo", ["coo"]);
+    expect((await owner.inbox.list()).signatures).toEqual([]);
+    await owner.document.send({ id: draft.id });
+    const waiting = await owner.inbox.list();
+    expect(waiting.signatures.map((one) => one.id)).toEqual([draft.id]);
+    // The COO cannot sign for the agency, so nothing waits on them.
+    expect((await coo.api.inbox.list()).signatures).toEqual([]);
+    await owner.document.sign({ id: draft.id, typedName: "Owner", consent: true });
+    expect((await owner.inbox.list()).signatures).toEqual([]);
+  }, 60_000);
+
   it("lets an AI agent draft review comments, marked, but not send or flag", async () => {
     const { ownerHeaders, draft } = await setUp();
     const asAgent = new Headers(ownerHeaders);

@@ -92,6 +92,27 @@ describe("companies and projects", () => {
     expect(await errorCode(vic.api.project.get({ id }))).toBe("NOT_FOUND");
   });
 
+  it("shows a client's page with only that client's projects, to those who see every client", async () => {
+    const { owner, join } = await agency();
+    const acme = await owner.company.create({ name: "Acme" });
+    const oro = await owner.company.create({ name: "Oro" });
+    await owner.project.create({ name: "Acme site", companyId: acme.id });
+    await owner.project.create({ name: "Oro app", companyId: oro.id });
+    await owner.project.create({ name: "Internal tools" });
+
+    const page = await owner.company.get({ id: acme.id });
+    expect(page).toMatchObject({ id: acme.id, name: "Acme", deals: [] });
+    expect(page.projects.map((one) => one.name)).toEqual(["Acme site"]);
+
+    const theirs = await agency("Theirs");
+    expect(await errorCode(theirs.owner.company.get({ id: acme.id }))).toBe("NOT_FOUND");
+
+    // A contractor sees their projects' tasks, nothing of the wider workspace.
+    const cleo = await join("cleo", ["contractor"]);
+    expect((await cleo.api.me()).membership?.permissions).not.toContain("company.view.all");
+    expect(await errorCode(cleo.api.company.get({ id: acme.id }))).toBe("FORBIDDEN");
+  });
+
   it("lets a project manager who sees only their own projects start one and read it back", async () => {
     const { owner, join } = await agency();
     const acme = await owner.company.create({ name: "Acme" });
