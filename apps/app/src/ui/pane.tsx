@@ -56,10 +56,10 @@ export function PageHeader({
   return createPortal(
     <>
       {thread}
-      {views}
+      {views && <div className="bw-header-views">{views}</div>}
       <span className="sp" />
       {children}
-      {actions}
+      {actions && <div className="bw-header-actions">{actions}</div>}
     </>,
     header,
   );

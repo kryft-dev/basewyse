@@ -908,6 +908,14 @@ body {
   .bw-header .sp {
     flex: 1;
   }
+  .bw-header-views,
+  .bw-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: none;
+    min-width: 0;
+  }
   .bw-scroll {
     flex: 1;
     min-height: 0;
@@ -2008,6 +2016,48 @@ body {
   }
   .bw-group {
     padding: 0 14px 0 16px;
+  }
+  /*
+   * The header on a phone: the thread (its last two steps) and the primary action share the top
+   * line, and the view capsules take a line of their own below, scrolling sideways if they must.
+   * Nothing is cut off, and keycaps step aside: a phone has no keyboard.
+   */
+  .bw-header {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 58px;
+    padding: 10px 12px 8px;
+    row-gap: 8px;
+  }
+  .bw-header > .bw-thread {
+    order: 1;
+    flex: 0 1 auto;
+  }
+  .bw-header > .bw-thread > :not(:nth-last-child(-n + 2)) {
+    display: none;
+  }
+  .bw-header > .bw-thread > :nth-last-child(2)::before {
+    display: none;
+  }
+  .bw-header > .sp {
+    display: none;
+  }
+  .bw-header-actions {
+    order: 2;
+    margin-left: auto;
+  }
+  .bw-header-actions .bw-btn .k {
+    display: none;
+  }
+  .bw-header-views {
+    order: 3;
+    flex: 1 0 100%;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .bw-header > :not(.bw-thread, .bw-header-views, .bw-header-actions, .sp) {
+    order: 4;
   }
   .bw-pane {
     margin: 0 6px 6px;
