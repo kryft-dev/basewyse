@@ -81,8 +81,7 @@ export const DASHBOARDS: ReadonlyArray<Dashboard> = [
     name: "Work",
     icon: "project",
     pages: [
-      // The default home: a dashboard opens on its first page. Clients joins when its route
-      // exists (go "c").
+      // The default home: a dashboard opens on its first page.
       {
         id: "this-week",
         label: "This week",
@@ -90,6 +89,15 @@ export const DASHBOARDS: ReadonlyArray<Dashboard> = [
         to: "/this-week",
         go: "w",
         keywords: ["briefing", "monday", "check-in"],
+      },
+      {
+        id: "clients",
+        label: "Clients",
+        icon: "client",
+        to: "/clients",
+        needs: ["company.view.all"],
+        go: "c",
+        keywords: ["companies", "customers"],
       },
       {
         id: "projects",
