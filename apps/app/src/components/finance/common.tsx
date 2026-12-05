@@ -134,6 +134,86 @@ export function useBooks() {
   };
 }
 
+// ---- Accounts ---------------------------------------------------------------------------------
+
+/** The kinds in chart order, as the first part of an account's stored path names them. */
+export const ACCOUNT_KINDS: ReadonlyArray<string> = [
+  "Assets",
+  "Liabilities",
+  "Equity",
+  "Income",
+  "Expenses",
+];
+
+/** An account's levels, top first: "Assets:Receivable:Summit" is ["Assets", "Receivable", "Summit"]. */
+export const accountLevels = (path: string): ReadonlyArray<string> => path.split(":");
+
+/**
+ * An account as one line of text, for toasts, picker labels, aria and plain cells: its levels
+ * joined by a chevron ("Assets › Receivable › Summit Travel Collective"). The API keeps each
+ * account's place as a ledger-cli colon path; the UI never shows the colons.
+ */
+export const accountLabel = (path: string) => accountLevels(path).join(" › ");
+
+/**
+ * An account inline, as a breadcrumb: each level with a small chevron between, the parents muted
+ * and the account's own name in full ink. When space is tight the parents truncate first.
+ */
+export function AccountPath({ path, wrap = false }: { path: string; wrap?: boolean }) {
+  const levels = accountLevels(path);
+  const parents = levels.slice(0, -1).map((level, index) => (
+    <span key={index}>
+      {level}
+      <Glyph name="chevronRight" size={10} className="ml-1 inline align-[-1px]" />
+    </span>
+  ));
+  if (wrap) {
+    // A roomy place (the entry peek) lets the line break between levels instead.
+    return (
+      <span>
+        {levels.slice(0, -1).map((level, index) => (
+          <span key={index} className="text-faint">
+            {level}
+            <Glyph name="chevronRight" size={10} className="mx-1 inline align-[-1px]" />
+          </span>
+        ))}
+        <span className="text-ink">{levels.at(-1)}</span>
+      </span>
+    );
+  }
+  // On one line the parents give way first, down to an ellipsis, before the name truncates.
+  return (
+    <span className="inline-flex max-w-full min-w-0 items-baseline gap-1 align-bottom">
+      {parents.length > 0 && <span className="min-w-0 truncate text-faint">{parents}</span>}
+      <span className="max-w-full shrink-0 truncate text-ink">{levels.at(-1)}</span>
+    </span>
+  );
+}
+
+/** An account option from `accountOptions` shown in a field: `<ChoiceField render={accountChoice}>`. */
+export const accountChoice = (option: PickerOption<string>) => (
+  <AccountPath path={(option.keywords ?? [option.label]).join(":")} />
+);
+
+/** Where an account's kind comes in the chart: assets first, expenses last. */
+function kindOrder(path: string) {
+  const at = ACCOUNT_KINDS.indexOf(accountLevels(path)[0]);
+  return at < 0 ? ACCOUNT_KINDS.length : at;
+}
+
+/** Accounts as picker options in chart order, each as its breadcrumb, searchable by any level. */
+export function accountOptions(
+  accounts: ReadonlyArray<{ id: string; path: string }>,
+): Array<PickerOption<string>> {
+  return [...accounts]
+    .sort((a, b) => kindOrder(a.path) - kindOrder(b.path) || a.path.localeCompare(b.path))
+    .map((one) => ({
+      value: one.id,
+      label: accountLabel(one.path),
+      keywords: accountLevels(one.path),
+    }));
+}
+
 /** Currencies to offer in a picker: the common ones, the workspace's own first. */
 export const CURRENCIES = ["USD", "EUR", "GBP", "PKR", "AED", "CAD", "AUD", "INR", "SAR"] as const;
 
@@ -593,12 +673,15 @@ export function ChoiceField<V extends string>({
   options,
   onChange,
   placeholder = "Choose…",
+  render,
 }: {
   label: string;
   value: V | null;
   options: ReadonlyArray<PickerOption<V>>;
   onChange: (value: V) => void;
   placeholder?: string;
+  /** How the chosen option shows in the field, when not as its plain label. */
+  render?: (option: PickerOption<V>) => ReactNode;
 }) {
   const ref = useRef<HTMLButtonElement>(null);
   const current = options.find((one) => one.value === value);
@@ -631,7 +714,7 @@ export function ChoiceField<V extends string>({
       >
         {current?.icon}
         <span className={`min-w-0 flex-1 truncate ${current ? "text-ink" : "text-faint"}`}>
-          {current?.label ?? placeholder}
+          {current ? (render ? render(current) : current.label) : placeholder}
         </span>
         <Glyph name="chevronUpDown" size={14} />
       </button>

@@ -9,6 +9,9 @@ import type { ReactNode } from "react";
 import { z } from "zod";
 
 import {
+  accountOptions,
+  accountChoice,
+  AccountPath,
   amount,
   ChoiceField,
   CURRENCIES,
@@ -337,7 +340,7 @@ function Expenses({ setDialog }: { setDialog: (node: ReactNode) => void }) {
                     sub={[one.description, `by ${one.submittedBy.name}`, one.warning ?? ""]
                       .filter(Boolean)
                       .join(" · ")}
-                    meta={one.account?.path.split(":").slice(1).join(" › ") ?? one.project?.name}
+                    meta={one.account ? <AccountPath path={one.account.path} /> : one.project?.name}
                     amount={amount(one.totalMinor, one.currency)}
                     dim={one.status === "rejected"}
                   />
@@ -379,10 +382,10 @@ function Expenses({ setDialog }: { setDialog: (node: ReactNode) => void }) {
             <PropRow label="Spent">{fullDay(peek.spentOn)}</PropRow>
             <PropRow label="Claimed by">{peek.submittedBy.name}</PropRow>
             <PropRow label="Paid by" empty="The company">
-              {peek.paidBy?.name ?? peek.paidFrom?.path}
+              {peek.paidBy?.name ?? (peek.paidFrom && <AccountPath path={peek.paidFrom.path} />)}
             </PropRow>
             <PropRow label="Account" empty="Not booked yet">
-              {peek.account?.path}
+              {peek.account && <AccountPath path={peek.account.path} />}
             </PropRow>
             <PropRow label="Project">{peek.project?.name}</PropRow>
             {peek.approvedBy && <PropRow label="Approved by">{peek.approvedBy}</PropRow>}
@@ -817,9 +820,9 @@ function ClaimDialog({ onClose }: { onClose: () => void }) {
 
 function useExpenseAccounts() {
   const accounts = useQuery(orpc.ledger.accounts.list.queryOptions());
-  return (accounts.data ?? [])
-    .filter((one: Account) => one.kind === "expense" && !one.archived)
-    .map((one) => ({ value: one.id, label: one.path.split(":").slice(1).join(" › ") }));
+  return accountOptions(
+    (accounts.data ?? []).filter((one: Account) => one.kind === "expense" && !one.archived),
+  );
 }
 
 function BillDialog({ onClose }: { onClose: () => void }) {
@@ -884,7 +887,13 @@ function BillDialog({ onClose }: { onClose: () => void }) {
         />
         <TextField label="Amount" inputMode="decimal" value={total} onChange={setTotal} />
       </div>
-      <ChoiceField label="For" value={accountId} options={accounts} onChange={setAccountId} />
+      <ChoiceField
+        label="For"
+        value={accountId}
+        options={accounts}
+        onChange={setAccountId}
+        render={accountChoice}
+      />
       <TextField label="Notes" value={description} onChange={setDescription} />
       <label className="flex flex-col gap-1.5 text-sm text-muted">
         Receipt, if there is one
@@ -963,7 +972,13 @@ function SubscriptionDialog({ onClose }: { onClose: () => void }) {
         />
       </div>
       <TextField label="Next billed" type="date" value={nextOn} onChange={setNextOn} />
-      <ChoiceField label="Booked to" value={accountId} options={accounts} onChange={setAccountId} />
+      <ChoiceField
+        label="Booked to"
+        value={accountId}
+        options={accounts}
+        onChange={setAccountId}
+        render={accountChoice}
+      />
     </FormDialog>
   );
 }

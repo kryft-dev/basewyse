@@ -673,7 +673,7 @@ export const billProcedures = {
         }
         if (account.receiptRequired && !kept) {
           throw new ORPCError("BAD_REQUEST", {
-            message: `${account.path} needs a receipt: attach the bill.`,
+            message: `${account.path.split(":").at(-1)} needs a receipt: attach the bill.`,
           });
         }
         const entryId = await post(tx, context, {
