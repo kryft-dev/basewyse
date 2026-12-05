@@ -15,6 +15,8 @@ export interface DashboardPage {
   needs?: ReadonlyArray<string>;
   /** A live count beside it. */
   count?: "inbox" | "unread";
+  /** Other paths whose pages belong under it, such as a task's page under My work. */
+  holds?: ReadonlyArray<string>;
 }
 
 export interface Dashboard {
@@ -37,7 +39,7 @@ export const DASHBOARDS: ReadonlyArray<Dashboard> = [
     icon: "check",
     pages: [
       { label: "Inbox", icon: "inbox", to: "/inbox", count: "inbox" },
-      { label: "My work", icon: "check", to: "/my-work" },
+      { label: "My work", icon: "check", to: "/my-work", holds: ["/tasks"] },
       { label: "Clients", icon: "building", to: "/clients", needs: seeClients },
       { label: "Projects", icon: "projects", to: "/projects", needs: seeProjects },
       { label: "Channels", icon: "channels", to: "/channels", count: "unread" },
@@ -153,7 +155,8 @@ export function dashboardsFor(permissions: ReadonlyArray<string>): Array<Dashboa
 
 /** Whether a page is the one open at this path and tab. */
 export function isCurrent(page: DashboardPage, pathname: string, tab: string | undefined) {
-  const onPath = pathname === page.to || pathname.startsWith(`${page.to}/`);
+  const under = (path: string) => pathname === path || pathname.startsWith(`${path}/`);
+  const onPath = under(page.to) || (page.holds ?? []).some(under);
   if (!onPath) {
     return false;
   }

@@ -69,6 +69,8 @@ export function useSetTaskStatus() {
       if (isClosed(status) && task.status !== status) {
         toast(status === "done" ? "Marked done" : "Marked won't do", {
           description: `#${task.number} ${task.title}`,
+          // Long enough to read it and reach Undo; the library's five seconds is not.
+          duration: 10_000,
           action: {
             label: "Undo",
             onAction: async () => {
