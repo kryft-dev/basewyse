@@ -1135,6 +1135,29 @@ export const taskProcedures = {
 };
 
 export const myWork = {
+  /**
+   * My work's Done tab: tasks on the caller closed (done or won't do) in the last 30 days, the
+   * most recently closed first, at most 100.
+   */
+  done: teamProcedure
+    .route({ method: "GET", path: "/my-work/done", summary: "Your recently closed tasks" })
+    .output(z.array(TaskItem))
+    .handler(({ context }) =>
+      context.inWorkspace(async (tx) =>
+        (
+          await loadTaskItems(
+            tx,
+            and(
+              inArray(task.status, [...CLOSED_TASK_STATUSES]),
+              isAssignee(context.membership.id),
+              sql`${task.completedAt} >= now() - interval '30 days'`,
+            ),
+            [sql`${task.completedAt} desc nulls last`],
+          )
+        ).slice(0, 100),
+      ),
+    ),
+
   /** My work (CONTEXT.md): every open task on the caller, grouped by project, then those on none. */
   list: teamProcedure
     .route({ method: "GET", path: "/my-work", summary: "Your open tasks, by project" })

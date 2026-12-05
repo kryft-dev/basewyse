@@ -65,6 +65,7 @@ import {
   salesSettingsProcedures,
 } from "./outreach.ts";
 import { templateProcedures } from "./templates.ts";
+import { weekProcedures } from "./week.ts";
 import { auditProcedures, partyProcedures } from "./parties.ts";
 import { DocumentSummary, documentProcedures, loadDocuments, toSignBy } from "./documents.ts";
 import { documentLinkProcedures, portalDocumentLinkProcedures } from "./document-links.ts";
@@ -302,6 +303,7 @@ export const router = {
   },
 
   myWork,
+  week: weekProcedures,
   member: { ...member, ...memberAccessProcedures, remove: removeMember, people: listPeople },
   role: roleProcedures,
   invitation: invitationProcedures,

@@ -168,6 +168,45 @@ describe("tasks on projects", () => {
     expect((await owner.project.get({ id })).tasks[0]).toMatchObject({ status: "done" });
   });
 
+  it("lists the caller's recently closed tasks in My work's Done", async () => {
+    const { owner } = await agency();
+    const open = await owner.task.create({ title: "Still open" });
+    const done = await owner.task.create({ title: "Shipped" });
+    const dropped = await owner.task.create({ title: "Dropped" });
+    await owner.task.complete({ id: done.id });
+    await owner.task.setStatus({ id: dropped.id, status: "wont_do" });
+    const closed = await owner.myWork.done();
+    expect(closed.map((one) => one.title).toSorted()).toEqual(["Dropped", "Shipped"]);
+    expect(closed.some((one) => one.id === open.id)).toBe(false);
+  });
+
+  it("briefs This week: urgent work across the team, what slipped, and only what the caller sees", async () => {
+    const { owner, join } = await agency();
+    const ali = await join("ali", "staff");
+    const web = await owner.project.create({ name: "Website" });
+    const hidden = await owner.project.create({ name: "Hidden" });
+    await owner.project.addMember({ projectId: web.id, membershipId: ali.id });
+    const hot = await owner.task.create({
+      title: "Fix checkout",
+      projectId: web.id,
+      priority: "urgent",
+    });
+    await owner.task.create({ title: "Secret", projectId: hidden.id, priority: "high" });
+    await owner.task.create({ title: "Calm", projectId: web.id, priority: "low" });
+
+    const mine = await owner.week.get();
+    expect(mine.urgent.map((one) => one.title).toSorted()).toEqual(["Fix checkout", "Secret"]);
+    expect(mine.dueThisWeek).toHaveLength(7);
+    expect(mine.dueThisWeek[0].day).toBe(mine.weekStart);
+    expect(mine.lastWeek.to < mine.weekStart).toBe(true);
+
+    // Ali is on Website only: the hidden project's task stays out of his briefing.
+    const his = await ali.api.week.get();
+    expect(his.urgent.map((one) => one.id)).toEqual([hot.id]);
+    // Staff without the finance reports see no money.
+    expect(his.money).toBeNull();
+  });
+
   it("groups My work by project, with tasks on no project last", async () => {
     const { owner } = await agency();
     const oro = await owner.company.create({ name: "Oro Coffee" });
