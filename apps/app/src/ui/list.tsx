@@ -68,7 +68,12 @@ export const Row = forwardRef<HTMLDivElement, RowProps>(function Row(
       </span>
       <span className="sub">{sub}</span>
       {meta !== undefined && <span className="m">{meta}</span>}
-      {due !== undefined && <span className="d">{due.label}</span>}
+      {due !== undefined && (
+        // Relative ages ("13m") can tick between the server render and hydration.
+        <span className="d" suppressHydrationWarning>
+          {due.label}
+        </span>
+      )}
       {amount !== undefined && <span className="amt">{amount}</span>}
       {tail !== undefined && <span className="tl">{tail}</span>}
     </div>
