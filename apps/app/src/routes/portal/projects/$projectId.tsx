@@ -9,6 +9,7 @@ import { invoiceLabel, StatePill } from "#/components/money.tsx";
 import { StatusPill } from "#/components/project-status.tsx";
 import { formatWords, Pill, StageTrack } from "#/components/production.tsx";
 import { orpc } from "#/lib/orpc.ts";
+import { isClosed, statusWords } from "#/lib/tasks.ts";
 
 export const Route = createFileRoute("/portal/projects/$projectId")({
   loader: ({ context, params }) =>
@@ -96,14 +97,16 @@ function PortalProject() {
                 )}
                 <Pill
                   tone={
-                    task.status === "done" ? "good" : task.status === "to_do" ? "plain" : "wait"
+                    task.status === "done"
+                      ? "good"
+                      : task.status === "to_do" ||
+                          isClosed(task.status) ||
+                          task.status === "backlog"
+                        ? "plain"
+                        : "wait"
                   }
                 >
-                  {
-                    { to_do: "To do", doing: "Doing", in_review: "In review", done: "Done" }[
-                      task.status
-                    ]
-                  }
+                  {statusWords[task.status]}
                 </Pill>
               </li>
             ))}

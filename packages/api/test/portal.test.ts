@@ -547,6 +547,7 @@ describe("the access matrix for client members", () => {
         "project.removeMember",
         () => errorCode(api.project.removeMember({ projectId: f.px.id, membershipId: f.staff.id })),
       ],
+      ["task.get", () => errorCode(api.task.get({ id: task }))],
       ["task.create", () => errorCode(api.task.create({ title: "Mine" }))],
       ["task.setAssignees", () => errorCode(api.task.setAssignees({ id: task, assigneeIds: [] }))],
       ["task.claim", () => errorCode(api.task.claim({ id: task }))],

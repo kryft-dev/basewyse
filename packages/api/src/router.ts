@@ -77,7 +77,7 @@ import {
   member,
   myWork,
   inboxOrder,
-  openTasksOn,
+  activeTasksOn,
   projectProcedures,
   reviewsFor,
   TaskItem,
@@ -283,7 +283,7 @@ export const router = {
       .handler(({ context }) =>
         context.inWorkspace(async (tx) => ({
           membershipId: context.membership.id,
-          items: await loadTaskItems(tx, openTasksOn(context.membership.id), inboxOrder),
+          items: await loadTaskItems(tx, activeTasksOn(context.membership.id), inboxOrder),
           reviews: await loadTaskItems(tx, reviewsFor(context.membership.id), inboxOrder),
           deals: await loadDeals(tx, context, overdueDealsOf(context.membership.id)),
           // Overdue invoices wait on the people who see every invoice.
