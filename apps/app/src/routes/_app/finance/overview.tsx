@@ -217,20 +217,22 @@ function Summary({ setDialog }: { setDialog: (node: ReactNode) => void }) {
       />
 
       <div
-        className="bw-table mt-8 [--cols:minmax(0,1fr)_minmax(110px,auto)_minmax(110px,auto)_minmax(110px,auto)]"
+        className="bw-table mt-8 [--cols:minmax(0,1fr)_minmax(110px,auto)_minmax(110px,auto)_minmax(110px,auto)] @max-[640px]:[--cols:minmax(96px,1fr)_auto_auto]"
         aria-label="The last twelve months"
       >
         <div className="tr th">
           <span>Month</span>
           <span className="num">Income</span>
-          <span className="num">Expenses</span>
+          <span className="num @max-[640px]:hidden">Expenses</span>
           <span className="num">Profit</span>
         </div>
         {[...o.months].reverse().map((one) => (
           <div key={one.month} className="tr">
             <span className="c">{monthName(one.month)}</span>
             <span className="num">{amount(one.incomeMinor, c, { whole: true })}</span>
-            <span className="num muted">{amount(one.expensesMinor, c, { whole: true })}</span>
+            <span className="num muted @max-[640px]:hidden">
+              {amount(one.expensesMinor, c, { whole: true })}
+            </span>
             <span className={`num ${one.profitMinor < 0 ? "bad" : ""}`}>
               {amount(one.profitMinor, c, { whole: true })}
             </span>
