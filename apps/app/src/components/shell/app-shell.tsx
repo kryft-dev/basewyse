@@ -432,7 +432,7 @@ export function AppShell({
                 )}
                 {showDefaultHeader && steps.length > 0 && <Thread steps={steps} />}
               </div>
-              <div className="bw-scroll">
+              <div className="bw-scroll" data-scroll-restoration-id="pane">
                 {bare ? children : <div className="bw-legacy">{children}</div>}
               </div>
               <div className="bw-pane-layer" ref={setLayer} />

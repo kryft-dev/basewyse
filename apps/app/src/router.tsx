@@ -15,6 +15,9 @@ export function getRouter() {
     routeTree,
     context: { queryClient },
     scrollRestoration: true,
+    // The pages scroll inside the shell's pane, not the window: a new page starts at its top, and
+    // going back returns to where the list was (the pane carries data-scroll-restoration-id).
+    scrollToTopSelectors: [".bw-scroll"],
     defaultPreload: "intent",
     defaultPreloadStaleTime: 0,
   });
