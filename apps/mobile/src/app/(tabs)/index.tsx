@@ -10,12 +10,14 @@ import { channelTitle } from "@/lib/chat";
 import { formatDay, formatMoney } from "@/lib/deals";
 import { formatAmount, invoiceLabel } from "@/lib/money";
 import { useInbox } from "@/lib/inbox";
-import { colors, shadow } from "@/lib/theme";
+import { shadow, themed, usePalette } from "@/lib/theme";
 
-const socketWords = { live: "Live", connecting: "Connecting", offline: "Offline" } as const;
+const socketWords = { live: "Live", connecting: "Connecting", offline: "Reconnecting" } as const;
 
 /** What needs the signed-in person, and what waits on others, live over the socket. */
 export default function Inbox() {
+  const styles = useStyles();
+  const colors = usePalette();
   const inbox = useInbox();
   const [view, setView] = useState<"needs-you" | "waiting">("needs-you");
   const list = view === "needs-you" ? inbox.items : inbox.waitingOnOthers;
@@ -40,19 +42,17 @@ export default function Inbox() {
             onPress={() => setView("waiting")}
           />
         </Glass>
-        <View
-          style={styles.live}
-          accessibilityLabel={`Updates: ${socketWords[inbox.socket]}`}
-          accessibilityLiveRegion="polite"
-        >
+        {/* Only a dropped connection is worth a word: a permanent "Live" told people nothing. */}
+        {inbox.socket === "offline" ? (
           <View
-            style={[
-              styles.liveDot,
-              { backgroundColor: inbox.socket === "live" ? "#2FA36B" : colors.muted },
-            ]}
-          />
-          <Text style={styles.liveText}>{socketWords[inbox.socket]}</Text>
-        </View>
+            style={styles.live}
+            accessibilityLabel={`Updates: ${socketWords[inbox.socket]}`}
+            accessibilityLiveRegion="polite"
+          >
+            <View style={[styles.liveDot, { backgroundColor: colors.waitTint(1) }]} />
+            <Text style={styles.liveText}>{socketWords[inbox.socket]}</Text>
+          </View>
+        ) : null}
       </View>
 
       {inbox.error ? <Text style={styles.error}>{inbox.error}</Text> : null}
@@ -269,6 +269,7 @@ function Segment({
   selected: boolean;
   onPress: () => void;
 }) {
+  const styles = useStyles();
   return (
     <Pressable
       accessibilityRole="tab"
@@ -281,47 +282,55 @@ function Segment({
   );
 }
 
-const styles = StyleSheet.create({
-  late: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.accent },
-  briefDot: { backgroundColor: "#5B8FD0" },
-  invoiceCompany: { fontSize: 15, fontWeight: "600", color: colors.ink },
-  invoiceAmount: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: colors.accentText,
-    fontVariant: ["tabular-nums"],
-  },
-  bar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  segments: { flexDirection: "row", padding: 4 },
-  segment: { height: 32, paddingHorizontal: 12, borderRadius: 16, justifyContent: "center" },
-  segmentSelected: { backgroundColor: "#FFFFFF", boxShadow: shadow.chip },
-  segmentText: { fontSize: 14, fontWeight: "600", color: colors.ink },
-  segmentIdle: { color: colors.muted },
-  live: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 6 },
-  liveDot: { width: 8, height: 8, borderRadius: 4 },
-  liveText: { fontSize: 13, color: colors.muted },
-  error: { fontSize: 14, color: colors.accentText },
-  list: { overflow: "hidden" },
-  group: { gap: 8 },
-  groupTitle: { fontSize: 15, fontWeight: "600", color: colors.muted, paddingHorizontal: 8 },
-  rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
-  pressed: { backgroundColor: "rgba(255,255,255,0.5)" },
-  mention: { flexDirection: "row", alignItems: "center", gap: 12, padding: 16 },
-  at: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: colors.accent,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  atText: { fontSize: 16, fontWeight: "700", color: colors.ink },
-  mentionText: { flex: 1, gap: 2 },
-  mentionWhere: { fontSize: 12, fontWeight: "600", color: colors.muted },
-  mentionExcerpt: { fontSize: 15, fontWeight: "600", color: colors.ink },
-  mentionTime: { fontSize: 12, color: colors.muted },
-  empty: { padding: 22, gap: 6, alignItems: "flex-start", minHeight: 80, justifyContent: "center" },
-  emptyTitle: { fontSize: 20, fontWeight: "700", color: colors.ink },
-  emptyText: { fontSize: 15, lineHeight: 22, color: colors.muted },
-  emptyButton: { marginTop: 10 },
-});
+const useStyles = themed((colors) =>
+  StyleSheet.create({
+    late: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.accent },
+    briefDot: { backgroundColor: colors.fg(0.45) },
+    invoiceCompany: { fontSize: 15, fontWeight: "600", color: colors.ink },
+    invoiceAmount: {
+      fontSize: 15,
+      fontWeight: "700",
+      color: colors.bad,
+      fontVariant: ["tabular-nums"],
+    },
+    bar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+    segments: { flexDirection: "row", padding: 4 },
+    segment: { height: 32, paddingHorizontal: 12, borderRadius: 16, justifyContent: "center" },
+    segmentSelected: { backgroundColor: colors.selected, boxShadow: shadow.chip },
+    segmentText: { fontSize: 14, fontWeight: "600", color: colors.ink },
+    segmentIdle: { color: colors.muted },
+    live: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 6 },
+    liveDot: { width: 8, height: 8, borderRadius: 4 },
+    liveText: { fontSize: 13, color: colors.muted },
+    error: { fontSize: 14, color: colors.bad },
+    list: { overflow: "hidden" },
+    group: { gap: 8 },
+    groupTitle: { fontSize: 15, fontWeight: "600", color: colors.muted, paddingHorizontal: 8 },
+    rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
+    pressed: { backgroundColor: colors.hi(0.5) },
+    mention: { flexDirection: "row", alignItems: "center", gap: 12, padding: 16 },
+    at: {
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      backgroundColor: colors.accent,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    atText: { fontSize: 16, fontWeight: "700", color: colors.onAccent },
+    mentionText: { flex: 1, gap: 2 },
+    mentionWhere: { fontSize: 12, fontWeight: "600", color: colors.muted },
+    mentionExcerpt: { fontSize: 15, fontWeight: "600", color: colors.ink },
+    mentionTime: { fontSize: 12, color: colors.muted },
+    empty: {
+      padding: 22,
+      gap: 6,
+      alignItems: "flex-start",
+      minHeight: 80,
+      justifyContent: "center",
+    },
+    emptyTitle: { fontSize: 20, fontWeight: "700", color: colors.ink },
+    emptyText: { fontSize: 15, lineHeight: 22, color: colors.muted },
+    emptyButton: { marginTop: 10 },
+  }),
+);

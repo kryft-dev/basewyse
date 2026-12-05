@@ -4,7 +4,7 @@ import { StyleSheet, Text } from "react-native";
 
 import { describeError } from "@/lib/api";
 import { useSession } from "@/lib/session";
-import { colors } from "@/lib/theme";
+import { themed } from "@/lib/theme";
 
 import { Button } from "./button";
 import { Icon } from "./icon";
@@ -15,6 +15,7 @@ import { Icon } from "./icon";
  * this invoice and this person, and working for a few minutes (docs/api.md, Print links).
  */
 export function PrintButton({ ask }: { ask: () => Promise<{ path: string }> }) {
+  const styles = useStyles();
   const { instance } = useSession();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,6 +48,8 @@ export function PrintButton({ ask }: { ask: () => Promise<{ path: string }> }) {
   );
 }
 
-const styles = StyleSheet.create({
-  error: { fontSize: 14, color: colors.accentText, paddingHorizontal: 6 },
-});
+const useStyles = themed((colors) =>
+  StyleSheet.create({
+    error: { fontSize: 14, color: colors.bad, paddingHorizontal: 6 },
+  }),
+);

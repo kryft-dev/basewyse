@@ -12,7 +12,7 @@ import type { ApiClient } from "@/lib/api";
 import { useInbox } from "@/lib/inbox";
 import { useLiveQuery } from "@/lib/live-query";
 import { useSession } from "@/lib/session";
-import { colors } from "@/lib/theme";
+import { themed, usePalette } from "@/lib/theme";
 
 const roleWords = { manager: "Manager", contributor: "Contributor", viewer: "Viewer" } as const;
 
@@ -25,6 +25,8 @@ function initials(name: string) {
 
 /** One project: who is on it and its tasks, to add, claim and complete. Live over the socket. */
 export default function ProjectScreen() {
+  const styles = useStyles();
+  const colors = usePalette();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { api } = useSession();
   const inbox = useInbox();
@@ -106,7 +108,7 @@ export default function ProjectScreen() {
               <Icon
                 name={one.kind === "client" ? "person" : "chat"}
                 size={16}
-                color={one.kind === "client" ? colors.accentText : colors.ink}
+                color={one.kind === "client" ? colors.wait : colors.ink}
               />
               <Text style={[styles.channelText, one.kind === "client" ? styles.clientText : null]}>
                 {one.kind === "client"
@@ -191,6 +193,8 @@ function AddTask({
   projectName: string;
   onAdd: (title: string) => Promise<void>;
 }) {
+  const styles = useStyles();
+  const colors = usePalette();
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const trimmed = title.trim();
@@ -227,65 +231,73 @@ function AddTask({
         style={[styles.addButton, !trimmed || busy ? styles.addDisabled : null]}
       >
         {busy ? (
-          <ActivityIndicator color="#FFFFFF" />
+          <ActivityIndicator color={colors.onInk} />
         ) : (
-          <Icon name="plus" size={20} strokeWidth={2.2} color="#FFFFFF" />
+          <Icon name="plus" size={20} strokeWidth={2.2} color={colors.onInk} />
         )}
       </Pressable>
     </Glass>
   );
 }
 
-const styles = StyleSheet.create({
-  channels: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  channelPress: { borderRadius: 20, overflow: "hidden" },
-  channel: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    height: 40,
-    paddingHorizontal: 14,
-  },
-  channelText: { fontSize: 14, fontWeight: "600", color: colors.ink },
-  clientText: { color: colors.accentText },
-  statusRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  meta: { fontSize: 14, color: colors.muted },
-  people: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  chip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    height: 40,
-    paddingLeft: 4,
-    paddingRight: 12,
-  },
-  avatar: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: colors.ink,
-  },
-  avatarText: { fontSize: 11, fontWeight: "600", color: "#FFFFFF" },
-  chipName: { fontSize: 14, fontWeight: "600", color: colors.ink },
-  chipRole: { fontSize: 13, color: colors.muted },
-  add: { flexDirection: "row", alignItems: "center", gap: 8, padding: 6, paddingLeft: 18 },
-  addInput: { flex: 1, height: 44, fontSize: 15, color: colors.ink },
-  addButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: colors.ink,
-  },
-  addDisabled: { opacity: 0.45 },
-  error: { fontSize: 14, color: colors.accentText },
-  group: { gap: 8 },
-  groupTitle: { fontSize: 17, fontWeight: "600", color: colors.ink, paddingHorizontal: 6 },
-  list: { overflow: "hidden" },
-  empty: { padding: 22, gap: 6, alignItems: "flex-start", minHeight: 80, justifyContent: "center" },
-  emptyTitle: { fontSize: 20, fontWeight: "700", color: colors.ink },
-  emptyText: { fontSize: 15, lineHeight: 22, color: colors.muted },
-});
+const useStyles = themed((colors) =>
+  StyleSheet.create({
+    channels: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    channelPress: { borderRadius: 20, overflow: "hidden" },
+    channel: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      height: 40,
+      paddingHorizontal: 14,
+    },
+    channelText: { fontSize: 14, fontWeight: "600", color: colors.ink },
+    clientText: { color: colors.wait },
+    statusRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+    meta: { fontSize: 14, color: colors.muted },
+    people: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    chip: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      height: 40,
+      paddingLeft: 4,
+      paddingRight: 12,
+    },
+    avatar: {
+      width: 32,
+      height: 32,
+      borderRadius: 16,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: colors.ink,
+    },
+    avatarText: { fontSize: 11, fontWeight: "600", color: colors.onInk },
+    chipName: { fontSize: 14, fontWeight: "600", color: colors.ink },
+    chipRole: { fontSize: 13, color: colors.muted },
+    add: { flexDirection: "row", alignItems: "center", gap: 8, padding: 6, paddingLeft: 18 },
+    addInput: { flex: 1, height: 44, fontSize: 15, color: colors.ink },
+    addButton: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: colors.ink,
+    },
+    addDisabled: { opacity: 0.45 },
+    error: { fontSize: 14, color: colors.bad },
+    group: { gap: 8 },
+    groupTitle: { fontSize: 17, fontWeight: "600", color: colors.ink, paddingHorizontal: 6 },
+    list: { overflow: "hidden" },
+    empty: {
+      padding: 22,
+      gap: 6,
+      alignItems: "flex-start",
+      minHeight: 80,
+      justifyContent: "center",
+    },
+    emptyTitle: { fontSize: 20, fontWeight: "700", color: colors.ink },
+    emptyText: { fontSize: 15, lineHeight: 22, color: colors.muted },
+  }),
+);

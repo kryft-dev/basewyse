@@ -10,10 +10,12 @@ import { useLiveQuery } from "@/lib/live-query";
 import { formatAmount, formatAmounts, invoiceLabel } from "@/lib/money";
 import { loadPortal } from "@/lib/portal";
 import { useBrand } from "@/lib/brand";
-import { colors } from "@/lib/theme";
+import { themed, usePalette } from "@/lib/theme";
 
 /** The portal's Invoices tab: what the team has sent the company, paid and still to pay. */
 export default function PortalInvoices() {
+  const styles = useStyles();
+  const colors = usePalette();
   const { accent } = useBrand();
   const home = useLiveQuery(loadPortal);
   const data = home.data;
@@ -78,25 +80,27 @@ export default function PortalInvoices() {
   );
 }
 
-const styles = StyleSheet.create({
-  error: { fontSize: 14, color: colors.accentText },
-  empty: { padding: 22, minHeight: 80, justifyContent: "center" },
-  emptyText: { fontSize: 15, color: colors.muted },
-  owed: { paddingHorizontal: 20, paddingVertical: 16, gap: 2 },
-  owedLabel: { fontSize: 13, fontWeight: "600", color: colors.muted },
-  owedValue: { fontSize: 24, fontWeight: "700", color: colors.ink, letterSpacing: -0.3 },
-  list: { overflow: "hidden" },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    minHeight: 64,
-    paddingHorizontal: 18,
-    paddingVertical: 12,
-  },
-  rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
-  pressed: { backgroundColor: "rgba(255,255,255,0.5)" },
-  text: { flex: 1, gap: 3 },
-  name: { fontSize: 16, fontWeight: "600", color: colors.ink },
-  sub: { fontSize: 13, color: colors.muted, fontVariant: ["tabular-nums"] },
-});
+const useStyles = themed((colors) =>
+  StyleSheet.create({
+    error: { fontSize: 14, color: colors.bad },
+    empty: { padding: 22, minHeight: 80, justifyContent: "center" },
+    emptyText: { fontSize: 15, color: colors.muted },
+    owed: { paddingHorizontal: 20, paddingVertical: 16, gap: 2 },
+    owedLabel: { fontSize: 13, fontWeight: "600", color: colors.muted },
+    owedValue: { fontSize: 24, fontWeight: "700", color: colors.ink, letterSpacing: -0.3 },
+    list: { overflow: "hidden" },
+    row: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      minHeight: 64,
+      paddingHorizontal: 18,
+      paddingVertical: 12,
+    },
+    rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
+    pressed: { backgroundColor: colors.hi(0.5) },
+    text: { flex: 1, gap: 3 },
+    name: { fontSize: 16, fontWeight: "600", color: colors.ink },
+    sub: { fontSize: 13, color: colors.muted, fontVariant: ["tabular-nums"] },
+  }),
+);

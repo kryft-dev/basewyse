@@ -1,6 +1,10 @@
+import { createContext, use } from "react";
 import Svg, { Path } from "react-native-svg";
 
-import { colors } from "@/lib/theme";
+import { usePalette } from "@/lib/theme";
+
+/** The colour icons take inside a control that sets one, such as text on an accent button. */
+export const IconColor = createContext<string | null>(null);
 
 /** Line icons from the approved mockups, on a 24-unit grid with round caps. */
 const paths = {
@@ -29,7 +33,7 @@ export type IconName = keyof typeof paths;
 export function Icon({
   name,
   size = 24,
-  color = colors.ink,
+  color,
   strokeWidth = 1.8,
 }: {
   name: IconName;
@@ -37,12 +41,14 @@ export function Icon({
   color?: string;
   strokeWidth?: number;
 }) {
+  const ink = usePalette().ink;
+  const inherited = use(IconColor);
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" aria-hidden>
       <Path
         d={paths[name]}
         fill="none"
-        stroke={color}
+        stroke={color ?? inherited ?? ink}
         strokeWidth={strokeWidth}
         strokeLinecap="round"
         strokeLinejoin="round"

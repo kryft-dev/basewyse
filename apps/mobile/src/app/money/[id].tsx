@@ -16,10 +16,12 @@ import { useLiveQuery } from "@/lib/live-query";
 import { formatAmount, invoiceLabel, methodWords } from "@/lib/money";
 import type { InvoicePage } from "@/lib/money";
 import { useSession } from "@/lib/session";
-import { colors } from "@/lib/theme";
+import { themed, usePalette } from "@/lib/theme";
 
 /** One invoice: what it comes to, what is paid and owed, its lines and payments. Live. */
 export default function InvoiceScreen() {
+  const styles = useStyles();
+  const colors = usePalette();
   const { id } = useLocalSearchParams<{ id: string }>();
   const page = useLiveQuery(useCallback((api: ApiClient) => api.invoice.get({ id }), [id]));
   const invoice = page.data;
@@ -45,6 +47,8 @@ export default function InvoiceScreen() {
 }
 
 function Details({ invoice }: { invoice: InvoicePage }) {
+  const styles = useStyles();
+  const colors = usePalette();
   const { api, can } = useSession();
   const money = (minor: number) => formatAmount(minor, invoice.currency);
   const open = invoice.state === "sent" || invoice.state === "partly_paid";
@@ -107,7 +111,7 @@ function Details({ invoice }: { invoice: InvoicePage }) {
             {invoice.payments.map((one, index) => (
               <View key={one.id} style={[styles.line, index > 0 ? styles.rule : null]}>
                 <View style={styles.paid}>
-                  <Icon name="check" size={15} strokeWidth={2.4} color="#1E7A4F" />
+                  <Icon name="check" size={15} strokeWidth={2.4} color={colors.good} />
                 </View>
                 <View style={styles.lineText}>
                   <Text style={styles.lineTitle}>
@@ -132,6 +136,7 @@ function Details({ invoice }: { invoice: InvoicePage }) {
 
 /** Sends a draft as it is: it takes the next number and goes to the client's portal. No email yet. */
 function SendDraft({ invoice }: { invoice: InvoicePage }) {
+  const styles = useStyles();
   const { api } = useSession();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -167,6 +172,7 @@ function SendDraft({ invoice }: { invoice: InvoicePage }) {
 }
 
 function Total({ label, value, hot }: { label: string; value: string; hot?: boolean }) {
+  const styles = useStyles();
   return (
     <View style={styles.total}>
       <Text style={styles.totalLabel}>{label}</Text>
@@ -181,44 +187,51 @@ function Total({ label, value, hot }: { label: string; value: string; hot?: bool
   );
 }
 
-const styles = StyleSheet.create({
-  error: { fontSize: 14, color: colors.accentText },
-  loading: { paddingVertical: 36, alignItems: "center" },
-  head: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: -6 },
-  meta: { flex: 1, fontSize: 14, color: colors.muted },
-  hot: { color: colors.accentText, fontWeight: "600" },
-  totals: { flexDirection: "row", paddingHorizontal: 18, paddingVertical: 16, gap: 12 },
-  total: { flex: 1, gap: 4 },
-  totalLabel: { fontSize: 13, fontWeight: "600", color: colors.muted },
-  totalValue: {
-    fontSize: 20,
-    fontWeight: "700",
-    color: colors.ink,
-    letterSpacing: -0.3,
-    fontVariant: ["tabular-nums"],
-  },
-  group: { gap: 8 },
-  groupTitle: { fontSize: 17, fontWeight: "600", color: colors.ink, paddingHorizontal: 6 },
-  list: { overflow: "hidden" },
-  line: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    paddingHorizontal: 18,
-    paddingVertical: 14,
-  },
-  rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
-  lineText: { flex: 1, gap: 2 },
-  lineTitle: { fontSize: 15, fontWeight: "600", color: colors.ink },
-  lineSub: { fontSize: 13, color: colors.muted, fontVariant: ["tabular-nums"] },
-  lineAmount: { fontSize: 15, fontWeight: "700", color: colors.ink, fontVariant: ["tabular-nums"] },
-  paid: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(43,163,107,0.16)",
-  },
-  notes: { fontSize: 14, lineHeight: 20, color: colors.muted, paddingHorizontal: 6 },
-});
+const useStyles = themed((colors) =>
+  StyleSheet.create({
+    error: { fontSize: 14, color: colors.bad },
+    loading: { paddingVertical: 36, alignItems: "center" },
+    head: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: -6 },
+    meta: { flex: 1, fontSize: 14, color: colors.muted },
+    hot: { color: colors.bad, fontWeight: "600" },
+    totals: { flexDirection: "row", paddingHorizontal: 18, paddingVertical: 16, gap: 12 },
+    total: { flex: 1, gap: 4 },
+    totalLabel: { fontSize: 13, fontWeight: "600", color: colors.muted },
+    totalValue: {
+      fontSize: 20,
+      fontWeight: "700",
+      color: colors.ink,
+      letterSpacing: -0.3,
+      fontVariant: ["tabular-nums"],
+    },
+    group: { gap: 8 },
+    groupTitle: { fontSize: 17, fontWeight: "600", color: colors.ink, paddingHorizontal: 6 },
+    list: { overflow: "hidden" },
+    line: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      paddingHorizontal: 18,
+      paddingVertical: 14,
+    },
+    rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
+    lineText: { flex: 1, gap: 2 },
+    lineTitle: { fontSize: 15, fontWeight: "600", color: colors.ink },
+    lineSub: { fontSize: 13, color: colors.muted, fontVariant: ["tabular-nums"] },
+    lineAmount: {
+      fontSize: 15,
+      fontWeight: "700",
+      color: colors.ink,
+      fontVariant: ["tabular-nums"],
+    },
+    paid: {
+      width: 30,
+      height: 30,
+      borderRadius: 15,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: colors.goodTint(0.16),
+    },
+    notes: { fontSize: 14, lineHeight: 20, color: colors.muted, paddingHorizontal: 6 },
+  }),
+);

@@ -5,7 +5,7 @@ import { Platform, StyleSheet, View } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
 
 import { useSolidGlass } from "@/lib/accessibility";
-import { colors, shadow } from "@/lib/theme";
+import { shadow, themed, usePalette } from "@/lib/theme";
 
 const liquidGlass = Platform.OS === "ios" && isLiquidGlassAvailable();
 /** Android draws real blur from Android 12 (API 31); below that the panel is a translucent fill. */
@@ -30,6 +30,8 @@ export interface GlassProps {
  * Android without a blur target get a solid translucent fill with a light rim.
  */
 export function Glass({ children, style, radius, interactive, blurTarget }: GlassProps) {
+  const styles = useStyles();
+  const colors = usePalette();
   const solid = useSolidGlass();
   const shape = { borderRadius: radius, borderCurve: "continuous" } as const;
 
@@ -38,7 +40,7 @@ export function Glass({ children, style, radius, interactive, blurTarget }: Glas
       <GlassView
         glassEffectStyle="regular"
         isInteractive={interactive}
-        colorScheme="light"
+        colorScheme={colors.scheme}
         style={[shape, style]}
       >
         {children}
@@ -53,7 +55,7 @@ export function Glass({ children, style, radius, interactive, blurTarget }: Glas
           blurTarget={blurTarget}
           blurMethod="dimezisBlurViewSdk31Plus"
           intensity={60}
-          tint="extraLight"
+          tint={colors.scheme === "dark" ? "dark" : "extraLight"}
           style={[StyleSheet.absoluteFill, shape, { overflow: "hidden" }]}
         />
         <View style={[StyleSheet.absoluteFill, shape, { backgroundColor: colors.glassFill }]} />
@@ -77,7 +79,9 @@ export function Glass({ children, style, radius, interactive, blurTarget }: Glas
   );
 }
 
-const styles = StyleSheet.create({
-  rim: { borderWidth: 1, borderColor: colors.glassBorder },
-  shadow: { boxShadow: shadow.glass },
-});
+const useStyles = themed((colors) =>
+  StyleSheet.create({
+    rim: { borderWidth: 1, borderColor: colors.glassBorder },
+    shadow: { boxShadow: shadow.glass },
+  }),
+);

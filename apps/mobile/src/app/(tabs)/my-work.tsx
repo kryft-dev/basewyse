@@ -8,12 +8,14 @@ import { TaskRow } from "@/components/task-row";
 import { useInbox } from "@/lib/inbox";
 import type { ApiClient } from "@/lib/api";
 import { useLiveQuery } from "@/lib/live-query";
-import { colors } from "@/lib/theme";
+import { themed, usePalette } from "@/lib/theme";
 
 const loadMyWork = (api: ApiClient) => api.myWork.list();
 
 /** My work (CONTEXT.md): every open task on me, grouped by project, live over the socket. */
 export default function MyWork() {
+  const styles = useStyles();
+  const colors = usePalette();
   const inbox = useInbox();
   const work = useLiveQuery(loadMyWork);
   const groups = work.data?.groups ?? [];
@@ -98,25 +100,33 @@ export default function MyWork() {
   );
 }
 
-const styles = StyleSheet.create({
-  bar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  count: { height: 40, paddingHorizontal: 16, justifyContent: "center" },
-  countText: { fontSize: 14, fontWeight: "600", color: colors.ink },
-  projects: {
-    height: 40,
-    paddingHorizontal: 14,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  projectsText: { fontSize: 14, fontWeight: "600", color: colors.ink },
-  error: { fontSize: 14, color: colors.accentText },
-  group: { gap: 8 },
-  groupHead: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 6 },
-  groupTitle: { fontSize: 17, fontWeight: "600", color: colors.ink, flexShrink: 1 },
-  groupCompany: { marginLeft: 4, fontSize: 14, color: colors.muted, flexShrink: 1 },
-  list: { overflow: "hidden" },
-  empty: { padding: 22, gap: 6, alignItems: "flex-start", minHeight: 80, justifyContent: "center" },
-  emptyTitle: { fontSize: 20, fontWeight: "700", color: colors.ink },
-  emptyText: { fontSize: 15, lineHeight: 22, color: colors.muted },
-});
+const useStyles = themed((colors) =>
+  StyleSheet.create({
+    bar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+    count: { height: 40, paddingHorizontal: 16, justifyContent: "center" },
+    countText: { fontSize: 14, fontWeight: "600", color: colors.ink },
+    projects: {
+      height: 40,
+      paddingHorizontal: 14,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+    },
+    projectsText: { fontSize: 14, fontWeight: "600", color: colors.ink },
+    error: { fontSize: 14, color: colors.bad },
+    group: { gap: 8 },
+    groupHead: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 6 },
+    groupTitle: { fontSize: 17, fontWeight: "600", color: colors.ink, flexShrink: 1 },
+    groupCompany: { marginLeft: 4, fontSize: 14, color: colors.muted, flexShrink: 1 },
+    list: { overflow: "hidden" },
+    empty: {
+      padding: 22,
+      gap: 6,
+      alignItems: "flex-start",
+      minHeight: 80,
+      justifyContent: "center",
+    },
+    emptyTitle: { fontSize: 20, fontWeight: "700", color: colors.ink },
+    emptyText: { fontSize: 15, lineHeight: 22, color: colors.muted },
+  }),
+);

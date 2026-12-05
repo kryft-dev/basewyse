@@ -2,14 +2,17 @@ import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { useBrand } from "@/lib/brand";
-import { colors } from "@/lib/theme";
+import { themed } from "@/lib/theme";
 
-/** The soft light every screen floats on: orange and blue, or the portal's accent and blue. */
+/** The neutral light every screen floats on, or a hint of the portal's accent. */
 export function Background({ children }: { children?: ReactNode }) {
+  const styles = useStyles();
   const { backgroundImage } = useBrand();
   return <View style={[styles.ground, { backgroundImage }]}>{children}</View>;
 }
 
-const styles = StyleSheet.create({
-  ground: { flex: 1, backgroundColor: colors.ground },
-});
+const useStyles = themed((colors) =>
+  StyleSheet.create({
+    ground: { flex: 1, backgroundColor: colors.ground },
+  }),
+);

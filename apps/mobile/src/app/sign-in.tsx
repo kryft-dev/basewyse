@@ -18,12 +18,14 @@ import { Icon } from "@/components/icon";
 import { LogoSymbol } from "@/components/logo";
 import { DEFAULT_INSTANCE, normalizeInstance } from "@/lib/instance";
 import { useSession } from "@/lib/session";
-import { colors } from "@/lib/theme";
+import { themed, usePalette } from "@/lib/theme";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Sign in with a link by email (docs/api.md). The link opens the app at basewyse://sign-in. */
 export default function SignIn() {
+  const styles = useStyles();
+  const colors = usePalette();
   const session = useSession();
   const [address, setAddress] = useState(session.instance ?? DEFAULT_INSTANCE);
   const [email, setEmail] = useState("");
@@ -157,26 +159,28 @@ export default function SignIn() {
   );
 }
 
-const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  scroll: { flexGrow: 1, justifyContent: "center", padding: 20, gap: 24 },
-  brand: { alignItems: "center", gap: 10 },
-  logo: { width: 60, height: 60, alignItems: "center", justifyContent: "center" },
-  card: { padding: 24, gap: 14 },
-  title: { fontSize: 30, fontWeight: "700", letterSpacing: -0.6, color: colors.ink },
-  lead: { fontSize: 15, lineHeight: 22, color: colors.muted, marginTop: -6 },
-  strong: { fontWeight: "600", color: colors.ink },
-  fields: { gap: 14, marginTop: 4 },
-  error: { fontSize: 14, lineHeight: 20, color: colors.accentText },
-  row: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 8 },
-  status: { fontSize: 17, fontWeight: "600", color: colors.ink },
-  badge: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(255,255,255,0.9)",
-    boxShadow: "0px 2px 8px rgba(20,20,22,0.10)",
-  },
-});
+const useStyles = themed((colors) =>
+  StyleSheet.create({
+    flex: { flex: 1 },
+    scroll: { flexGrow: 1, justifyContent: "center", padding: 20, gap: 24 },
+    brand: { alignItems: "center", gap: 10 },
+    logo: { width: 60, height: 60, alignItems: "center", justifyContent: "center" },
+    card: { padding: 24, gap: 14 },
+    title: { fontSize: 30, fontWeight: "700", letterSpacing: -0.6, color: colors.ink },
+    lead: { fontSize: 15, lineHeight: 22, color: colors.muted, marginTop: -6 },
+    strong: { fontWeight: "600", color: colors.ink },
+    fields: { gap: 14, marginTop: 4 },
+    error: { fontSize: 14, lineHeight: 20, color: colors.bad },
+    row: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 8 },
+    status: { fontSize: 17, fontWeight: "600", color: colors.ink },
+    badge: {
+      width: 48,
+      height: 48,
+      borderRadius: 24,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: colors.hi(0.9),
+      boxShadow: "0px 2px 8px rgba(20,20,22,0.10)",
+    },
+  }),
+);

@@ -7,12 +7,14 @@ import { Screen } from "@/components/screen";
 import { StatusPill } from "@/components/status-pill";
 import type { ApiClient } from "@/lib/api";
 import { useLiveQuery } from "@/lib/live-query";
-import { colors, shadow } from "@/lib/theme";
+import { shadow, themed, usePalette } from "@/lib/theme";
 
 const loadProjects = (api: ApiClient) => api.project.list();
 
 /** The projects the signed-in person can see: all of them for owners and admins. */
 export default function Projects() {
+  const styles = useStyles();
+  const colors = usePalette();
   const projects = useLiveQuery(loadProjects);
   const list = projects.data ?? [];
 
@@ -72,27 +74,35 @@ export default function Projects() {
   );
 }
 
-const styles = StyleSheet.create({
-  error: { fontSize: 14, color: colors.accentText },
-  list: { overflow: "hidden" },
-  row: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, paddingRight: 12 },
-  rule: { borderTopWidth: StyleSheet.hairlineWidth * 2, borderTopColor: colors.hairline },
-  pressed: { backgroundColor: "rgba(255,255,255,0.5)" },
-  badge: {
-    width: 40,
-    height: 40,
-    borderRadius: 14,
-    borderCurve: "continuous",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(255,255,255,0.9)",
-    boxShadow: shadow.chip,
-  },
-  badgeText: { fontSize: 15, fontWeight: "600", color: colors.ink },
-  text: { flex: 1, gap: 2 },
-  name: { fontSize: 15, fontWeight: "600", color: colors.ink },
-  meta: { fontSize: 13, color: colors.muted },
-  empty: { padding: 22, gap: 6, alignItems: "flex-start", minHeight: 80, justifyContent: "center" },
-  emptyTitle: { fontSize: 20, fontWeight: "700", color: colors.ink },
-  emptyText: { fontSize: 15, lineHeight: 22, color: colors.muted },
-});
+const useStyles = themed((colors) =>
+  StyleSheet.create({
+    error: { fontSize: 14, color: colors.bad },
+    list: { overflow: "hidden" },
+    row: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, paddingRight: 12 },
+    rule: { borderTopWidth: StyleSheet.hairlineWidth * 2, borderTopColor: colors.hairline },
+    pressed: { backgroundColor: colors.hi(0.5) },
+    badge: {
+      width: 40,
+      height: 40,
+      borderRadius: 14,
+      borderCurve: "continuous",
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: colors.hi(0.9),
+      boxShadow: shadow.chip,
+    },
+    badgeText: { fontSize: 15, fontWeight: "600", color: colors.ink },
+    text: { flex: 1, gap: 2 },
+    name: { fontSize: 15, fontWeight: "600", color: colors.ink },
+    meta: { fontSize: 13, color: colors.muted },
+    empty: {
+      padding: 22,
+      gap: 6,
+      alignItems: "flex-start",
+      minHeight: 80,
+      justifyContent: "center",
+    },
+    emptyTitle: { fontSize: 20, fontWeight: "700", color: colors.ink },
+    emptyText: { fontSize: 15, lineHeight: 22, color: colors.muted },
+  }),
+);

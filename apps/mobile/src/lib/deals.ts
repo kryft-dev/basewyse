@@ -1,5 +1,6 @@
 // Deals (CONTEXT.md: Deal, Stage, Pipeline): words for their stages and how their money reads.
 import type { ApiClient } from "./api";
+import type { Palette } from "./theme";
 
 export type Deal = Awaited<ReturnType<ApiClient["deal"]["list"]>>[number];
 export type DealPage = Awaited<ReturnType<ApiClient["deal"]["get"]>>;
@@ -13,23 +14,23 @@ export const hasStarted = (deal: Pick<Deal, "outcome" | "project">) =>
   deal.outcome === "won" && deal.project !== null;
 
 /**
- * A stage's colours: won green, lost grey, and open stages warming from grey through blue to
- * orange as they get likelier to win.
+ * A stage's colours: won green, lost grey, and open stages darkening from grey to ink as they get
+ * likelier to win.
  */
-export function stageTone(stage: Pick<Stage, "kind" | "probability">) {
+export function stageTone(stage: Pick<Stage, "kind" | "probability">, colors: Palette) {
   if (stage.kind === "won") {
-    return { backgroundColor: "rgba(43,163,107,0.14)", color: "#1E7A4F", dot: "#2BA36B" };
+    return { backgroundColor: colors.goodTint(0.14), color: colors.good, dot: colors.goodDot };
   }
   if (stage.kind === "lost") {
-    return { backgroundColor: "rgba(20,20,22,0.07)", color: "#6B6B73", dot: "rgba(20,20,22,0.18)" };
+    return { backgroundColor: colors.fg(0.07), color: colors.muted, dot: colors.fg(0.18) };
   }
   if (stage.probability >= 50) {
-    return { backgroundColor: "rgba(242,84,45,0.14)", color: "#C2361A", dot: "#F2542D" };
+    return { backgroundColor: colors.ink, color: colors.onInk, dot: colors.ink };
   }
   if (stage.probability >= 15) {
-    return { backgroundColor: "rgba(120,170,230,0.22)", color: "#1F4E86", dot: "#5B8FD0" };
+    return { backgroundColor: colors.fg(0.14), color: colors.ink, dot: colors.fg(0.45) };
   }
-  return { backgroundColor: "rgba(20,20,22,0.07)", color: "#141416", dot: "rgba(20,20,22,0.3)" };
+  return { backgroundColor: colors.fg(0.07), color: colors.ink, dot: colors.fg(0.3) };
 }
 
 /**

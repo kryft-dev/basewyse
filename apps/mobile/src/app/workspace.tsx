@@ -8,10 +8,11 @@ import { Field } from "@/components/field";
 import { Glass } from "@/components/glass";
 import { describeError } from "@/lib/api";
 import { useSession } from "@/lib/session";
-import { colors } from "@/lib/theme";
+import { themed } from "@/lib/theme";
 
 /** Sign up: someone signed in with no workspace makes one and becomes its owner (CONTEXT.md). */
 export default function CreateWorkspace() {
+  const styles = useStyles();
   const { me, createWorkspace, signOut } = useSession();
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -71,10 +72,12 @@ export default function CreateWorkspace() {
   );
 }
 
-const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  page: { justifyContent: "center", padding: 20 },
-  card: { padding: 24, gap: 14 },
-  title: { fontSize: 28, fontWeight: "700", letterSpacing: -0.6, color: colors.ink },
-  lead: { fontSize: 15, lineHeight: 22, color: colors.muted, marginTop: -6 },
-});
+const useStyles = themed((colors) =>
+  StyleSheet.create({
+    flex: { flex: 1 },
+    page: { justifyContent: "center", padding: 20 },
+    card: { padding: 24, gap: 14 },
+    title: { fontSize: 28, fontWeight: "700", letterSpacing: -0.6, color: colors.ink },
+    lead: { fontSize: 15, lineHeight: 22, color: colors.muted, marginTop: -6 },
+  }),
+);

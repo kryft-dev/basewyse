@@ -2,7 +2,7 @@ import { router } from "expo-router";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { InboxItem } from "@/lib/api";
-import { colors } from "@/lib/theme";
+import { themed, usePalette } from "@/lib/theme";
 
 import { Icon } from "./icon";
 
@@ -46,6 +46,7 @@ export function TaskRow({
   onDone?: () => void;
   onClaim?: () => void;
 }) {
+  const styles = useStyles();
   const done = task.status === "done";
   const open = task.assignees.length === 0;
   return (
@@ -104,6 +105,8 @@ function RoundButton({
   icon: "check" | "hand";
   onPress: () => void;
 }) {
+  const styles = useStyles();
+  const colors = usePalette();
   return (
     <Pressable
       accessibilityRole="button"
@@ -113,35 +116,42 @@ function RoundButton({
       style={({ pressed }) => [styles.button, pressed ? styles.buttonPressed : null]}
     >
       {({ pressed }) => (
-        <Icon name={icon} size={18} strokeWidth={2.2} color={pressed ? colors.ink : colors.muted} />
+        <Icon
+          name={icon}
+          size={18}
+          strokeWidth={2.2}
+          color={pressed ? colors.onAccent : colors.muted}
+        />
       )}
     </Pressable>
   );
 }
 
-const styles = StyleSheet.create({
-  number: { fontWeight: "500", color: colors.muted },
-  overdue: { color: colors.accentText, fontWeight: "600" },
-  row: { flexDirection: "row", alignItems: "flex-start", gap: 10, padding: 16, paddingRight: 12 },
-  rule: { borderTopWidth: StyleSheet.hairlineWidth * 2, borderTopColor: colors.hairline },
-  dot: { width: 9, height: 9, marginTop: 7, borderRadius: 5, backgroundColor: colors.accent },
-  dotOpen: { backgroundColor: "transparent", borderWidth: 2, borderColor: colors.accent },
-  dotDone: { backgroundColor: "rgba(20,20,22,0.2)" },
-  text: { flex: 1, gap: 2 },
-  kind: { fontSize: 13, fontWeight: "600", color: colors.muted },
-  title: { fontSize: 15, lineHeight: 21, fontWeight: "600", color: colors.ink },
-  titleDone: { color: colors.muted, textDecorationLine: "line-through" },
-  meta: { fontSize: 13, lineHeight: 18, color: colors.muted },
-  button: {
-    width: 36,
-    height: 36,
-    marginTop: 4,
-    borderRadius: 18,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1.5,
-    borderColor: "rgba(20,20,22,0.18)",
-    backgroundColor: "rgba(255,255,255,0.6)",
-  },
-  buttonPressed: { backgroundColor: colors.accent, borderColor: colors.accent },
-});
+const useStyles = themed((colors) =>
+  StyleSheet.create({
+    number: { fontWeight: "500", color: colors.muted },
+    overdue: { color: colors.bad, fontWeight: "600" },
+    row: { flexDirection: "row", alignItems: "flex-start", gap: 10, padding: 16, paddingRight: 12 },
+    rule: { borderTopWidth: StyleSheet.hairlineWidth * 2, borderTopColor: colors.hairline },
+    dot: { width: 9, height: 9, marginTop: 7, borderRadius: 5, backgroundColor: colors.accent },
+    dotOpen: { backgroundColor: "transparent", borderWidth: 2, borderColor: colors.accent },
+    dotDone: { backgroundColor: colors.fg(0.2) },
+    text: { flex: 1, gap: 2 },
+    kind: { fontSize: 13, fontWeight: "600", color: colors.muted },
+    title: { fontSize: 15, lineHeight: 21, fontWeight: "600", color: colors.ink },
+    titleDone: { color: colors.muted, textDecorationLine: "line-through" },
+    meta: { fontSize: 13, lineHeight: 18, color: colors.muted },
+    button: {
+      width: 36,
+      height: 36,
+      marginTop: 4,
+      borderRadius: 18,
+      alignItems: "center",
+      justifyContent: "center",
+      borderWidth: 1.5,
+      borderColor: colors.fg(0.18),
+      backgroundColor: colors.hi(0.6),
+    },
+    buttonPressed: { backgroundColor: colors.accent, borderColor: colors.accent },
+  }),
+);

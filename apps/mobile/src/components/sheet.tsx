@@ -3,13 +3,14 @@ import type { ReactNode } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { colors } from "@/lib/theme";
+import { themed } from "@/lib/theme";
 
 import { Glass } from "./glass";
 import { Icon } from "./icon";
 
 /** A glass card that rises from the bottom over a dimmed screen. Tapping outside closes it. */
 export function Sheet({ title, children }: { title: string; children: ReactNode }) {
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   return (
     <KeyboardAvoidingView
@@ -45,20 +46,22 @@ export function Sheet({ title, children }: { title: string; children: ReactNode 
   );
 }
 
-const styles = StyleSheet.create({
-  flex: { flex: 1, justifyContent: "flex-end" },
-  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(20,20,22,0.28)" },
-  holder: { paddingHorizontal: 12 },
-  // Opaque enough that the screen behind never reads through the text.
-  card: { padding: 22, gap: 14, backgroundColor: colors.glassOpaque },
-  head: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  title: { fontSize: 22, fontWeight: "700", letterSpacing: -0.4, color: colors.ink },
-  close: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(20,20,22,0.06)",
-  },
-});
+const useStyles = themed((colors) =>
+  StyleSheet.create({
+    flex: { flex: 1, justifyContent: "flex-end" },
+    backdrop: { ...StyleSheet.absoluteFill, backgroundColor: colors.fg(0.28) },
+    holder: { paddingHorizontal: 12 },
+    // Opaque enough that the screen behind never reads through the text.
+    card: { padding: 22, gap: 14, backgroundColor: colors.glassOpaque },
+    head: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+    title: { fontSize: 22, fontWeight: "700", letterSpacing: -0.4, color: colors.ink },
+    close: {
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: colors.fg(0.06),
+    },
+  }),
+);

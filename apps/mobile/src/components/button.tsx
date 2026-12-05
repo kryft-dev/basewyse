@@ -3,8 +3,9 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-nati
 import type { StyleProp, ViewStyle } from "react-native";
 
 import { useBrand } from "@/lib/brand";
-import { colors } from "@/lib/theme";
+import { themed, usePalette } from "@/lib/theme";
 
+import { IconColor } from "./icon";
 import { Glass } from "./glass";
 
 interface ButtonProps {
@@ -18,7 +19,7 @@ interface ButtonProps {
   style?: StyleProp<ViewStyle>;
 }
 
-/** A pill button. Ink text on the accent, for contrast. */
+/** A pill button: the accent with its own text colour, or glass with ink text. */
 export function Button({
   label,
   onPress,
@@ -28,12 +29,17 @@ export function Button({
   icon,
   style,
 }: ButtonProps) {
-  const { accent, accentShadow } = useBrand();
+  const styles = useStyles();
+  const colors = usePalette();
+  const { accent, onAccent, accentShadow } = useBrand();
+  const text = variant === "accent" ? onAccent : colors.ink;
   const content = (
-    <View style={styles.content}>
-      {busy ? <ActivityIndicator color={colors.ink} /> : icon}
-      <Text style={styles.label}>{label}</Text>
-    </View>
+    <IconColor value={text}>
+      <View style={styles.content}>
+        {busy ? <ActivityIndicator color={text} /> : icon}
+        <Text style={[styles.label, { color: text }]}>{label}</Text>
+      </View>
+    </IconColor>
   );
   return (
     <Pressable
@@ -69,6 +75,7 @@ export function GlassIconButton({
   label: string;
   children: ReactNode;
 }) {
+  const styles = useStyles();
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={4}>
       <Glass radius={22} interactive style={styles.iconButton}>
@@ -78,17 +85,19 @@ export function GlassIconButton({
   );
 }
 
-const styles = StyleSheet.create({
-  content: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    height: 50,
-    paddingHorizontal: 22,
-  },
-  label: { fontSize: 16, fontWeight: "600", color: colors.ink },
-  accent: { borderRadius: 25, borderCurve: "continuous" },
-  glass: { overflow: "hidden" },
-  iconButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
-});
+const useStyles = themed((colors) =>
+  StyleSheet.create({
+    content: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+      height: 50,
+      paddingHorizontal: 22,
+    },
+    label: { fontSize: 16, fontWeight: "600" },
+    accent: { borderRadius: 25, borderCurve: "continuous" },
+    glass: { overflow: "hidden" },
+    iconButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  }),
+);

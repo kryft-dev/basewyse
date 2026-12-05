@@ -14,7 +14,7 @@ import { useInbox } from "@/lib/inbox";
 import { useLiveQuery } from "@/lib/live-query";
 import { CURRENCIES, formatAmount, today, toMinor } from "@/lib/money";
 import { useSession } from "@/lib/session";
-import { colors, shadow } from "@/lib/theme";
+import { shadow, themed, usePalette } from "@/lib/theme";
 
 const DUE_IN = [7, 14, 30] as const;
 
@@ -41,6 +41,8 @@ const loadChoices = async (api: ApiClient) => ({
  * admins, who handle money; the API says so too.
  */
 export default function NewInvoice() {
+  const styles = useStyles();
+  const colors = usePalette();
   const { api } = useSession();
   const { refresh } = useInbox();
   const choices = useLiveQuery(loadChoices);
@@ -281,6 +283,7 @@ function Choices<T extends string | null>({
   value: T | null;
   onChange: (value: T) => void;
 }) {
+  const styles = useStyles();
   return (
     <View style={styles.group}>
       <Text style={styles.label}>{label}</Text>
@@ -309,56 +312,58 @@ function Choices<T extends string | null>({
   );
 }
 
-const styles = StyleSheet.create({
-  loading: { paddingVertical: 36, paddingHorizontal: 24, alignItems: "center" },
-  emptyText: { fontSize: 15, color: colors.muted, textAlign: "center", lineHeight: 21 },
-  error: { fontSize: 14, color: colors.accentText, paddingHorizontal: 6 },
-  group: { gap: 8 },
-  label: { fontSize: 14, fontWeight: "600", color: colors.ink, paddingHorizontal: 6 },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  chip: {
-    height: 38,
-    paddingHorizontal: 16,
-    borderRadius: 19,
-    borderCurve: "continuous",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(255,255,255,0.55)",
-    borderWidth: 1,
-    borderColor: "rgba(20,20,22,0.08)",
-    maxWidth: "100%",
-  },
-  chipOn: { backgroundColor: "#FFFFFF", borderColor: colors.ink, boxShadow: shadow.chip },
-  chipText: { fontSize: 14, fontWeight: "600", color: colors.muted },
-  chipTextOn: { color: colors.ink },
-  line: { padding: 16, gap: 12 },
-  lineHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  lineNumber: { fontSize: 13, fontWeight: "600", color: colors.muted },
-  remove: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(20,20,22,0.06)",
-  },
-  row: { flexDirection: "row", gap: 10 },
-  quantity: { flex: 2 },
-  price: { flex: 3 },
-  total: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 20,
-    paddingVertical: 16,
-  },
-  totalLabel: { fontSize: 15, fontWeight: "600", color: colors.muted },
-  totalValue: {
-    fontSize: 24,
-    fontWeight: "700",
-    color: colors.ink,
-    letterSpacing: -0.4,
-    fontVariant: ["tabular-nums"],
-  },
-  hint: { fontSize: 13, lineHeight: 19, color: colors.muted, paddingHorizontal: 6 },
-});
+const useStyles = themed((colors) =>
+  StyleSheet.create({
+    loading: { paddingVertical: 36, paddingHorizontal: 24, alignItems: "center" },
+    emptyText: { fontSize: 15, color: colors.muted, textAlign: "center", lineHeight: 21 },
+    error: { fontSize: 14, color: colors.bad, paddingHorizontal: 6 },
+    group: { gap: 8 },
+    label: { fontSize: 14, fontWeight: "600", color: colors.ink, paddingHorizontal: 6 },
+    chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    chip: {
+      height: 38,
+      paddingHorizontal: 16,
+      borderRadius: 19,
+      borderCurve: "continuous",
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: colors.hi(0.55),
+      borderWidth: 1,
+      borderColor: colors.fg(0.08),
+      maxWidth: "100%",
+    },
+    chipOn: { backgroundColor: colors.selected, borderColor: colors.ink, boxShadow: shadow.chip },
+    chipText: { fontSize: 14, fontWeight: "600", color: colors.muted },
+    chipTextOn: { color: colors.ink },
+    line: { padding: 16, gap: 12 },
+    lineHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+    lineNumber: { fontSize: 13, fontWeight: "600", color: colors.muted },
+    remove: {
+      width: 30,
+      height: 30,
+      borderRadius: 15,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: colors.fg(0.06),
+    },
+    row: { flexDirection: "row", gap: 10 },
+    quantity: { flex: 2 },
+    price: { flex: 3 },
+    total: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingHorizontal: 20,
+      paddingVertical: 16,
+    },
+    totalLabel: { fontSize: 15, fontWeight: "600", color: colors.muted },
+    totalValue: {
+      fontSize: 24,
+      fontWeight: "700",
+      color: colors.ink,
+      letterSpacing: -0.4,
+      fontVariant: ["tabular-nums"],
+    },
+    hint: { fontSize: 13, lineHeight: 19, color: colors.muted, paddingHorizontal: 6 },
+  }),
+);

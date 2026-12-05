@@ -6,14 +6,14 @@ import { useEffect } from "react";
 import { BrandProvider } from "@/lib/brand";
 import { InboxProvider } from "@/lib/inbox";
 import { SessionProvider, useSession } from "@/lib/session";
-import { colors } from "@/lib/theme";
+import { usePalette } from "@/lib/theme";
 
 void preventAutoHideAsync();
 
 export default function RootLayout() {
   return (
     <SessionProvider>
-      <StatusBar style="dark" />
+      <StatusBar style="auto" />
       <RootStack />
     </SessionProvider>
   );
@@ -26,6 +26,7 @@ const overlay = {
 } as const;
 
 function RootStack() {
+  const colors = usePalette();
   const { status, workspace, client } = useSession();
 
   useEffect(() => {

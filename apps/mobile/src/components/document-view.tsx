@@ -6,7 +6,7 @@ import { describeError } from "@/lib/api";
 import { formatWhen, kindWords } from "@/lib/documents";
 import type { DocumentStatus, DocumentSummary } from "@/lib/documents";
 import { useSession } from "@/lib/session";
-import { colors } from "@/lib/theme";
+import { themed } from "@/lib/theme";
 
 import { Button } from "./button";
 import { DocumentPill } from "./document-pill";
@@ -38,6 +38,7 @@ export function DocumentView({
   executedSha256: string | null;
   link: () => Promise<{ path: string }>;
 }) {
+  const styles = useStyles();
   const { instance } = useSession();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -94,14 +95,16 @@ export function DocumentView({
   );
 }
 
-const styles = StyleSheet.create({
-  card: { padding: 20, gap: 12 },
-  head: { flexDirection: "row", alignItems: "center", gap: 10 },
-  kind: { flex: 1, fontSize: 14, fontWeight: "600", color: colors.muted },
-  locked: { fontSize: 14, color: "#1E7A4F" },
-  title: { fontSize: 20, fontWeight: "700", color: colors.ink },
-  signer: { flexDirection: "row", gap: 10, alignItems: "center" },
-  signerName: { flex: 1, fontSize: 15, color: colors.ink },
-  signed: { fontSize: 13, color: colors.muted },
-  error: { fontSize: 14, color: colors.accentText },
-});
+const useStyles = themed((colors) =>
+  StyleSheet.create({
+    card: { padding: 20, gap: 12 },
+    head: { flexDirection: "row", alignItems: "center", gap: 10 },
+    kind: { flex: 1, fontSize: 14, fontWeight: "600", color: colors.muted },
+    locked: { fontSize: 14, color: colors.good },
+    title: { fontSize: 20, fontWeight: "700", color: colors.ink },
+    signer: { flexDirection: "row", gap: 10, alignItems: "center" },
+    signerName: { flex: 1, fontSize: 15, color: colors.ink },
+    signed: { fontSize: 13, color: colors.muted },
+    error: { fontSize: 14, color: colors.bad },
+  }),
+);

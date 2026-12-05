@@ -6,7 +6,7 @@ import { Glass } from "@/components/glass";
 import { Icon } from "@/components/icon";
 import { formatDay, formatMoney, initials, stageTone, totalOf } from "@/lib/deals";
 import type { BoardStage, Deal } from "@/lib/deals";
-import { colors, shadow } from "@/lib/theme";
+import { shadow, themed, usePalette } from "@/lib/theme";
 
 /** Deals by the workspace's stages, as a list for a phone's width. Tap a deal to work it. */
 export function DealBoard({
@@ -16,6 +16,8 @@ export function DealBoard({
   deals: ReadonlyArray<Deal>;
   stages: ReadonlyArray<BoardStage>;
 }) {
+  const styles = useStyles();
+  const colors = usePalette();
   return stages.map((stage) => {
     const inStage = deals.filter((deal) => deal.stage.id === stage.id);
     if (inStage.length === 0) {
@@ -24,7 +26,7 @@ export function DealBoard({
     return (
       <View key={stage.id} style={styles.group}>
         <View style={styles.groupHead} accessibilityRole="header">
-          <View style={[styles.dot, { backgroundColor: stageTone(stage).dot }]} />
+          <View style={[styles.dot, { backgroundColor: stageTone(stage, colors).dot }]} />
           <Text style={styles.groupTitle}>
             {stage.name} <Text style={styles.groupCount}>{inStage.length}</Text>
           </Text>
@@ -43,6 +45,8 @@ export function DealBoard({
 }
 
 function DealRow({ deal, first }: { deal: Deal; first: boolean }) {
+  const styles = useStyles();
+  const colors = usePalette();
   const closed = deal.outcome !== "open";
   const note =
     deal.outcome === "won"
@@ -101,47 +105,55 @@ function DealRow({ deal, first }: { deal: Deal; first: boolean }) {
   );
 }
 
-const styles = StyleSheet.create({
-  summary: { fontSize: 15, fontWeight: "600", color: colors.muted, marginTop: -6 },
-  error: { fontSize: 14, color: colors.accentText },
-  group: { gap: 8 },
-  groupHead: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 6 },
-  dot: { width: 10, height: 10, borderRadius: 5 },
-  groupTitle: { fontSize: 17, fontWeight: "600", color: colors.ink },
-  groupCount: { fontSize: 14, fontWeight: "500", color: colors.muted },
-  groupTotal: {
-    flex: 1,
-    textAlign: "right",
-    fontSize: 14,
-    fontWeight: "600",
-    color: colors.muted,
-    fontVariant: ["tabular-nums"],
-  },
-  list: { overflow: "hidden" },
-  row: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, paddingRight: 12 },
-  rule: { borderTopWidth: StyleSheet.hairlineWidth * 2, borderTopColor: colors.hairline },
-  pressed: { backgroundColor: "rgba(255,255,255,0.5)" },
-  text: { flex: 1, gap: 2 },
-  company: { fontSize: 12, fontWeight: "600", color: colors.muted },
-  title: { fontSize: 15, fontWeight: "600", color: colors.ink },
-  note: { fontSize: 13, color: colors.muted },
-  overdue: { color: colors.accentText, fontWeight: "600" },
-  wonNote: { color: "#1E7A4F", fontWeight: "600" },
-  side: { alignItems: "flex-end", gap: 6 },
-  sideRow: { flexDirection: "row", alignItems: "center", gap: 6 },
-  value: { fontSize: 16, fontWeight: "700", color: colors.ink, fontVariant: ["tabular-nums"] },
-  closedValue: { color: colors.muted },
-  avatar: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: colors.ink,
-    boxShadow: shadow.chip,
-  },
-  avatarText: { fontSize: 10, fontWeight: "600", color: "#FFFFFF" },
-  empty: { padding: 22, gap: 6, alignItems: "flex-start", minHeight: 80, justifyContent: "center" },
-  emptyTitle: { fontSize: 20, fontWeight: "700", color: colors.ink },
-  emptyText: { fontSize: 15, lineHeight: 22, color: colors.muted },
-});
+const useStyles = themed((colors) =>
+  StyleSheet.create({
+    summary: { fontSize: 15, fontWeight: "600", color: colors.muted, marginTop: -6 },
+    error: { fontSize: 14, color: colors.bad },
+    group: { gap: 8 },
+    groupHead: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 6 },
+    dot: { width: 10, height: 10, borderRadius: 5 },
+    groupTitle: { fontSize: 17, fontWeight: "600", color: colors.ink },
+    groupCount: { fontSize: 14, fontWeight: "500", color: colors.muted },
+    groupTotal: {
+      flex: 1,
+      textAlign: "right",
+      fontSize: 14,
+      fontWeight: "600",
+      color: colors.muted,
+      fontVariant: ["tabular-nums"],
+    },
+    list: { overflow: "hidden" },
+    row: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, paddingRight: 12 },
+    rule: { borderTopWidth: StyleSheet.hairlineWidth * 2, borderTopColor: colors.hairline },
+    pressed: { backgroundColor: colors.hi(0.5) },
+    text: { flex: 1, gap: 2 },
+    company: { fontSize: 12, fontWeight: "600", color: colors.muted },
+    title: { fontSize: 15, fontWeight: "600", color: colors.ink },
+    note: { fontSize: 13, color: colors.muted },
+    overdue: { color: colors.bad, fontWeight: "600" },
+    wonNote: { color: colors.good, fontWeight: "600" },
+    side: { alignItems: "flex-end", gap: 6 },
+    sideRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+    value: { fontSize: 16, fontWeight: "700", color: colors.ink, fontVariant: ["tabular-nums"] },
+    closedValue: { color: colors.muted },
+    avatar: {
+      width: 26,
+      height: 26,
+      borderRadius: 13,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: colors.ink,
+      boxShadow: shadow.chip,
+    },
+    avatarText: { fontSize: 10, fontWeight: "600", color: colors.onInk },
+    empty: {
+      padding: 22,
+      gap: 6,
+      alignItems: "flex-start",
+      minHeight: 80,
+      justifyContent: "center",
+    },
+    emptyTitle: { fontSize: 20, fontWeight: "700", color: colors.ink },
+    emptyText: { fontSize: 15, lineHeight: 22, color: colors.muted },
+  }),
+);
