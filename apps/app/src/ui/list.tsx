@@ -202,8 +202,11 @@ export function PropRow({
   keys,
   onPick,
   empty = "None",
+  name,
 }: {
   label: string;
+  /** What the picker button is called when `label` is not unique on the page ("Project status"). */
+  name?: string;
   children?: ReactNode;
   /** The key that opens the same picker: "s", "p", "d". */
   keys?: string;
@@ -225,7 +228,7 @@ export function PropRow({
           type="button"
           className="v"
           onClick={(event) => onPick(event.currentTarget)}
-          aria-label={`${label}: change`}
+          aria-label={`${name ?? label}: change`}
         >
           {value}
           <span className="sp" />
