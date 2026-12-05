@@ -355,6 +355,27 @@ describe("invoices", () => {
     expect((await owner.invoice.list({ state: "open" })).invoices.length).toBe(2);
   });
 
+  it("sums what each client owes and the late part, for the clients list", async () => {
+    const { owner, oro, client } = await books();
+    const acme = await owner.company.create({ name: "Acme" });
+    const late = await owner.invoice.create({ companyId: oro.id, lines });
+    await owner.invoice.send({ id: late.id, issuedOn: day(-30), dueOn: day(-10) });
+    const onTime = await owner.invoice.create({ companyId: oro.id, lines: [lines[1]] });
+    await owner.invoice.send({ id: onTime.id });
+    const part = await owner.invoice.create({ companyId: acme.id, lines });
+    await owner.invoice.send({ id: part.id });
+    await owner.payment.record({ invoiceId: part.id, amountMinor: 5000 });
+    // Drafts are not owed.
+    await owner.invoice.create({ companyId: acme.id, lines });
+
+    const owed = await owner.company.owed();
+    expect([...owed].sort((a, b) => b.owedMinor - a.owedMinor)).toEqual([
+      { companyId: oro.id, currency: "USD", owedMinor: 25_000, lateMinor: 20_000, lateCount: 1 },
+      { companyId: acme.id, currency: "USD", owedMinor: 15_000, lateMinor: 0, lateCount: 0 },
+    ]);
+    expect(await errorCode(client.api.company.owed())).toBe("FORBIDDEN");
+  });
+
   it("reads the figures from monthly balances that always equal the ledger's sums", async () => {
     const { owner, oro, ws } = await books();
     await owner.fx.set({ currency: "EUR", on: day(-90), rate: "1.08" });
