@@ -141,7 +141,8 @@ export function patchTaskCaches(queryClient: QueryClient, patches: Patches) {
 /** Reads every work list again in the background. */
 export function refreshWork(queryClient: QueryClient) {
   for (const queryKey of workKeys()) {
-    void queryClient.invalidateQueries({ queryKey });
+    // Without cancelling a read already on its way: it would only be asked again.
+    void queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
   }
 }
 
