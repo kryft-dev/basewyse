@@ -16,6 +16,7 @@ import { parseArgs } from "node:util";
 
 import { createAuth } from "@basewyse/auth";
 import { createDatabase } from "@basewyse/db";
+import { minorDigitsOf } from "@basewyse/db/currencies";
 import { membership, membershipRole, role } from "@basewyse/db/schema";
 import { createRouterClient } from "@orpc/server";
 import { and, eq, inArray } from "drizzle-orm";
@@ -758,18 +759,38 @@ const earliest = new Date(
 );
 earliest.setUTCDate(1);
 const span = Math.max(1, Math.floor((today.getTime() - earliest.getTime()) / DAY));
-const RATES = [
-  ["USD", 280],
-  ["EUR", 302],
-  ["GBP", 355],
-  ["AED", 76],
-] as const;
-for (const [currency, around] of RATES) {
-  if (currency === base) {
-    continue;
-  }
+// What one unit of each currency is worth in US dollars, roughly. A rate is how much of the base
+// currency one unit buys, so each is divided by the base's own worth: with a USD base EUR is about
+// 1.08, with a PKR base about 302.
+const USD_WORTH = new Map<string, number>([
+  ["USD", 1],
+  ["EUR", 1.08],
+  ["GBP", 1.27],
+  ["AED", 0.2723],
+  ["SAR", 0.2667],
+  ["CAD", 0.73],
+  ["AUD", 0.66],
+  ["INR", 0.012],
+  ["PKR", 0.0036],
+]);
+const baseWorth = USD_WORTH.get(base);
+// Foreign currencies only when the base is one the table knows; otherwise everything is in base.
+const FOREIGN = baseWorth ? ["USD", "EUR", "GBP", "AED"].filter((one) => one !== base) : [];
+/** Whole units of `currency` worth about `usd` US dollars, in its minor units. */
+function worth(usd: number, currency: string) {
+  const units = Math.max(1, Math.round(usd / (USD_WORTH.get(currency) ?? baseWorth ?? 1)));
+  return units * 10 ** minorDigitsOf(currency);
+}
+for (const currency of FOREIGN) {
   for (let day = 0; day <= span; day += 7) {
-    const rate = (around * (0.97 + random() * 0.06)).toFixed(2);
+    const rate = String(
+      Number(
+        (
+          ((USD_WORTH.get(currency) ?? 1) / (baseWorth ?? 1)) *
+          (0.98 + random() * 0.04)
+        ).toPrecision(6),
+      ),
+    );
     await attempt("fx rate", () =>
       owner.fx.set({ currency, on: iso(daysFrom(earliest, day)), rate, source: "made up" }),
     );
@@ -780,7 +801,7 @@ const pastDay = () => daysFrom(earliest, int(0, span));
 const billed = projects.filter((one) => one.companyId);
 await each(Array.from({ length: n(700) }), async () => {
   const project = pick(billed);
-  const currency = chance(0.7) ? "USD" : pick(["EUR", "GBP", base]);
+  const currency = FOREIGN.length && chance(0.3) ? pick(FOREIGN) : base;
   const issued = pastDay();
   const invoice = await attempt("invoice", () =>
     owner.invoice.create({
@@ -789,10 +810,11 @@ await each(Array.from({ length: n(700) }), async () => {
       currency,
       issuedOn: iso(issued),
       dueOn: iso(daysFrom(issued, pick([7, 14, 30]))),
-      lines: Array.from({ length: int(1, 4) }, () => ({
+      // About $1,100 an invoice: a small agency's few hundred thousand over the months filled.
+      lines: Array.from({ length: int(1, 3) }, () => ({
         description: `${pick(TASK_VERB)} ${pick(TASK_THING)}`,
-        quantity: int(1, 10),
-        unitPriceMinor: int(5, 150) * 1000,
+        quantity: int(1, 4),
+        unitPriceMinor: worth(int(4, 40) * 10, currency),
       })),
     }),
   );
@@ -853,7 +875,7 @@ await each(Array.from({ length: n(250) }), async () => {
       vendor: pick(VENDORS),
       description: "",
       currency: base,
-      totalMinor: int(5, 400) * 10_000,
+      totalMinor: worth(int(2, 80) * 5, base),
       paidBy: { memberId: claimant.id },
       receipt: receipt(),
     }),
@@ -884,7 +906,7 @@ await each(Array.from({ length: n(150) }), async () => {
       issuedOn: iso(issued),
       dueOn: iso(daysFrom(issued, 30)),
       currency: base,
-      totalMinor: int(10, 900) * 10_000,
+      totalMinor: worth(int(5, 150) * 10, base),
       accountId: pick(billAccounts).id,
     }),
   );
@@ -901,8 +923,8 @@ for (const vendor of some(VENDORS, n(15))) {
   await attempt("subscription", () =>
     owner.subscription.save({
       vendor,
-      currency: chance(0.5) ? "USD" : base,
-      amountMinor: int(5, 200) * 100,
+      currency: base,
+      amountMinor: worth(int(5, 200), base),
       cadence: chance(0.8) ? "monthly" : "yearly",
       nextOn: iso(daysFrom(today, int(1, 28))),
     }),
