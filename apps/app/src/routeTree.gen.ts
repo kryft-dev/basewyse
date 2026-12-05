@@ -35,6 +35,7 @@ import { Route as AppDocumentsDocumentIdRouteImport } from './routes/_app/docume
 import { Route as AppFinanceIndexRouteImport } from './routes/_app/finance/index'
 import { Route as AppFinanceLedgerRouteImport } from './routes/_app/finance/ledger'
 import { Route as AppFinanceReceivablesRouteImport } from './routes/_app/finance/receivables'
+import { Route as AppFinanceStatementsRouteImport } from './routes/_app/finance/statements'
 import { Route as AppMoneyIndexRouteImport } from './routes/_app/money/index'
 import { Route as AppMoneyInvoiceIdRouteImport } from './routes/_app/money/$invoiceId'
 import { Route as AppPipelineIndexRouteImport } from './routes/_app/pipeline/index'
@@ -189,6 +190,11 @@ const AppFinanceReceivablesRoute = AppFinanceReceivablesRouteImport.update({
   path: '/finance/receivables',
   getParentRoute: () => AppRoute,
 } as any)
+const AppFinanceStatementsRoute = AppFinanceStatementsRouteImport.update({
+  id: '/finance/statements',
+  path: '/finance/statements',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppMoneyIndexRoute = AppMoneyIndexRouteImport.update({
   id: '/money/',
   path: '/money/',
@@ -335,6 +341,7 @@ export interface FileRoutesByFullPath {
   '/documents/$documentId': typeof AppDocumentsDocumentIdRoute
   '/finance/ledger': typeof AppFinanceLedgerRoute
   '/finance/receivables': typeof AppFinanceReceivablesRoute
+  '/finance/statements': typeof AppFinanceStatementsRoute
   '/money/$invoiceId': typeof AppMoneyInvoiceIdRoute
   '/pipeline/$dealId': typeof AppPipelineDealIdRoute
   '/production/$projectId': typeof AppProductionProjectIdRoute
@@ -384,6 +391,7 @@ export interface FileRoutesByTo {
   '/documents/$documentId': typeof AppDocumentsDocumentIdRoute
   '/finance/ledger': typeof AppFinanceLedgerRoute
   '/finance/receivables': typeof AppFinanceReceivablesRoute
+  '/finance/statements': typeof AppFinanceStatementsRoute
   '/money/$invoiceId': typeof AppMoneyInvoiceIdRoute
   '/pipeline/$dealId': typeof AppPipelineDealIdRoute
   '/production/$projectId': typeof AppProductionProjectIdRoute
@@ -437,6 +445,7 @@ export interface FileRoutesById {
   '/_app/documents/$documentId': typeof AppDocumentsDocumentIdRoute
   '/_app/finance/ledger': typeof AppFinanceLedgerRoute
   '/_app/finance/receivables': typeof AppFinanceReceivablesRoute
+  '/_app/finance/statements': typeof AppFinanceStatementsRoute
   '/_app/money/$invoiceId': typeof AppMoneyInvoiceIdRoute
   '/_app/pipeline/$dealId': typeof AppPipelineDealIdRoute
   '/_app/production/$projectId': typeof AppProductionProjectIdRoute
@@ -490,6 +499,7 @@ export interface FileRouteTypes {
     | '/documents/$documentId'
     | '/finance/ledger'
     | '/finance/receivables'
+    | '/finance/statements'
     | '/money/$invoiceId'
     | '/pipeline/$dealId'
     | '/production/$projectId'
@@ -539,6 +549,7 @@ export interface FileRouteTypes {
     | '/documents/$documentId'
     | '/finance/ledger'
     | '/finance/receivables'
+    | '/finance/statements'
     | '/money/$invoiceId'
     | '/pipeline/$dealId'
     | '/production/$projectId'
@@ -591,6 +602,7 @@ export interface FileRouteTypes {
     | '/_app/documents/$documentId'
     | '/_app/finance/ledger'
     | '/_app/finance/receivables'
+    | '/_app/finance/statements'
     | '/_app/money/$invoiceId'
     | '/_app/pipeline/$dealId'
     | '/_app/production/$projectId'
@@ -823,6 +835,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppFinanceReceivablesRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/finance/statements': {
+      id: '/_app/finance/statements'
+      path: '/finance/statements'
+      fullPath: '/finance/statements'
+      preLoaderRoute: typeof AppFinanceStatementsRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/money/': {
       id: '/_app/money/'
       path: '/money'
@@ -1021,6 +1040,7 @@ interface AppRouteChildren {
   AppDocumentsDocumentIdRoute: typeof AppDocumentsDocumentIdRoute
   AppFinanceLedgerRoute: typeof AppFinanceLedgerRoute
   AppFinanceReceivablesRoute: typeof AppFinanceReceivablesRoute
+  AppFinanceStatementsRoute: typeof AppFinanceStatementsRoute
   AppMoneyInvoiceIdRoute: typeof AppMoneyInvoiceIdRoute
   AppPipelineDealIdRoute: typeof AppPipelineDealIdRoute
   AppProductionProjectIdRoute: typeof AppProductionProjectIdRoute
@@ -1052,6 +1072,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppDocumentsDocumentIdRoute: AppDocumentsDocumentIdRoute,
   AppFinanceLedgerRoute: AppFinanceLedgerRoute,
   AppFinanceReceivablesRoute: AppFinanceReceivablesRoute,
+  AppFinanceStatementsRoute: AppFinanceStatementsRoute,
   AppMoneyInvoiceIdRoute: AppMoneyInvoiceIdRoute,
   AppPipelineDealIdRoute: AppPipelineDealIdRoute,
   AppProductionProjectIdRoute: AppProductionProjectIdRoute,

@@ -323,7 +323,7 @@ function LedgerPage() {
 // ---- The journal -------------------------------------------------------------------------------
 
 const JOURNAL_COLS =
-  "[--cols:142px_64px_minmax(0,1fr)_120px_120px] @max-[700px]:[--cols:minmax(0,1fr)_auto_auto]";
+  "[--cols:142px_64px_minmax(0,1fr)_minmax(110px,auto)_minmax(110px,auto)] @max-[700px]:[--cols:minmax(0,1fr)_auto_auto]";
 
 function Journal({
   accounts,
