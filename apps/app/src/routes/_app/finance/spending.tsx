@@ -9,6 +9,9 @@ import type { ReactNode } from "react";
 import { z } from "zod";
 
 import {
+  accountOptions,
+  accountLabel,
+  AccountName,
   amount,
   ChoiceField,
   CURRENCIES,
@@ -337,7 +340,7 @@ function Expenses({ setDialog }: { setDialog: (node: ReactNode) => void }) {
                     sub={[one.description, `by ${one.submittedBy.name}`, one.warning ?? ""]
                       .filter(Boolean)
                       .join(" · ")}
-                    meta={one.account?.path.split(":").slice(1).join(" › ") ?? one.project?.name}
+                    meta={one.account ? accountLabel(one.account.path) : one.project?.name}
                     amount={amount(one.totalMinor, one.currency)}
                     dim={one.status === "rejected"}
                   />
@@ -379,10 +382,10 @@ function Expenses({ setDialog }: { setDialog: (node: ReactNode) => void }) {
             <PropRow label="Spent">{fullDay(peek.spentOn)}</PropRow>
             <PropRow label="Claimed by">{peek.submittedBy.name}</PropRow>
             <PropRow label="Paid by" empty="The company">
-              {peek.paidBy?.name ?? peek.paidFrom?.path}
+              {peek.paidBy?.name ?? (peek.paidFrom && <AccountName path={peek.paidFrom.path} />)}
             </PropRow>
             <PropRow label="Account" empty="Not booked yet">
-              {peek.account?.path}
+              {peek.account && <AccountName path={peek.account.path} />}
             </PropRow>
             <PropRow label="Project">{peek.project?.name}</PropRow>
             {peek.approvedBy && <PropRow label="Approved by">{peek.approvedBy}</PropRow>}
@@ -817,9 +820,9 @@ function ClaimDialog({ onClose }: { onClose: () => void }) {
 
 function useExpenseAccounts() {
   const accounts = useQuery(orpc.ledger.accounts.list.queryOptions());
-  return (accounts.data ?? [])
-    .filter((one: Account) => one.kind === "expense" && !one.archived)
-    .map((one) => ({ value: one.id, label: one.path.split(":").slice(1).join(" › ") }));
+  return accountOptions(
+    (accounts.data ?? []).filter((one: Account) => one.kind === "expense" && !one.archived),
+  ).map((one) => ({ ...one, group: undefined }));
 }
 
 function BillDialog({ onClose }: { onClose: () => void }) {

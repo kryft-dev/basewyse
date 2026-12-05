@@ -8,6 +8,7 @@ import { useRef, useState } from "react";
 import { z } from "zod";
 
 import {
+  AccountName,
   amount,
   FinanceThread,
   fullDay,
@@ -586,7 +587,9 @@ function Tax() {
             </div>
             {data.feeTaxesThisYear.map((one) => (
               <div key={one.path} className="tr">
-                <span className="c pl-6">{one.path.split(":").slice(1).join(" › ")}</span>
+                <span className="c pl-6">
+                  <AccountName path={one.path} />
+                </span>
                 <span className="num">{amount(one.minor, c)}</span>
               </div>
             ))}
