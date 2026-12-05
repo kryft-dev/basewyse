@@ -173,11 +173,11 @@ function Qualification({ lead }: { lead: LeadPage }) {
           return (
             <li key={check.key}>
               <label
-                className={`flex items-start gap-3 rounded-[16px] px-3 py-2.5 ${passed ? "bg-[rgb(43_163_107/0.1)]" : "bg-[rgb(20_20_22/0.04)]"} ${lead.canWork && open ? "cursor-pointer" : ""}`}
+                className={`flex items-start gap-3 rounded-[12px] px-3 py-2.5 ${passed ? "bg-[rgb(var(--bw-good-rgb)/0.1)]" : "bg-[rgb(var(--bw-fg-rgb)/0.04)]"} ${lead.canWork && open ? "cursor-pointer" : ""}`}
               >
                 <input
                   type="checkbox"
-                  className="mt-0.5 size-4 flex-none accent-[#2BA36B]"
+                  className="mt-0.5 size-4 flex-none accent-[var(--bw-ink)]"
                   checked={passed}
                   disabled={!lead.canWork || !open}
                   onChange={(event) => {
@@ -267,12 +267,12 @@ function Briefs({ lead }: { lead: LeadPage }) {
       {lead.briefs.map((brief) => (
         <article
           key={brief.id}
-          className="flex flex-col gap-2 rounded-[20px] bg-[rgb(255_255_255/0.6)] px-4 py-3"
+          className="flex flex-col gap-2 rounded-[16px] bg-[rgb(var(--bw-hi-rgb)/0.6)] px-4 py-3"
         >
           <div className="flex flex-wrap items-center gap-2">
             <span className="flex-1 text-[15px] font-semibold">{brief.summary}</span>
             {brief.doneAt ? (
-              <span className="text-xs font-semibold text-[#1E7A4F]">Done</span>
+              <span className="text-xs font-semibold text-good">Done</span>
             ) : (
               <SubmitButton
                 className="btn btn-glass btn-small"

@@ -36,7 +36,7 @@ function ProductionPage() {
     <>
       <header className="flex flex-wrap items-center gap-3">
         <h1 className="m-0 text-[34px] font-bold tracking-[-0.03em]">Production</h1>
-        <span className="glass ml-2 inline-flex h-10 items-center rounded-[20px] px-4 text-sm font-semibold">
+        <span className="glass ml-2 inline-flex h-10 items-center rounded-[16px] px-4 text-sm font-semibold">
           {list.filter((one) => one.stage !== "delivered").length} in progress
         </span>
         <LiveBadge />
@@ -66,7 +66,7 @@ function ProductionPage() {
                 <Link
                   to="/production/$projectId"
                   params={{ projectId: one.projectId }}
-                  className="flex flex-wrap items-center gap-3 px-6 py-4 text-ink no-underline hover:bg-white/40"
+                  className="flex flex-wrap items-center gap-3 px-6 py-4 text-ink no-underline hover:bg-surface/40"
                 >
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="flex items-center gap-2 text-[16px] font-semibold">

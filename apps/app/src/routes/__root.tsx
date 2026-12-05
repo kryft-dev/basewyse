@@ -10,7 +10,8 @@ export const Route = createRootRouteWithContext<RouterContext>()({
     meta: [
       { charSet: "utf8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { name: "theme-color", content: "#EEEEF1" },
+      { name: "theme-color", content: "#E9EAEE", media: "(prefers-color-scheme: light)" },
+      { name: "theme-color", content: "#0E0E11", media: "(prefers-color-scheme: dark)" },
       { title: "Basewyse" },
     ],
     links: [

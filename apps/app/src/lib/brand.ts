@@ -17,9 +17,10 @@ export function accentStyle(accent: string | null | undefined): ThemeVariables {
   const [r, g, b] = channels(accent);
   return {
     "--bw-accent": accent,
+    // The API only accepts accents that keep ink text readable on them, in light and dark mode.
+    "--bw-on-accent": "#141416",
     "--bw-accent-glow": `rgb(${r} ${g} ${b} / 0.32)`,
     // Text in the accent's hue, dark enough to read on white.
     "--bw-accent-ink": `color-mix(in srgb, ${accent} 45%, #141416)`,
-    "--bw-field-image": `radial-gradient(40% 50% at 12% 10%, rgb(${r} ${g} ${b} / 0.38), transparent 70%), radial-gradient(45% 45% at 92% 18%, rgb(${r} ${g} ${b} / 0.22), transparent 70%), radial-gradient(50% 50% at 70% 95%, rgb(120 170 230 / 0.35), transparent 70%)`,
   };
 }

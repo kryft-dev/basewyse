@@ -72,7 +72,7 @@ function DocumentsPage() {
       <section aria-label="Documents" className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <div
-            className="glass flex max-w-full overflow-x-auto rounded-[20px] p-1 [scrollbar-width:none]"
+            className="glass flex max-w-full overflow-x-auto rounded-[16px] p-1 [scrollbar-width:none]"
             role="tablist"
             aria-label="Show"
           >
@@ -83,7 +83,7 @@ function DocumentsPage() {
                 role="tab"
                 aria-selected={filter === one.value}
                 onClick={() => setFilter(one.value)}
-                className={`inline-flex h-8 flex-none cursor-pointer items-center rounded-[16px] border-0 px-3.5 font-[inherit] text-sm font-semibold text-ink ${filter === one.value ? "bg-white shadow-[0_2px_8px_rgb(20_20_22/0.1)]" : "bg-transparent text-muted hover:text-ink"}`}
+                className={`inline-flex h-8 flex-none cursor-pointer items-center rounded-[12px] border-0 px-3.5 font-[inherit] text-sm font-semibold text-ink ${filter === one.value ? "bg-surface shadow-[0_2px_8px_rgb(var(--bw-fg-rgb)/0.1)]" : "bg-transparent text-muted hover:text-ink"}`}
               >
                 {one.label}
               </button>
@@ -119,7 +119,7 @@ function DocumentsPage() {
                 <Link
                   to="/documents/$documentId"
                   params={{ documentId: one.id }}
-                  className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-5 py-4 text-ink no-underline transition-colors hover:bg-[rgb(255_255_255/0.45)] md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_120px_110px_130px_16px]"
+                  className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-5 py-4 text-ink no-underline transition-colors hover:bg-[rgb(var(--bw-hi-rgb)/0.45)] md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_120px_110px_130px_16px]"
                 >
                   <span className="flex min-w-0 flex-col">
                     <span className="truncate text-[15px] font-semibold">{one.title}</span>
@@ -203,7 +203,7 @@ function NewDocument({
       </div>
 
       {list.length === 0 ? (
-        <div className="rounded-[var(--bw-radius-card)] bg-[rgb(20_20_22/0.04)] px-5 py-6">
+        <div className="rounded-[var(--bw-radius-card)] bg-[rgb(var(--bw-fg-rgb)/0.04)] px-5 py-6">
           <p className="m-0 text-[16px] font-semibold">No templates yet</p>
           <p className="mt-1 mb-4 text-[14px] text-muted">
             Start with Basewyse’s starters: an MSA, a statement of work, a mutual NDA and a
@@ -242,7 +242,7 @@ function NewDocument({
                     setTitle(one.name);
                   }
                 }}
-                className={`flex cursor-pointer flex-col items-start gap-1 rounded-[var(--bw-radius-card)] border-0 px-5 py-4 text-left font-[inherit] text-ink transition-shadow ${selected ? "bg-white shadow-[0_0_0_2px_var(--bw-ink),0_6px_20px_rgb(20_20_22/0.1)]" : "bg-[rgb(255_255_255/0.55)] shadow-[0_1px_3px_rgb(20_20_22/0.06)] hover:bg-white"}`}
+                className={`flex cursor-pointer flex-col items-start gap-1 rounded-[var(--bw-radius-card)] border-0 px-5 py-4 text-left font-[inherit] text-ink transition-shadow ${selected ? "bg-surface shadow-[0_0_0_2px_var(--bw-ink),0_6px_20px_rgb(var(--bw-fg-rgb)/0.1)]" : "bg-[rgb(var(--bw-hi-rgb)/0.55)] shadow-[0_1px_3px_rgb(var(--bw-fg-rgb)/0.06)] hover:bg-surface"}`}
               >
                 <span className="text-[15px] font-semibold">{one.name}</span>
                 <span className="text-[13px] text-muted">
@@ -356,7 +356,7 @@ export function CountryNote({
   disclaimer: string;
 }) {
   return (
-    <div className="flex flex-col gap-2 rounded-[var(--bw-radius-card)] bg-[rgb(46_110_230/0.08)] px-5 py-4">
+    <div className="flex flex-col gap-2 rounded-[var(--bw-radius-card)] bg-[rgb(var(--bw-fg-rgb)/0.04)] px-5 py-4">
       <p className="m-0 text-[15px] font-semibold">
         {party} is in {countryName}
       </p>

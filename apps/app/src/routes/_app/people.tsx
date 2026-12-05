@@ -67,7 +67,7 @@ function PeoplePage() {
       <header className="flex flex-wrap items-center gap-3">
         <h1 className="m-0 text-[34px] font-bold tracking-[-0.03em]">People</h1>
         {seesPeople && (
-          <span className="glass ml-2 inline-flex h-10 items-center rounded-[20px] px-4 text-sm font-semibold">
+          <span className="glass ml-2 inline-flex h-10 items-center rounded-[16px] px-4 text-sm font-semibold">
             {current.length} {current.length === 1 ? "member" : "members"}
           </span>
         )}
@@ -137,7 +137,7 @@ function Avatar({ name }: { name: string }) {
   return (
     <span
       aria-hidden="true"
-      className="grid size-10 flex-none place-items-center rounded-full bg-white/85 text-sm font-semibold shadow-[0_2px_8px_rgb(20_20_22/0.08)]"
+      className="grid size-10 flex-none place-items-center rounded-full bg-surface/85 text-sm font-semibold shadow-[0_2px_8px_rgb(var(--bw-fg-rgb)/0.08)]"
     >
       {name.trim().charAt(0).toUpperCase()}
     </span>
@@ -227,7 +227,7 @@ function MemberRoles({ member, onDone }: { member: Member; onDone: () => void })
   const offered = (roles.data ?? []).filter((one) => one.client === member.client);
   const label = `roles-of-${member.id}`;
   return (
-    <div className="flex flex-col gap-3 rounded-[22px] border border-[var(--bw-glass-border)] bg-white/45 p-4">
+    <div className="flex flex-col gap-3 rounded-[14px] border border-[var(--bw-glass-border)] bg-surface/45 p-4">
       <span id={label} className="text-[13px] font-semibold">
         {member.client ? "Client roles" : "Roles"} for {member.name}
       </span>
@@ -284,7 +284,7 @@ function InviteRow({ invite, first }: { invite: Invitation; first: boolean }) {
     <li
       className={`flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5 ${first ? "" : "border-t border-line"}`}
     >
-      <span className="grid size-10 flex-none place-items-center rounded-full bg-[rgb(255_255_255/0.6)]">
+      <span className="grid size-10 flex-none place-items-center rounded-full bg-[rgb(var(--bw-hi-rgb)/0.6)]">
         <Icon name="mail" size={16} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
@@ -296,11 +296,11 @@ function InviteRow({ invite, first }: { invite: Invitation; first: boolean }) {
         </span>
       </span>
       {invite.state === "expired" ? (
-        <span className="inline-flex h-6 items-center rounded-full bg-[rgb(242_84_45/0.14)] px-2.5 text-xs font-semibold text-accent-ink">
+        <span className="inline-flex h-6 items-center rounded-full bg-[rgb(var(--bw-bad-rgb)/0.14)] px-2.5 text-xs font-semibold text-bad">
           Expired
         </span>
       ) : (
-        <span className="inline-flex h-6 items-center rounded-full bg-[rgb(120_170_230/0.22)] px-2.5 text-xs font-semibold text-[#1F4E86]">
+        <span className="inline-flex h-6 items-center rounded-full bg-[rgb(var(--bw-fg-rgb)/0.07)] px-2.5 text-xs font-semibold text-ink">
           Pending
         </span>
       )}
@@ -373,7 +373,7 @@ function InviteForm({ initialEmail }: { initialEmail: string }) {
         <div
           role="radiogroup"
           aria-label="Who they are"
-          className="glass flex w-fit gap-1 rounded-[22px] p-1"
+          className="glass flex w-fit gap-1 rounded-[14px] p-1"
         >
           {kinds.map((one) => (
             <button
@@ -386,7 +386,9 @@ function InviteForm({ initialEmail }: { initialEmail: string }) {
                 setChosenRoles([]);
               }}
               className={`h-9 rounded-full px-4 text-[14px] font-semibold focus-visible:shadow-[var(--bw-focus)] focus-visible:outline-none ${
-                kind === one ? "bg-white/90 shadow-[0_2px_8px_rgb(20_20_22/0.08)]" : "text-muted"
+                kind === one
+                  ? "bg-surface/90 shadow-[0_2px_8px_rgb(var(--bw-fg-rgb)/0.08)]"
+                  : "text-muted"
               }`}
             >
               {one === "team" ? "Team member" : "Client"}
@@ -473,7 +475,7 @@ function InviteForm({ initialEmail }: { initialEmail: string }) {
         </p>
       )}
       {sent && (
-        <p role="status" className="m-0 text-[14px] font-medium text-[#1E7A4F]">
+        <p role="status" className="m-0 text-[14px] font-medium text-good">
           {sent}
         </p>
       )}

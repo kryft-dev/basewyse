@@ -28,7 +28,7 @@ export const Route = createFileRoute("/_app/settings")({
 
 /** An uploaded logo is kept in the workspace until file storage exists, so it stays small. */
 const MAX_UPLOAD = 250 * 1024;
-const BASEWYSE_ACCENT = "#f2542d";
+const BASEWYSE_ACCENT = "#141416";
 
 function readAsDataUrl(file: File) {
   return new Promise<string>((resolve, reject) => {
@@ -167,7 +167,7 @@ function SettingsForm({
                 aria-labelledby="accent-label"
                 value={accent ?? BASEWYSE_ACCENT}
                 onChange={(event) => setAccent(event.currentTarget.value)}
-                className="h-11 w-16 cursor-pointer rounded-[16px] border border-[var(--bw-glass-border)] bg-white p-1"
+                className="h-11 w-16 cursor-pointer rounded-[12px] border border-[var(--bw-glass-border)] bg-surface p-1"
               />
               <Input
                 aria-label="Accent colour as #rrggbb"
@@ -193,7 +193,7 @@ function SettingsForm({
             </p>
           )}
           {done && !error && (
-            <p role="status" className="m-0 text-[14px] font-medium text-[#1E7A4F]">
+            <p role="status" className="m-0 text-[14px] font-medium text-good">
               Saved.
             </p>
           )}
@@ -233,7 +233,7 @@ function SettingsForm({
           style={accentStyle(accent)}
         >
           <span className="text-[13px] font-semibold text-muted">How clients see it</span>
-          <div className="flex items-center gap-3 rounded-[22px] bg-white/70 p-2.5">
+          <div className="flex items-center gap-3 rounded-[14px] bg-surface/70 p-2.5">
             <BrandMark brand={preview} />
             <span className="flex min-w-0 flex-col">
               <span className="truncate text-[15px] font-bold">{preview.name}</span>
@@ -241,7 +241,7 @@ function SettingsForm({
             </span>
           </div>
           <span className="btn btn-accent pointer-events-none w-fit">A button</span>
-          <span className="inline-flex h-6 w-fit items-center rounded-full bg-[rgb(242_84_45/0.14)] px-2.5 text-xs font-semibold text-accent-ink">
+          <span className="inline-flex h-6 w-fit items-center rounded-full bg-[rgb(var(--bw-bad-rgb)/0.14)] px-2.5 text-xs font-semibold text-bad">
             Overdue
           </span>
         </section>

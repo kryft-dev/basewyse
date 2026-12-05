@@ -34,7 +34,7 @@ export function BrandMark({ brand, size = 40 }: { brand: Brand; size?: number })
         alt=""
         width={size}
         height={size}
-        className="block flex-none rounded-[14px] bg-white object-contain"
+        className="block flex-none rounded-[12px] bg-surface object-contain"
         style={{ width: size, height: size }}
         referrerPolicy="no-referrer"
       />
@@ -43,7 +43,7 @@ export function BrandMark({ brand, size = 40 }: { brand: Brand; size?: number })
   return (
     <span
       aria-hidden="true"
-      className="grid flex-none place-items-center rounded-[14px] bg-ink text-sm font-semibold text-white"
+      className="grid flex-none place-items-center rounded-[12px] bg-ink text-sm font-semibold text-on-ink"
       style={{ width: size, height: size }}
     >
       {initials(brand.name)}
@@ -74,10 +74,10 @@ export function PortalShell({
       style={accentStyle(brand.accentColor)}
     >
       <div className="mx-auto flex max-w-[1040px] flex-col gap-6 p-4 pb-12 md:p-6">
-        <header className="glass sticky top-4 z-10 flex items-center gap-3 rounded-[28px] py-2.5 pr-2.5 pl-3">
+        <header className="glass sticky top-4 z-10 flex items-center gap-3 rounded-[20px] py-2.5 pr-2.5 pl-3">
           <Link
             to="/portal"
-            className="mr-auto flex min-w-0 items-center gap-3 rounded-[16px] text-ink no-underline"
+            className="mr-auto flex min-w-0 items-center gap-3 rounded-[12px] text-ink no-underline"
           >
             <BrandMark brand={brand} />
             <span className="flex min-w-0 flex-col">

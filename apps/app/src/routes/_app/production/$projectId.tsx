@@ -251,7 +251,7 @@ function Deliverables({
           {deliverables.map((one) => (
             <li
               key={one.id}
-              className="flex items-center gap-3 rounded-[20px] bg-white/55 px-3 py-2.5"
+              className="flex items-center gap-3 rounded-[16px] bg-surface/55 px-3 py-2.5"
             >
               <Frame ratio={one.aspectRatio} />
               <span className="flex min-w-0 flex-1 flex-col">
@@ -389,13 +389,13 @@ function BrandKitCard({
               <img
                 src={logo.data}
                 alt={`${kit.companyName} logo`}
-                className="h-12 max-w-[140px] rounded-[12px] bg-white/70 object-contain p-1.5"
+                className="h-12 max-w-[140px] rounded-[12px] bg-surface/70 object-contain p-1.5"
               />
             )}
             {kit.colours.map((colour) => (
               <span key={colour.hex + colour.name} className="flex items-center gap-2">
                 <span
-                  className="size-9 rounded-full border border-white shadow-[0_2px_8px_rgb(20_20_22/0.15)]"
+                  className="size-9 rounded-full border border-white shadow-[0_2px_8px_rgb(var(--bw-fg-rgb)/0.15)]"
                   style={{ background: colour.hex }}
                 />
                 <span className="flex flex-col leading-tight">
@@ -414,8 +414,8 @@ function BrandKitCard({
           )}
           <div className="grid gap-3 sm:grid-cols-2">
             {kit.dos.length > 0 && (
-              <div className="rounded-[20px] bg-[#dff3e4]/70 px-4 py-3">
-                <p className="m-0 mb-1 text-[13px] font-bold text-[#14532d]">Do</p>
+              <div className="rounded-[16px] bg-[rgb(var(--bw-good-rgb)/0.12)] px-4 py-3">
+                <p className="m-0 mb-1 text-[13px] font-bold text-good">Do</p>
                 <ul className="m-0 pl-4 text-[14px]">
                   {kit.dos.map((one) => (
                     <li key={one}>{one}</li>
@@ -424,8 +424,8 @@ function BrandKitCard({
               </div>
             )}
             {kit.donts.length > 0 && (
-              <div className="rounded-[20px] bg-[#fde2dc]/70 px-4 py-3">
-                <p className="m-0 mb-1 text-[13px] font-bold text-[#8a1c0a]">Don&apos;t</p>
+              <div className="rounded-[16px] bg-[rgb(var(--bw-bad-rgb)/0.1)] px-4 py-3">
+                <p className="m-0 mb-1 text-[13px] font-bold text-bad">Don&apos;t</p>
                 <ul className="m-0 pl-4 text-[14px]">
                   {kit.donts.map((one) => (
                     <li key={one}>{one}</li>
@@ -657,7 +657,7 @@ function Runs({ projectId, seesBudget }: { projectId: string; seesBudget: boolea
         </div>
       )}
       {margin.data && (
-        <div className="grid gap-3 rounded-[22px] bg-white/55 p-4 sm:grid-cols-4">
+        <div className="grid gap-3 rounded-[14px] bg-surface/55 p-4 sm:grid-cols-4">
           {(
             [
               ["Revenue", margin.data.revenueMinor],

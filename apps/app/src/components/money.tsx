@@ -38,18 +38,18 @@ export const stateWords = {
 } as const satisfies Record<InvoiceState, string>;
 
 const stateTones = {
-  draft: "bg-[rgb(20_20_22/0.07)] text-ink",
-  sent: "bg-[rgb(120_170_230/0.22)] text-[#1F4E86]",
-  partly_paid: "bg-[rgb(255_177_120/0.3)] text-[#8A4B12]",
-  paid: "bg-[rgb(43_163_107/0.14)] text-[#1E7A4F]",
-  void: "bg-[rgb(20_20_22/0.07)] text-muted",
+  draft: "bg-[rgb(var(--bw-fg-rgb)/0.07)] text-ink",
+  sent: "bg-[rgb(var(--bw-fg-rgb)/0.07)] text-ink",
+  partly_paid: "bg-[rgb(var(--bw-wait-rgb)/0.18)] text-wait",
+  paid: "bg-[rgb(var(--bw-good-rgb)/0.14)] text-good",
+  void: "bg-[rgb(var(--bw-fg-rgb)/0.07)] text-muted",
 } as const satisfies Record<InvoiceState, string>;
 
 /** An invoice's state as a rounded pill; overdue shows instead of sent or partly paid. */
 export function StatePill({ invoice }: { invoice: Pick<Invoice, "state" | "overdue"> }) {
   if (invoice.overdue) {
     return (
-      <span className="inline-flex h-6 items-center rounded-full bg-[rgb(242_84_45/0.14)] px-2.5 text-xs font-semibold whitespace-nowrap text-accent-ink">
+      <span className="inline-flex h-6 items-center rounded-full bg-[rgb(var(--bw-bad-rgb)/0.14)] px-2.5 text-xs font-semibold whitespace-nowrap text-bad">
         Overdue
       </span>
     );
@@ -199,7 +199,7 @@ export function LinesEditor({
       {lines.map((line, index) => (
         <div
           key={line.key}
-          className="grid grid-cols-[minmax(0,1fr)_40px] gap-2 rounded-[22px] md:grid-cols-[minmax(0,1fr)_96px_140px_120px_40px] md:items-center"
+          className="grid grid-cols-[minmax(0,1fr)_40px] gap-2 rounded-[14px] md:grid-cols-[minmax(0,1fr)_96px_140px_120px_40px] md:items-center"
         >
           <Input
             aria-label={`Line ${index + 1}: description`}
@@ -335,7 +335,7 @@ function MoneyDialog({
         }
       }}
     >
-      <DialogBackdrop className="fixed inset-0 z-30 bg-[rgb(20_20_22/0.28)] backdrop-blur-[2px]" />
+      <DialogBackdrop className="fixed inset-0 z-30 bg-[rgb(var(--bw-fg-rgb)/0.28)] backdrop-blur-[2px]" />
       <DialogContent className="glass glass-panel fixed top-1/2 left-1/2 z-40 m-0 flex max-h-[calc(100dvh-32px)] w-[min(480px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto !bg-[var(--bw-glass-solid)] p-6 text-ink">
         {open && children}
       </DialogContent>
@@ -445,7 +445,7 @@ function RecordPaymentForm({ invoice, onClose }: { invoice: InvoicePage; onClose
       <LegsEditor currency={invoice.currency} legs={legs} onChange={setLegs} />
       {legs.length > 0 && (
         <p
-          className="m-0 rounded-[16px] bg-[rgb(20_20_22/0.05)] px-4 py-3 text-sm"
+          className="m-0 rounded-[12px] bg-[rgb(var(--bw-fg-rgb)/0.05)] px-4 py-3 text-sm"
           aria-live="polite"
         >
           {net.ok ? (
@@ -457,7 +457,7 @@ function RecordPaymentForm({ invoice, onClose }: { invoice: InvoicePage; onClose
               after {legs.length} {legs.length === 1 ? "leg" : "legs"}.
             </>
           ) : (
-            <span className="text-accent-ink">{net.error}</span>
+            <span className="text-bad">{net.error}</span>
           )}
         </p>
       )}
@@ -615,7 +615,7 @@ export function LegsEditor({
       {legs.map((leg, index) => (
         <div
           key={leg.key}
-          className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_40px] items-end gap-2 rounded-[20px] bg-[rgb(20_20_22/0.04)] p-2"
+          className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_40px] items-end gap-2 rounded-[16px] bg-[rgb(var(--bw-fg-rgb)/0.04)] p-2"
         >
           <Choice
             label={`Leg ${index + 1}`}
@@ -772,7 +772,7 @@ export function OverdueInvoices({ invoices }: { invoices: ReadonlyArray<Invoice>
             <Link
               to="/money/$invoiceId"
               params={{ invoiceId: invoice.id }}
-              className="grid grid-cols-[12px_minmax(0,1fr)_auto] items-center gap-4 px-5 py-4 text-ink no-underline transition-colors hover:bg-[rgb(255_255_255/0.45)]"
+              className="grid grid-cols-[12px_minmax(0,1fr)_auto] items-center gap-4 px-5 py-4 text-ink no-underline transition-colors hover:bg-[rgb(var(--bw-hi-rgb)/0.45)]"
             >
               <span aria-hidden="true" className="size-2.5 rounded-full bg-accent" />
               <span className="flex min-w-0 flex-col gap-[3px]">
@@ -781,7 +781,7 @@ export function OverdueInvoices({ invoices }: { invoices: ReadonlyArray<Invoice>
                   {invoice.project ? ` · ${invoice.project.name}` : ""}
                 </span>
                 <span className="truncate text-[15px] font-semibold">{invoice.company.name}</span>
-                <span className="text-[13px] text-accent-ink" suppressHydrationWarning>
+                <span className="text-[13px] text-bad" suppressHydrationWarning>
                   Was due {invoice.dueOn ? formatDay(invoice.dueOn) : ""}. Chase it, or record the
                   payment.
                 </span>

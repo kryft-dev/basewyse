@@ -32,13 +32,13 @@ export function InvoiceSheet({ invoice }: { invoice: PrintableInvoice }) {
   const money = (minor: number) => formatMoney(minor, invoice.currency);
 
   return (
-    <div className="min-h-dvh bg-white px-4 py-8 text-ink print:p-0">
+    <div className="min-h-dvh bg-surface px-4 py-8 text-ink print:p-0">
       <div className="no-print mx-auto mb-4 flex max-w-[800px] justify-end gap-2">
         <button type="button" className="btn btn-accent" onClick={() => window.print()}>
           Print or save as PDF
         </button>
       </div>
-      <article className="print-sheet mx-auto flex max-w-[800px] flex-col gap-10 rounded-[28px] border border-line p-12">
+      <article className="print-sheet mx-auto flex max-w-[800px] flex-col gap-10 rounded-[20px] border border-line p-12">
         <header className="flex flex-wrap items-start justify-between gap-6">
           <div className="flex flex-col gap-1">
             <span className="text-[13px] font-semibold tracking-[0.08em] text-muted uppercase">
@@ -48,7 +48,7 @@ export function InvoiceSheet({ invoice }: { invoice: PrintableInvoice }) {
               {invoiceLabel(invoice)}
             </h1>
             {invoice.state === "void" && (
-              <span className="mt-2 w-fit rounded-full bg-[rgb(242_84_45/0.14)] px-3 py-1 text-[13px] font-semibold text-accent-ink">
+              <span className="mt-2 w-fit rounded-full bg-[rgb(var(--bw-bad-rgb)/0.14)] px-3 py-1 text-[13px] font-semibold text-bad">
                 Void
               </span>
             )}

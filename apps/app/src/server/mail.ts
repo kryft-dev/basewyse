@@ -48,7 +48,7 @@ export async function sendMagicLinkEmail({ email, url }: MagicLinkMail) {
 <div style="max-width:440px;margin:0 auto;padding:32px;border-radius:28px;background:#FFFFFF">
 <p style="margin:0 0 8px;font-size:22px;font-weight:700;letter-spacing:-0.02em">Sign in to Basewyse</p>
 <p style="margin:0 0 24px;font-size:15px;line-height:1.5;color:rgba(20,20,22,.7)">The link works once, for 15 minutes.</p>
-<a href="${escapeHtml(link)}" style="display:inline-block;padding:12px 22px;border-radius:22px;background:#F2542D;color:#141416;font-weight:600;text-decoration:none">Sign in</a>
+<a href="${escapeHtml(link)}" style="display:inline-block;padding:12px 22px;border-radius:22px;background:#141416;color:#FFFFFF;font-weight:600;text-decoration:none">Sign in</a>
 <p style="margin:24px 0 0;font-size:13px;line-height:1.5;color:rgba(20,20,22,.58)">If you did not ask for this, ignore this email.</p>
 </div></body></html>`,
   });
@@ -84,7 +84,7 @@ export async function sendInvitationEmail(mail: InvitationMail, instance: string
 <div style="max-width:440px;margin:0 auto;padding:32px;border-radius:28px;background:#FFFFFF">
 <p style="margin:0 0 8px;font-size:22px;font-weight:700;letter-spacing:-0.02em">${escapeHtml(heading)}</p>
 <p style="margin:0 0 24px;font-size:15px;line-height:1.5;color:rgba(20,20,22,.7)">${escapeHtml(line)}</p>
-<a href="${escapeHtml(link)}" style="display:inline-block;padding:12px 22px;border-radius:22px;background:#F2542D;color:#141416;font-weight:600;text-decoration:none">Accept the invite</a>
+<a href="${escapeHtml(link)}" style="display:inline-block;padding:12px 22px;border-radius:22px;background:#141416;color:#FFFFFF;font-weight:600;text-decoration:none">Accept the invite</a>
 <p style="margin:24px 0 0;font-size:13px;line-height:1.5;color:rgba(20,20,22,.58)">The link works once, for ${days} days. If you did not expect it, ignore this email.</p>
 </div></body></html>`,
   });

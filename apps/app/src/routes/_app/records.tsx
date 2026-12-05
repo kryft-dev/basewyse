@@ -65,7 +65,7 @@ function RecordsPage() {
         <LiveBadge />
       </header>
       <div
-        className="glass flex max-w-full self-start overflow-x-auto rounded-[20px] p-1 [scrollbar-width:none]"
+        className="glass flex max-w-full self-start overflow-x-auto rounded-[16px] p-1 [scrollbar-width:none]"
         role="tablist"
         aria-label="Records"
       >
@@ -76,7 +76,7 @@ function RecordsPage() {
             role="tab"
             aria-selected={tab === one.value}
             onClick={() => setTab(one.value)}
-            className={`inline-flex h-8 flex-none cursor-pointer items-center rounded-[16px] border-0 px-3.5 font-[inherit] text-sm font-semibold text-ink ${tab === one.value ? "bg-white shadow-[0_2px_8px_rgb(20_20_22/0.1)]" : "bg-transparent text-muted hover:text-ink"}`}
+            className={`inline-flex h-8 flex-none cursor-pointer items-center rounded-[12px] border-0 px-3.5 font-[inherit] text-sm font-semibold text-ink ${tab === one.value ? "bg-surface shadow-[0_2px_8px_rgb(var(--bw-fg-rgb)/0.1)]" : "bg-transparent text-muted hover:text-ink"}`}
           >
             {one.label}
           </button>
@@ -549,7 +549,7 @@ function Policies({ manages }: { manages: boolean }) {
                 </p>
                 <div className="flex flex-wrap items-center gap-3">
                   {one.current.acknowledged ? (
-                    <span className="text-[14px] font-semibold text-[#1E7A4F]">
+                    <span className="text-[14px] font-semibold text-good">
                       You acknowledged this version
                     </span>
                   ) : (

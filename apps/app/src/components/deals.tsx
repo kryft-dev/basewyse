@@ -47,23 +47,35 @@ export const hasStarted = (deal: Pick<Deal, "outcome" | "project">) =>
   deal.outcome === "won" && deal.project !== null;
 
 /**
- * A stage's tone: won green, lost grey, and open stages warming from grey through blue to orange
- * as they get likelier to win.
+ * A stage's tone: won green, lost grey, and open stages darkening from grey to ink as they get
+ * likelier to win.
  */
 export function stageTone(stage: Pick<Stage, "kind" | "probability">) {
   if (stage.kind === "won") {
-    return { pill: "bg-[rgb(43_163_107/0.14)] text-[#1E7A4F]", dot: "bg-[#2BA36B]" };
+    return {
+      pill: "bg-[rgb(var(--bw-good-rgb)/0.14)] text-good",
+      dot: "bg-[rgb(var(--bw-good-rgb))]",
+    };
   }
   if (stage.kind === "lost") {
-    return { pill: "bg-[rgb(20_20_22/0.07)] text-muted", dot: "bg-[rgb(20_20_22/0.18)]" };
+    return {
+      pill: "bg-[rgb(var(--bw-fg-rgb)/0.07)] text-muted",
+      dot: "bg-[rgb(var(--bw-fg-rgb)/0.18)]",
+    };
   }
   if (stage.probability >= 50) {
-    return { pill: "bg-[rgb(242_84_45/0.14)] text-accent-ink", dot: "bg-accent" };
+    return { pill: "bg-ink text-on-ink", dot: "bg-ink" };
   }
   if (stage.probability >= 15) {
-    return { pill: "bg-[rgb(120_170_230/0.22)] text-[#1F4E86]", dot: "bg-[#5B8FD0]" };
+    return {
+      pill: "bg-[rgb(var(--bw-fg-rgb)/0.14)] text-ink",
+      dot: "bg-[rgb(var(--bw-fg-rgb)/0.45)]",
+    };
   }
-  return { pill: "bg-[rgb(20_20_22/0.07)] text-ink", dot: "bg-[rgb(20_20_22/0.3)]" };
+  return {
+    pill: "bg-[rgb(var(--bw-fg-rgb)/0.07)] text-ink",
+    dot: "bg-[rgb(var(--bw-fg-rgb)/0.3)]",
+  };
 }
 
 /** A deal's stage as a small rounded pill. */
@@ -191,7 +203,7 @@ export function CloseDealDialog({
         }
       }}
     >
-      <DialogBackdrop className="fixed inset-0 z-30 bg-[rgb(20_20_22/0.28)] backdrop-blur-[2px]" />
+      <DialogBackdrop className="fixed inset-0 z-30 bg-[rgb(var(--bw-fg-rgb)/0.28)] backdrop-blur-[2px]" />
       <DialogContent className="glass glass-panel fixed top-1/2 left-1/2 z-40 m-0 flex max-h-[calc(100dvh-32px)] w-[min(520px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto !bg-[var(--bw-glass-solid)] p-6 text-ink">
         {closing && (
           <CloseDealForm
@@ -288,7 +300,7 @@ function CloseDealForm({
           {reasons.map((one) => (
             <label
               key={one.id}
-              className="inline-flex h-9 cursor-pointer items-center rounded-full bg-[rgb(20_20_22/0.05)] px-3.5 text-sm font-semibold text-muted has-[:checked]:bg-ink has-[:checked]:text-white has-[:focus-visible]:shadow-[var(--bw-focus)]"
+              className="inline-flex h-9 cursor-pointer items-center rounded-full bg-[rgb(var(--bw-fg-rgb)/0.05)] px-3.5 text-sm font-semibold text-muted has-[:checked]:bg-ink has-[:checked]:text-on-ink has-[:focus-visible]:shadow-[var(--bw-focus)]"
             >
               <input
                 type="radio"
@@ -362,7 +374,7 @@ function CloseDealForm({
               {companyProjects.map((project) => (
                 <label
                   key={project.id}
-                  className="flex cursor-pointer items-center gap-2.5 rounded-[14px] px-3 py-2 text-[15px] has-[:checked]:bg-white has-[:checked]:font-semibold has-[:checked]:shadow-[0_2px_8px_rgb(20_20_22/0.08)]"
+                  className="flex cursor-pointer items-center gap-2.5 rounded-[12px] px-3 py-2 text-[15px] has-[:checked]:bg-surface has-[:checked]:font-semibold has-[:checked]:shadow-[0_2px_8px_rgb(var(--bw-fg-rgb)/0.08)]"
                 >
                   <input
                     type="radio"
@@ -424,7 +436,7 @@ function Choice({
 }) {
   return (
     <label
-      className={`flex cursor-pointer items-start gap-3 rounded-[18px] border px-3.5 py-3 ${checked ? "border-[var(--bw-glass-border)] bg-white shadow-[0_2px_8px_rgb(20_20_22/0.08)]" : "border-transparent bg-[rgb(20_20_22/0.04)]"}`}
+      className={`flex cursor-pointer items-start gap-3 rounded-[14px] border px-3.5 py-3 ${checked ? "border-[var(--bw-glass-border)] bg-surface shadow-[0_2px_8px_rgb(var(--bw-fg-rgb)/0.08)]" : "border-transparent bg-[rgb(var(--bw-fg-rgb)/0.04)]"}`}
     >
       <input
         type="radio"
@@ -565,7 +577,7 @@ export function OverdueDeals({ deals }: { deals: ReadonlyArray<Deal> }) {
             <Link
               to="/pipeline/$dealId"
               params={{ dealId: deal.id }}
-              className="grid grid-cols-[12px_minmax(0,1fr)_auto] items-center gap-4 px-5 py-4 text-ink no-underline transition-colors hover:bg-[rgb(255_255_255/0.45)]"
+              className="grid grid-cols-[12px_minmax(0,1fr)_auto] items-center gap-4 px-5 py-4 text-ink no-underline transition-colors hover:bg-[rgb(var(--bw-hi-rgb)/0.45)]"
             >
               <span aria-hidden="true" className="size-2.5 rounded-full bg-accent" />
               <span className="flex min-w-0 flex-col gap-[3px]">
@@ -573,7 +585,7 @@ export function OverdueDeals({ deals }: { deals: ReadonlyArray<Deal> }) {
                   {deal.company.name} · {deal.stage.name}
                 </span>
                 <span className="truncate text-[15px] font-semibold">{deal.title}</span>
-                <span className="text-[13px] text-accent-ink" suppressHydrationWarning>
+                <span className="text-[13px] text-bad" suppressHydrationWarning>
                   Expected to close {deal.expectedCloseOn ? formatDay(deal.expectedCloseOn) : ""}.
                   Win it, lose it, or move the date.
                 </span>

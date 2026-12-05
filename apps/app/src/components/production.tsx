@@ -103,11 +103,11 @@ export function Pill({
   tone?: "plain" | "good" | "bad" | "wait" | "ink";
 }) {
   const tones = {
-    plain: "bg-white/70 text-ink",
-    good: "bg-[#dff3e4] text-[#14532d]",
-    bad: "bg-[#fde2dc] text-[#8a1c0a]",
-    wait: "bg-[#fff1c2] text-[#6b4a00]",
-    ink: "bg-ink text-white",
+    plain: "bg-surface/70 text-ink",
+    good: "bg-[rgb(var(--bw-good-rgb)/0.14)] text-good",
+    bad: "bg-[rgb(var(--bw-bad-rgb)/0.12)] text-bad",
+    wait: "bg-[rgb(var(--bw-wait-rgb)/0.18)] text-wait",
+    ink: "bg-ink text-on-ink",
   } as const;
   return (
     <span
@@ -129,8 +129,8 @@ export function StageTrack({ stage, onPick }: { stage: Stage; onPick?: (stage: S
           state === "now"
             ? "bg-accent text-[var(--bw-on-accent)] shadow-[0_6px_18px_var(--bw-accent-glow)]"
             : state === "done"
-              ? "bg-ink text-white"
-              : "bg-white/60 text-muted";
+              ? "bg-ink text-on-ink"
+              : "bg-surface/60 text-muted";
         const body = (
           <>
             <span className="tabular-nums opacity-70">{index + 1}</span>

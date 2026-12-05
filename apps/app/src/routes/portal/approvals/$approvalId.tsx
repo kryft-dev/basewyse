@@ -107,13 +107,13 @@ function PortalApproval() {
               <video
                 src={preview.url}
                 controls
-                className="max-h-[70dvh] w-full rounded-[22px] bg-ink"
+                className="max-h-[70dvh] w-full rounded-[14px] bg-ink"
               />
             ) : preview.type.startsWith("image/") ? (
               <img
                 src={preview.url}
                 alt={approval.asset?.name ?? "Preview"}
-                className="max-h-[70dvh] w-full rounded-[22px] object-contain"
+                className="max-h-[70dvh] w-full rounded-[14px] object-contain"
               />
             ) : (
               <button

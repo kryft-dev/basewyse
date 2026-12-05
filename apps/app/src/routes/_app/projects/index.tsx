@@ -36,7 +36,7 @@ function ProjectsPage() {
     <>
       <header className="flex flex-wrap items-center gap-3">
         <h1 className="m-0 text-[34px] font-bold tracking-[-0.03em]">Projects</h1>
-        <span className="glass ml-2 inline-flex h-10 items-center rounded-[20px] px-4 text-sm font-semibold">
+        <span className="glass ml-2 inline-flex h-10 items-center rounded-[16px] px-4 text-sm font-semibold">
           {list.filter((one) => one.status === "active").length} active
         </span>
         <LiveBadge />
@@ -71,11 +71,11 @@ function ProjectsPage() {
                 <Link
                   to="/projects/$projectId"
                   params={{ projectId: project.id }}
-                  className="grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-4 px-5 py-4 text-ink no-underline transition-colors hover:bg-[rgb(255_255_255/0.45)] sm:grid-cols-[40px_minmax(0,1fr)_90px_90px_auto]"
+                  className="grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-4 px-5 py-4 text-ink no-underline transition-colors hover:bg-[rgb(var(--bw-hi-rgb)/0.45)] sm:grid-cols-[40px_minmax(0,1fr)_90px_90px_auto]"
                 >
                   <span
                     aria-hidden="true"
-                    className="grid size-10 place-items-center rounded-[14px] bg-white/85 text-sm font-semibold shadow-[0_2px_8px_rgb(20_20_22/0.08)]"
+                    className="grid size-10 place-items-center rounded-[12px] bg-surface/85 text-sm font-semibold shadow-[0_2px_8px_rgb(var(--bw-fg-rgb)/0.08)]"
                   >
                     {project.name.trim().charAt(0).toUpperCase()}
                   </span>

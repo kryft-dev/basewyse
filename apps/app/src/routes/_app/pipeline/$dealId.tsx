@@ -176,12 +176,12 @@ function Outcome({ deal }: { deal: Deal }) {
     >
       <span
         aria-hidden="true"
-        className={`grid size-11 flex-none place-items-center rounded-full ${won ? "bg-[rgb(43_163_107/0.16)]" : "bg-[rgb(20_20_22/0.07)]"}`}
+        className={`grid size-11 flex-none place-items-center rounded-full ${won ? "bg-[rgb(var(--bw-good-rgb)/0.16)]" : "bg-[rgb(var(--bw-fg-rgb)/0.07)]"}`}
       >
         <Icon
           name={won ? "check" : "close"}
           size={20}
-          color={won ? "#1E7A4F" : "var(--bw-muted)"}
+          color={won ? "var(--bw-good-ink)" : "var(--bw-muted)"}
         />
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -226,14 +226,14 @@ function ReadOnlyDetails({ deal }: { deal: Deal }) {
           {formatMoney(deal.valueMinor, deal.currency)}
         </span>
         <span className="inline-flex items-center gap-2 text-[15px]">
-          <span className="grid size-7 place-items-center rounded-full bg-ink text-[10px] font-semibold text-white">
+          <span className="grid size-7 place-items-center rounded-full bg-ink text-[10px] font-semibold text-on-ink">
             {initials(deal.owner.name)}
           </span>
           {deal.owner.name}
         </span>
         {deal.expectedCloseOn && (
           <span
-            className={`text-[15px] ${deal.overdue ? "font-semibold text-accent-ink" : "text-muted"}`}
+            className={`text-[15px] ${deal.overdue ? "font-semibold text-bad" : "text-muted"}`}
             suppressHydrationWarning
           >
             {deal.overdue ? "Overdue · " : "Closes "}
@@ -273,14 +273,14 @@ function Details({ deal, canReassign }: { deal: Deal; canReassign: boolean }) {
           {formatMoney(deal.valueMinor, deal.currency)}
         </span>
         <span className="inline-flex items-center gap-2 text-[15px]">
-          <span className="grid size-7 place-items-center rounded-full bg-ink text-[10px] font-semibold text-white">
+          <span className="grid size-7 place-items-center rounded-full bg-ink text-[10px] font-semibold text-on-ink">
             {initials(deal.owner.name)}
           </span>
           {deal.owner.name}
         </span>
         {deal.expectedCloseOn && (
           <span
-            className={`text-[15px] ${deal.overdue ? "font-semibold text-accent-ink" : "text-muted"}`}
+            className={`text-[15px] ${deal.overdue ? "font-semibold text-bad" : "text-muted"}`}
             suppressHydrationWarning
           >
             {deal.overdue ? "Overdue · " : "Closes "}

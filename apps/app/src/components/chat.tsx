@@ -76,8 +76,8 @@ function UnreadBadge({ channel }: { channel: Channel }) {
 /** A small mark for the client channel, so nobody forgets who will be reading. */
 export function ClientMark({ company }: { company: { name: string } | null }) {
   return (
-    <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-[rgb(242_84_45/0.35)] bg-[rgb(242_84_45/0.12)] px-2.5 text-xs font-semibold text-accent-ink">
-      <Icon name="person" size={12} color="var(--bw-accent-ink)" />
+    <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-[rgb(var(--bw-wait-rgb)/0.4)] bg-[rgb(var(--bw-wait-rgb)/0.14)] px-2.5 text-xs font-semibold text-wait">
+      <Icon name="person" size={12} color="var(--bw-wait-ink)" />
       With {company?.name ?? "the client"}
     </span>
   );
@@ -149,7 +149,7 @@ export function ChannelList({ activeId }: { activeId?: string }) {
         </>
       )}
       {list.isError && (
-        <p className="m-0 px-3 py-2 text-[13px] text-accent-ink">Could not load channels.</p>
+        <p className="m-0 px-3 py-2 text-[13px] text-bad">Could not load channels.</p>
       )}
       <NewChannelDialog open={creating} onClose={() => setCreating(false)} />
     </nav>
@@ -169,7 +169,7 @@ function ChannelLink({ channel, active }: { channel: Channel; active: boolean })
         <span className={`truncate ${unread ? "font-bold" : ""}`}>{channelTitle(channel)}</span>
         {channel.kind !== "general" && (
           <span
-            className={`truncate text-xs ${channel.kind === "client" ? "font-semibold text-accent-ink" : "text-muted"}`}
+            className={`truncate text-xs ${channel.kind === "client" ? "font-semibold text-wait" : "text-muted"}`}
           >
             {channelKindWords(channel)}
           </span>
@@ -209,7 +209,7 @@ function NewChannelDialog({ open, onClose }: { open: boolean; onClose: () => voi
         }
       }}
     >
-      <DialogBackdrop className="fixed inset-0 z-30 bg-[rgb(20_20_22/0.28)] backdrop-blur-[2px]" />
+      <DialogBackdrop className="fixed inset-0 z-30 bg-[rgb(var(--bw-fg-rgb)/0.28)] backdrop-blur-[2px]" />
       <DialogContent className="glass glass-panel fixed top-1/2 left-1/2 z-40 m-0 flex w-[min(460px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 !bg-[var(--bw-glass-solid)] p-6 text-ink">
         <form
           className="flex flex-col gap-4"
@@ -304,7 +304,7 @@ function MessageText({ message }: { message: Message }) {
         index % 2 === 1 ? (
           <span
             key={index}
-            className="rounded-[8px] bg-[rgb(242_84_45/0.14)] px-1 font-semibold text-accent-ink"
+            className="rounded-[8px] bg-[rgb(var(--bw-fg-rgb)/0.1)] px-1 font-semibold text-ink"
           >
             {part}
           </span>
@@ -431,7 +431,7 @@ export function ChannelView({
           ))}
       </header>
       {page.data?.kind === "client" && !portal && (
-        <p className="m-0 border-b border-line bg-[rgb(242_84_45/0.06)] px-5 py-2 text-[13px] text-accent-ink">
+        <p className="m-0 border-b border-line bg-[rgb(var(--bw-wait-rgb)/0.1)] px-5 py-2 text-[13px] text-wait">
           {page.data.company?.name ?? "The client"}’s people read this channel in their portal. Keep
           internal talk in the internal channel.
         </p>
@@ -551,14 +551,14 @@ function MessageRow({
 
   return (
     <li
-      className={`group relative grid grid-cols-[40px_minmax(0,1fr)] gap-x-3 rounded-[18px] px-3 hover:bg-[rgb(255_255_255/0.4)] ${continues ? "py-0.5" : "mt-2 pt-1.5 pb-0.5"}`}
+      className={`group relative grid grid-cols-[40px_minmax(0,1fr)] gap-x-3 rounded-[14px] px-3 hover:bg-[rgb(var(--bw-hi-rgb)/0.4)] ${continues ? "py-0.5" : "mt-2 pt-1.5 pb-0.5"}`}
     >
       {continues ? (
         <span aria-hidden="true" />
       ) : (
         <span
           aria-hidden="true"
-          className="mt-0.5 grid size-10 place-items-center rounded-full bg-ink text-[13px] font-semibold text-white"
+          className="mt-0.5 grid size-10 place-items-center rounded-full bg-ink text-[13px] font-semibold text-on-ink"
         >
           {initials(message.author.name)}
         </span>
@@ -638,7 +638,7 @@ function MessageRow({
                 Edit
               </MenuItem>
               <MenuItem
-                className="menu-item text-accent-ink"
+                className="menu-item text-bad"
                 value="delete"
                 onSelect={() => remove.mutate()}
               >
@@ -928,14 +928,14 @@ function MessageInput({
               key={person.id}
               role="option"
               aria-selected={index === highlight}
-              className={`menu-item ${index === highlight ? "bg-[rgb(255_255_255/0.95)] shadow-[0_2px_8px_rgb(20_20_22/0.08)]" : ""}`}
+              className={`menu-item ${index === highlight ? "bg-[rgb(var(--bw-hi-rgb)/0.95)] shadow-[0_2px_8px_rgb(var(--bw-fg-rgb)/0.08)]" : ""}`}
               onMouseDown={(event) => {
                 event.preventDefault();
                 pick(person);
               }}
               onMouseEnter={() => setHighlight(index)}
             >
-              <span className="grid size-7 flex-none place-items-center rounded-full bg-ink text-[11px] font-semibold text-white">
+              <span className="grid size-7 flex-none place-items-center rounded-full bg-ink text-[11px] font-semibold text-on-ink">
                 {initials(person.name)}
               </span>
               <span className="truncate">{person.name}</span>
@@ -982,7 +982,7 @@ export function Mentions({ mentions }: { mentions: ReadonlyArray<Mention> }) {
             <Link
               to="/channels/$channelId"
               params={{ channelId: mention.channel.id }}
-              className="grid grid-cols-[36px_minmax(0,1fr)_auto] items-center gap-4 px-5 py-4 text-ink no-underline transition-colors hover:bg-[rgb(255_255_255/0.45)]"
+              className="grid grid-cols-[36px_minmax(0,1fr)_auto] items-center gap-4 px-5 py-4 text-ink no-underline transition-colors hover:bg-[rgb(var(--bw-hi-rgb)/0.45)]"
             >
               <span
                 aria-hidden="true"

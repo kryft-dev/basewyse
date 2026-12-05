@@ -79,7 +79,7 @@ function FinancePage() {
       ) : (
         <>
           <nav
-            className="glass flex max-w-full self-start overflow-x-auto rounded-[22px] p-1 [scrollbar-width:none]"
+            className="glass flex max-w-full self-start overflow-x-auto rounded-[14px] p-1 [scrollbar-width:none]"
             aria-label="Finance"
           >
             {tabs.map((one) => (
@@ -88,7 +88,7 @@ function FinancePage() {
                 to="/finance"
                 search={{ tab: one.key }}
                 aria-current={tab === one.key ? "page" : undefined}
-                className={`inline-flex h-9 flex-none items-center rounded-[18px] px-4 text-sm font-semibold no-underline ${tab === one.key ? "bg-white text-ink shadow-[0_2px_8px_rgb(20_20_22/0.1)]" : "text-muted hover:text-ink"}`}
+                className={`inline-flex h-9 flex-none items-center rounded-[14px] px-4 text-sm font-semibold no-underline ${tab === one.key ? "bg-surface text-ink shadow-[0_2px_8px_rgb(var(--bw-fg-rgb)/0.1)]" : "text-muted hover:text-ink"}`}
               >
                 {one.label}
               </Link>

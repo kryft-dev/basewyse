@@ -189,7 +189,7 @@ function People({
           key={member.id}
           className="glass inline-flex h-10 items-center gap-2 rounded-full py-1 pr-3.5 pl-1"
         >
-          <span className="grid size-8 place-items-center rounded-full bg-ink text-[11px] font-semibold text-white">
+          <span className="grid size-8 place-items-center rounded-full bg-ink text-[11px] font-semibold text-on-ink">
             {initials(member.name)}
           </span>
           <span className="text-sm font-semibold">{member.name}</span>

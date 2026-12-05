@@ -100,7 +100,7 @@ export function InvoicesPanel() {
             figures && figures.overdueCount > 0 ? (
               <button
                 type="button"
-                className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border-0 bg-[rgb(242_84_45/0.14)] px-3 font-[inherit] text-[13px] font-semibold text-accent-ink"
+                className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border-0 bg-[rgb(var(--bw-bad-rgb)/0.14)] px-3 font-[inherit] text-[13px] font-semibold text-bad"
                 onClick={() => setFilter("overdue")}
               >
                 {formatAmounts(figures.overdue)} overdue · {figures.overdueCount}{" "}
@@ -120,7 +120,7 @@ export function InvoicesPanel() {
         <div className="flex flex-wrap items-center gap-3">
           <h2 className="m-0 px-2 text-[20px] font-bold tracking-[-0.02em]">Invoices</h2>
           <div
-            className="glass flex max-w-full overflow-x-auto rounded-[20px] p-1 [scrollbar-width:none]"
+            className="glass flex max-w-full overflow-x-auto rounded-[16px] p-1 [scrollbar-width:none]"
             role="tablist"
             aria-label="Show"
           >
@@ -131,7 +131,7 @@ export function InvoicesPanel() {
                 role="tab"
                 aria-selected={filter === one.value}
                 onClick={() => setFilter(one.value)}
-                className={`inline-flex h-8 flex-none cursor-pointer items-center rounded-[16px] border-0 px-3.5 font-[inherit] text-sm font-semibold text-ink ${filter === one.value ? "bg-white shadow-[0_2px_8px_rgb(20_20_22/0.1)]" : "bg-transparent text-muted hover:text-ink"}`}
+                className={`inline-flex h-8 flex-none cursor-pointer items-center rounded-[12px] border-0 px-3.5 font-[inherit] text-sm font-semibold text-ink ${filter === one.value ? "bg-surface shadow-[0_2px_8px_rgb(var(--bw-fg-rgb)/0.1)]" : "bg-transparent text-muted hover:text-ink"}`}
               >
                 {one.label}
               </button>
@@ -188,7 +188,7 @@ function Figure({
 }) {
   return (
     <div
-      className={`glass glass-card flex min-h-[132px] flex-col gap-2 px-6 py-5 ${highlight ? "shadow-[var(--bw-glass-shadow),inset_0_0_0_1.5px_rgb(242_84_45/0.45)]" : ""}`}
+      className={`glass glass-card flex min-h-[132px] flex-col gap-2 px-6 py-5 ${highlight ? "shadow-[var(--bw-glass-shadow),inset_0_0_0_1.5px_rgb(var(--bw-bad-rgb)/0.45)]" : ""}`}
     >
       <span className="text-sm font-semibold text-muted">{label}</span>
       <span
@@ -208,7 +208,7 @@ function InvoiceRow({ invoice, first }: { invoice: Invoice; first: boolean }) {
       <Link
         to="/money/$invoiceId"
         params={{ invoiceId: invoice.id }}
-        className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-5 py-4 text-ink no-underline transition-colors hover:bg-[rgb(255_255_255/0.45)] md:grid-cols-[110px_minmax(0,1fr)_150px_130px_110px_16px]"
+        className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-5 py-4 text-ink no-underline transition-colors hover:bg-[rgb(var(--bw-hi-rgb)/0.45)] md:grid-cols-[110px_minmax(0,1fr)_150px_130px_110px_16px]"
       >
         <span className="text-sm font-semibold tabular-nums">{invoiceLabel(invoice)}</span>
         <span className="col-start-1 flex min-w-0 flex-col md:col-start-2">
@@ -218,7 +218,7 @@ function InvoiceRow({ invoice, first }: { invoice: Invoice; first: boolean }) {
           )}
         </span>
         <span
-          className={`col-start-1 text-[13px] md:col-start-3 ${invoice.overdue ? "font-semibold text-accent-ink" : "text-muted"}`}
+          className={`col-start-1 text-[13px] md:col-start-3 ${invoice.overdue ? "font-semibold text-bad" : "text-muted"}`}
           suppressHydrationWarning
         >
           {invoice.state === "void"

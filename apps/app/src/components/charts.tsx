@@ -2,9 +2,10 @@
 // screen readers, and readable without colour alone (values are written beside the marks).
 import { formatMoney } from "./deals.tsx";
 
-const INCOME = "#2BA36B";
-const EXPENSE = "#F2542D";
-const TARGET = "rgb(20 20 22 / 0.35)";
+// Monochrome (docs/decisions/2026-12-05-glass-mono-look.md): income is ink, expenses a lighter ink.
+const INCOME = "var(--bw-ink)";
+const EXPENSE = "rgb(var(--bw-fg-rgb) / 0.3)";
+const TARGET = "rgb(var(--bw-fg-rgb) / 0.35)";
 
 const short = (month: string) =>
   new Date(`${month}-01T00:00:00Z`).toLocaleString(undefined, { month: "short", timeZone: "UTC" });
@@ -65,11 +66,11 @@ export function MonthBars({
             x2={width}
             y1={height - bottom - step * (height - top - bottom)}
             y2={height - bottom - step * (height - top - bottom)}
-            stroke="rgb(20 20 22 / 0.07)"
+            stroke="rgb(var(--bw-fg-rgb) / 0.07)"
             strokeDasharray="3 5"
           />
         ))}
-        <text x={4} y={top + 2} fontSize={11} fill="rgb(20 20 22 / 0.55)">
+        <text x={4} y={top + 2} fontSize={11} fill="rgb(var(--bw-fg-rgb) / 0.55)">
           {compact(max, currency)}
         </text>
         {months.map((one, index) => {
@@ -99,7 +100,7 @@ export function MonthBars({
                 y={height - bottom + 16}
                 fontSize={11}
                 textAnchor="middle"
-                fill="rgb(20 20 22 / 0.6)"
+                fill="rgb(var(--bw-fg-rgb) / 0.6)"
               >
                 {short(one.month)}
               </text>
@@ -109,7 +110,7 @@ export function MonthBars({
                 fontSize={10}
                 textAnchor="middle"
                 fontWeight={600}
-                fill={one.profitMinor < 0 ? "#C2361A" : "#1E7A4F"}
+                fill={one.profitMinor < 0 ? "var(--bw-bad-ink)" : "var(--bw-good-ink)"}
               >
                 {one.profitMinor === 0 ? "" : compact(one.profitMinor, currency)}
               </text>
@@ -201,7 +202,7 @@ export function TargetChart({
             cx={x(index)}
             cy={y(value)}
             r={4.5}
-            fill="#fff"
+            fill="var(--bw-surface)"
             stroke={INCOME}
             strokeWidth={2.5}
           />
@@ -213,7 +214,7 @@ export function TargetChart({
             y={height - 4}
             fontSize={11}
             textAnchor="middle"
-            fill="rgb(20 20 22 / 0.55)"
+            fill="rgb(var(--bw-fg-rgb) / 0.55)"
           >
             {new Date(Date.UTC(2000, index, 1)).toLocaleString(undefined, {
               month: "narrow",
@@ -246,7 +247,7 @@ export function SplitBar({
       <div
         role="img"
         aria-label={`${label}: ${parts.map((one) => `${one.label} ${formatMoney(one.minor, currency)}`).join(", ")}`}
-        className="flex h-5 w-full overflow-hidden rounded-full bg-[rgb(20_20_22/0.06)]"
+        className="flex h-5 w-full overflow-hidden rounded-full bg-[rgb(var(--bw-fg-rgb)/0.06)]"
       >
         {total > 0 &&
           parts
@@ -280,4 +281,11 @@ export function SplitBar({
   );
 }
 
-export const AGING_COLORS = ["#2BA36B", "#F5B83D", "#F28A2D", "#F2542D", "#B5261A"] as const;
+/** Receivables aging, from not yet due to the oldest: status colours, from good through waiting to bad. */
+export const AGING_COLORS = [
+  "rgb(var(--bw-good-rgb))",
+  "rgb(var(--bw-wait-rgb))",
+  "color-mix(in oklab, rgb(var(--bw-wait-rgb)), rgb(var(--bw-bad-rgb)))",
+  "rgb(var(--bw-bad-rgb))",
+  "var(--bw-bad-ink)",
+] as const;

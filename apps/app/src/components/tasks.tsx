@@ -146,7 +146,7 @@ function TaskRow({
       className={`grid grid-cols-[12px_minmax(0,1fr)_auto] items-center gap-4 px-5 py-4 ${first ? "" : "border-t border-line"}`}
     >
       <span
-        className={`size-2.5 rounded-full ${done ? "bg-[rgb(20_20_22/0.2)]" : task.assignees.length === 0 ? "border-2 border-accent" : "bg-accent"}`}
+        className={`size-2.5 rounded-full ${done ? "bg-[rgb(var(--bw-fg-rgb)/0.2)]" : task.assignees.length === 0 ? "border-2 border-accent" : "bg-accent"}`}
         aria-hidden="true"
       />
       <div className="flex min-w-0 flex-col gap-[3px]">
@@ -163,7 +163,7 @@ function TaskRow({
             <span className="text-xs font-semibold text-muted">Task</span>
           ))}
         <span
-          className={`text-[15px] font-semibold [overflow-wrap:anywhere] sm:truncate ${done ? "text-muted line-through decoration-[rgb(20_20_22/0.35)]" : ""}`}
+          className={`text-[15px] font-semibold [overflow-wrap:anywhere] sm:truncate ${done ? "text-muted line-through decoration-[rgb(var(--bw-fg-rgb)/0.35)]" : ""}`}
         >
           <span className="mr-1.5 font-medium text-muted tabular-nums">#{task.number}</span>
           {task.title}
@@ -172,7 +172,7 @@ function TaskRow({
           <span className="flex flex-wrap gap-1.5">
             {task.dueOn && (
               <span
-                className={`inline-flex h-6 items-center rounded-full px-2 text-xs font-semibold ${task.overdue ? "bg-[rgb(242_84_45/0.14)] text-accent-ink" : "bg-[rgb(20_20_22/0.06)] text-muted"}`}
+                className={`inline-flex h-6 items-center rounded-full px-2 text-xs font-semibold ${task.overdue ? "bg-[rgb(var(--bw-bad-rgb)/0.14)] text-bad" : "bg-[rgb(var(--bw-fg-rgb)/0.06)] text-muted"}`}
                 suppressHydrationWarning
               >
                 {task.overdue ? "Overdue · due " : "Due "}
@@ -180,7 +180,7 @@ function TaskRow({
               </span>
             )}
             {task.status === "in_review" && (
-              <span className="inline-flex h-6 items-center rounded-full bg-[rgb(120_170_230/0.22)] px-2 text-xs font-semibold text-[#1F4E86]">
+              <span className="inline-flex h-6 items-center rounded-full bg-[rgb(var(--bw-fg-rgb)/0.07)] px-2 text-xs font-semibold text-ink">
                 In review{task.reviewer ? ` · ${task.reviewer.name}` : ""}
               </span>
             )}
@@ -296,9 +296,9 @@ function AssignMenu({ task, people }: { task: TaskItem; people: ReadonlyArray<Pe
               >
                 <span
                   aria-hidden="true"
-                  className={`grid size-5 flex-none place-items-center rounded-full border ${checked ? "border-ink bg-ink" : "border-[rgb(20_20_22/0.25)]"}`}
+                  className={`grid size-5 flex-none place-items-center rounded-full border ${checked ? "border-ink bg-ink" : "border-[rgb(var(--bw-fg-rgb)/0.25)]"}`}
                 >
-                  {checked && <Icon name="check" size={12} color="#FFFFFF" />}
+                  {checked && <Icon name="check" size={12} color="var(--bw-on-ink)" />}
                 </span>
                 <span className="truncate">{person.name}</span>
               </MenuCheckboxItem>
@@ -333,7 +333,7 @@ export function AddTask({
 
   return (
     <form
-      className="glass flex items-center gap-2 rounded-[26px] py-1.5 pr-1.5 pl-5"
+      className="glass flex items-center gap-2 rounded-[20px] py-1.5 pr-1.5 pl-5"
       onSubmit={(event) => {
         event.preventDefault();
         const trimmed = title.trim();
@@ -368,10 +368,10 @@ export function AddTask({
         aria-label="Due on (optional)"
         value={dueOn}
         onChange={(event) => setDueOn(event.target.value)}
-        className="h-10 rounded-[18px] border-0 bg-[rgb(20_20_22/0.05)] px-3 text-[14px] text-muted max-sm:w-[44px]"
+        className="h-10 rounded-[14px] border-0 bg-[rgb(var(--bw-fg-rgb)/0.05)] px-3 text-[14px] text-muted max-sm:w-[44px]"
       />
       {create.isError ? (
-        <span role="alert" className="text-[13px] font-medium text-accent-ink">
+        <span role="alert" className="text-[13px] font-medium text-bad">
           Could not add it. Try again.
         </span>
       ) : (
@@ -383,7 +383,7 @@ export function AddTask({
         aria-label="Add task"
         disabled={create.isPending || !title.trim()}
       >
-        <Icon name="plus" size={20} color="#FFFFFF" />
+        <Icon name="plus" size={20} color="var(--bw-on-ink)" />
       </button>
     </form>
   );

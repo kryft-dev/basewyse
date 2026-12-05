@@ -20,10 +20,11 @@ import { SubmitButton } from "./submit-button.tsx";
 type Overview = Awaited<ReturnType<ApiClient["sales"]["overview"]>>;
 type Commission = Awaited<ReturnType<ApiClient["commission"]["overview"]>>;
 
-const WON = "#2BA36B";
-const PIPE = "#F5B83D";
-const OUT = "#F2542D";
-const IN = "#5B8FD0";
+// Monochrome: what is won or written by us is ink; what is pending or came back is a lighter ink.
+const WON = "var(--bw-ink)";
+const PIPE = "rgb(var(--bw-fg-rgb) / 0.3)";
+const OUT = "var(--bw-ink)";
+const IN = "rgb(var(--bw-fg-rgb) / 0.3)";
 
 export function Card({
   title,
@@ -52,7 +53,7 @@ export function Card({
 
 function Empty({ children }: { children: ReactNode }) {
   return (
-    <p className="m-0 rounded-[20px] bg-[rgb(20_20_22/0.04)] px-5 py-6 text-center text-[15px] text-muted">
+    <p className="m-0 rounded-[16px] bg-[rgb(var(--bw-fg-rgb)/0.04)] px-5 py-6 text-center text-[15px] text-muted">
       {children}
     </p>
   );
@@ -81,7 +82,7 @@ function Bar({
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 sm:grid-cols-[minmax(96px,160px)_minmax(0,1fr)_auto]">
       <span className="truncate text-[14px] font-semibold">{label}</span>
-      <span className="col-span-2 row-start-2 h-3.5 overflow-hidden rounded-full bg-[rgb(20_20_22/0.06)] sm:col-span-1 sm:row-start-auto">
+      <span className="col-span-2 row-start-2 h-3.5 overflow-hidden rounded-full bg-[rgb(var(--bw-fg-rgb)/0.06)] sm:col-span-1 sm:row-start-auto">
         <span
           className="block h-full rounded-full"
           style={{
@@ -116,7 +117,7 @@ export function SalesOverviewPanel({ canSeeCommission }: { canSeeCommission: boo
   return (
     <div className="flex flex-col gap-4">
       {data.missingRates.length > 0 && (
-        <p className="m-0 rounded-[18px] bg-[rgb(242_84_45/0.1)] px-4 py-3 text-[14px] text-accent-ink">
+        <p className="m-0 rounded-[14px] bg-[rgb(var(--bw-bad-rgb)/0.1)] px-4 py-3 text-[14px] text-bad">
           No exchange rate yet for {data.missingRates.join(", ")}: deals in it count as nothing
           here. Set one under Finance.
         </p>
@@ -201,7 +202,7 @@ function ForecastCard({ overview }: { overview: Overview }) {
           <span>
             <span className="text-muted">Forecast gap </span>
             <strong
-              className={`tabular-nums ${target.forecastMinor >= target.targetMinor ? "text-[#1E7A4F]" : "text-accent-ink"}`}
+              className={`tabular-nums ${target.forecastMinor >= target.targetMinor ? "text-good" : "text-bad"}`}
               suppressHydrationWarning
             >
               {money(Math.max(0, target.targetMinor - target.forecastMinor), c)}
@@ -212,7 +213,7 @@ function ForecastCard({ overview }: { overview: Overview }) {
       <div
         role="img"
         aria-label={`Received ${money(target.actualMinor, c)}, weighted pipeline ${money(pipeline, c)}${target.targetMinor === null ? "" : `, target ${money(target.targetMinor, c)}`}.`}
-        className="relative h-7 w-full overflow-hidden rounded-full bg-[rgb(20_20_22/0.06)]"
+        className="relative h-7 w-full overflow-hidden rounded-full bg-[rgb(var(--bw-fg-rgb)/0.06)]"
       >
         <span
           className="absolute inset-y-0 left-0 rounded-full"
@@ -232,7 +233,7 @@ function ForecastCard({ overview }: { overview: Overview }) {
       <div className="flex flex-wrap gap-4 text-[13px] text-muted">
         <Key color={WON} label="Received, gross" />
         <Key color={PIPE} label="Open deals closing this year, weighted" />
-        {target.targetMinor !== null && <Key color="#141416" label="Target" />}
+        {target.targetMinor !== null && <Key color="var(--bw-ink)" label="Target" />}
       </div>
       <TargetChart
         months={target.months}
@@ -289,12 +290,12 @@ function FunnelCard({ overview }: { overview: Overview }) {
 
 const toneColor = (stage: { kind: string; probability: number }) =>
   stage.kind === "won"
-    ? WON
+    ? "rgb(var(--bw-good-rgb))"
     : stage.probability >= 50
-      ? OUT
+      ? "var(--bw-ink)"
       : stage.probability >= 15
-        ? IN
-        : "rgb(20 20 22 / 0.3)";
+        ? "rgb(var(--bw-fg-rgb) / 0.45)"
+        : "rgb(var(--bw-fg-rgb) / 0.22)";
 
 function SourcesCard({ overview }: { overview: Overview }) {
   const c = overview.currency;
@@ -350,7 +351,7 @@ function OutreachCard({ overview }: { overview: Overview }) {
               <span
                 key={one.day}
                 title={`${one.day}: ${one.count}`}
-                className="flex-1 rounded-full bg-[rgb(242_84_45/0.7)]"
+                className="flex-1 rounded-full bg-[rgb(var(--bw-fg-rgb)/0.7)]"
                 style={{
                   height: `${Math.max(6, (one.count / peak) * 100)}%`,
                   opacity: one.count === 0 ? 0.18 : 1,
@@ -365,7 +366,7 @@ function OutreachCard({ overview }: { overview: Overview }) {
                 className="grid grid-cols-[minmax(96px,160px)_minmax(0,1fr)_auto] items-center gap-3"
               >
                 <span className="truncate text-[14px] font-semibold">{one.member.name}</span>
-                <span className="flex h-3.5 overflow-hidden rounded-full bg-[rgb(20_20_22/0.06)]">
+                <span className="flex h-3.5 overflow-hidden rounded-full bg-[rgb(var(--bw-fg-rgb)/0.06)]">
                   <span
                     style={{ width: `${(one.out / max) * 100}%`, background: OUT }}
                     className="h-full rounded-l-full"
@@ -427,7 +428,7 @@ function ReasonsCard({ overview }: { overview: Overview }) {
                   label={one.name}
                   value={one.count}
                   max={max}
-                  color="rgb(20 20 22 / 0.35)"
+                  color="rgb(var(--bw-fg-rgb) / 0.35)"
                   text={String(one.count)}
                 />
               ))}
@@ -481,7 +482,7 @@ function DocumentsCard({ overview }: { overview: Overview }) {
                   .map((one) => (
                     <span
                       key={one.status}
-                      className={`inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold ${one.status === "executed" ? "bg-[rgb(43_163_107/0.14)] text-[#1E7A4F]" : "bg-[rgb(20_20_22/0.06)] text-ink"}`}
+                      className={`inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold ${one.status === "executed" ? "bg-[rgb(var(--bw-good-rgb)/0.14)] text-good" : "bg-[rgb(var(--bw-fg-rgb)/0.06)] text-ink"}`}
                     >
                       {STATUS_WORDS.get(one.status) ?? one.status}
                       <span className="tabular-nums">{one.count}</span>
@@ -540,7 +541,7 @@ function CommissionTable({ data }: { data: Commission }) {
                 </span>
               )}
             </td>
-            <td className="py-2 text-right text-[#1E7A4F] tabular-nums" suppressHydrationWarning>
+            <td className="py-2 text-right text-good tabular-nums" suppressHydrationWarning>
               {money(one.earnedMinor, data.currency)}
             </td>
             <td className="py-2 text-right tabular-nums" suppressHydrationWarning>
@@ -607,7 +608,7 @@ export function CommissionPanel() {
               {(rules.data?.rules ?? []).map((rule) => (
                 <li
                   key={rule.id}
-                  className="rounded-[18px] bg-[rgb(255_255_255/0.6)] px-4 py-3 text-[14px]"
+                  className="rounded-[14px] bg-[rgb(var(--bw-hi-rgb)/0.6)] px-4 py-3 text-[14px]"
                 >
                   <div className="flex flex-wrap items-center gap-2">
                     <strong>{rule.member.name}</strong>
@@ -683,7 +684,7 @@ export function CommissionPanel() {
                     </td>
                     <td className="py-2 text-right tabular-nums">{line.basisPoints / 100}%</td>
                     <td
-                      className={`py-2 text-right font-semibold tabular-nums ${line.attributed ? "text-[#1E7A4F]" : "text-muted"}`}
+                      className={`py-2 text-right font-semibold tabular-nums ${line.attributed ? "text-good" : "text-muted"}`}
                       suppressHydrationWarning
                     >
                       {formatMoney(line.amountMinor, data.currency)}

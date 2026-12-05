@@ -88,7 +88,7 @@ function PortalInvoice() {
           <div key={one.label} className="glass glass-card flex flex-col gap-1 px-5 py-4">
             <span className="text-[13px] font-semibold text-muted">{one.label}</span>
             <span
-              className={`text-[24px] font-bold tracking-[-0.02em] tabular-nums ${one.strong && invoice.dueMinor > 0 ? "text-accent-ink" : ""}`}
+              className={`text-[24px] font-bold tracking-[-0.02em] tabular-nums ${one.strong && invoice.dueMinor > 0 ? "text-bad" : ""}`}
               suppressHydrationWarning
             >
               {one.value}

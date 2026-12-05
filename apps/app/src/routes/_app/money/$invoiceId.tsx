@@ -183,7 +183,7 @@ function Totals({ invoice }: { invoice: Page }) {
         <div key={label} className="flex flex-col gap-1">
           <span className="text-sm font-semibold text-muted">{label}</span>
           <span
-            className={`text-[26px] leading-tight font-bold tracking-[-0.02em] tabular-nums ${hot ? "text-accent-ink" : ""}`}
+            className={`text-[26px] leading-tight font-bold tracking-[-0.02em] tabular-nums ${hot ? "text-bad" : ""}`}
             suppressHydrationWarning
           >
             {value}
@@ -203,7 +203,7 @@ function Totals({ invoice }: { invoice: Page }) {
           <>
             <dt className="text-muted">Due</dt>
             <dd
-              className={`m-0 font-medium ${invoice.overdue ? "text-accent-ink" : ""}`}
+              className={`m-0 font-medium ${invoice.overdue ? "text-bad" : ""}`}
               suppressHydrationWarning
             >
               {formatDay(invoice.dueOn)}
@@ -347,9 +347,9 @@ function Payments({ invoice }: { invoice: Page }) {
           >
             <span
               aria-hidden="true"
-              className="grid size-9 flex-none place-items-center rounded-full bg-[rgb(43_163_107/0.16)]"
+              className="grid size-9 flex-none place-items-center rounded-full bg-[rgb(var(--bw-good-rgb)/0.16)]"
             >
-              <Icon name="check" size={16} color="#1E7A4F" />
+              <Icon name="check" size={16} color="var(--bw-good-ink)" />
             </span>
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="text-[15px] font-semibold" suppressHydrationWarning>
@@ -365,7 +365,7 @@ function Payments({ invoice }: { invoice: Page }) {
             {one.legs.length > 0 && (
               <ol
                 aria-label="Route"
-                className="m-0 mt-2 flex w-full list-none flex-col gap-1 rounded-[18px] bg-[rgb(20_20_22/0.04)] p-3 text-sm"
+                className="m-0 mt-2 flex w-full list-none flex-col gap-1 rounded-[14px] bg-[rgb(var(--bw-fg-rgb)/0.04)] p-3 text-sm"
               >
                 <li className="flex justify-between gap-3">
                   <span className="font-semibold">Client paid</span>
@@ -434,7 +434,7 @@ function Ledger({ invoice }: { invoice: Page }) {
                 {formatDay(entry.postedOn)}
               </span>
               {entry.reversesId && (
-                <span className="rounded-full bg-[rgb(20_20_22/0.07)] px-2 py-0.5 text-xs font-semibold">
+                <span className="rounded-full bg-[rgb(var(--bw-fg-rgb)/0.07)] px-2 py-0.5 text-xs font-semibold">
                   Reversal
                 </span>
               )}

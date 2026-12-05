@@ -21,14 +21,14 @@ import { SubmitButton } from "#/components/submit-button.tsx";
 import { orpc } from "#/lib/orpc.ts";
 
 const statusTones: Record<DocumentStatus, string> = {
-  draft: "bg-[rgb(20_20_22/0.07)] text-ink",
-  in_review: "bg-[rgb(232_170_20/0.18)] text-[#7A5600]",
-  sent: "bg-[rgb(46_110_230/0.14)] text-[#1D4FB0]",
-  partly_signed: "bg-[rgb(46_110_230/0.14)] text-[#1D4FB0]",
-  executed: "bg-[rgb(43_163_107/0.16)] text-[#1E7A4F]",
-  superseded: "bg-[rgb(20_20_22/0.07)] text-muted",
-  void: "bg-[rgb(20_20_22/0.07)] text-muted line-through",
-  expired: "bg-[rgb(20_20_22/0.07)] text-muted",
+  draft: "bg-[rgb(var(--bw-fg-rgb)/0.07)] text-ink",
+  in_review: "bg-[rgb(var(--bw-wait-rgb)/0.18)] text-wait",
+  sent: "bg-[rgb(var(--bw-fg-rgb)/0.07)] text-ink",
+  partly_signed: "bg-[rgb(var(--bw-fg-rgb)/0.07)] text-ink",
+  executed: "bg-[rgb(var(--bw-good-rgb)/0.16)] text-good",
+  superseded: "bg-[rgb(var(--bw-fg-rgb)/0.07)] text-muted",
+  void: "bg-[rgb(var(--bw-fg-rgb)/0.07)] text-muted line-through",
+  expired: "bg-[rgb(var(--bw-fg-rgb)/0.07)] text-muted",
 };
 
 export function DocumentStatusPill({ status }: { status: DocumentStatus }) {
@@ -42,9 +42,9 @@ export function DocumentStatusPill({ status }: { status: DocumentStatus }) {
 }
 
 const flagColours: Record<ReviewFlag, string> = {
-  green: "#2BA36B",
-  yellow: "#E8AA14",
-  red: "#E5484D",
+  green: "rgb(var(--bw-good-rgb))",
+  yellow: "rgb(var(--bw-wait-rgb))",
+  red: "rgb(var(--bw-bad-rgb))",
 };
 
 /** The review flag as a dot with its word, or nothing. */
@@ -230,7 +230,7 @@ export function FieldsForm({
             return (
               <div key={field.key}>
                 <span className="label">{field.label}</span>
-                <p className="m-0 flex min-h-12 items-center rounded-[var(--bw-radius-control)] bg-[rgb(20_20_22/0.04)] px-4 text-[15px] text-muted">
+                <p className="m-0 flex min-h-12 items-center rounded-[var(--bw-radius-control)] bg-[rgb(var(--bw-fg-rgb)/0.04)] px-4 text-[15px] text-muted">
                   {facts?.[field.fact ?? field.key] || "From Records → Legal profile"}
                 </p>
               </div>
@@ -263,7 +263,7 @@ export function PdfFrame({ path, title }: { path: string | undefined; title: str
           title={title}
           src={path}
           referrerPolicy="no-referrer"
-          className="min-h-[640px] w-full flex-1 rounded-[22px] border-0 bg-white"
+          className="min-h-[640px] w-full flex-1 rounded-[14px] border-0 bg-surface"
         />
       ) : (
         <div className="grid flex-1 place-items-center text-[15px] text-muted">
@@ -279,7 +279,7 @@ export function Hash({ value }: { value: string }) {
   return (
     <code
       title={value}
-      className="rounded-[10px] bg-[rgb(20_20_22/0.05)] px-2 py-0.5 font-mono text-[12px] text-muted"
+      className="rounded-[10px] bg-[rgb(var(--bw-fg-rgb)/0.05)] px-2 py-0.5 font-mono text-[12px] text-muted"
     >
       {value.slice(0, 12)}…{value.slice(-6)}
     </code>

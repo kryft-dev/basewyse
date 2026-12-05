@@ -35,7 +35,7 @@ function InboxPage() {
     <>
       <header className="flex flex-wrap items-center gap-3">
         <h1 className="m-0 text-[34px] font-bold tracking-[-0.03em]">Inbox</h1>
-        <div className="glass ml-2 flex rounded-[20px] p-1" role="tablist" aria-label="Inbox">
+        <div className="glass ml-2 flex rounded-[16px] p-1" role="tablist" aria-label="Inbox">
           <Segment
             selected={view === "needs-you"}
             onSelect={() => setView("needs-you")}
@@ -115,7 +115,7 @@ function Segment({
       role="tab"
       aria-selected={selected}
       onClick={onSelect}
-      className={`inline-flex h-8 cursor-pointer items-center rounded-[16px] border-0 px-3.5 font-[inherit] text-sm font-semibold text-ink ${selected ? "bg-white shadow-[0_2px_8px_rgb(20_20_22/0.1)]" : "bg-transparent text-muted hover:text-ink"}`}
+      className={`inline-flex h-8 cursor-pointer items-center rounded-[12px] border-0 px-3.5 font-[inherit] text-sm font-semibold text-ink ${selected ? "bg-surface shadow-[0_2px_8px_rgb(var(--bw-fg-rgb)/0.1)]" : "bg-transparent text-muted hover:text-ink"}`}
     >
       {label}
     </button>

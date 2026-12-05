@@ -2,50 +2,98 @@
 @import "@fontsource-variable/geist";
 
 /*
- * Liquid Glass (ADR 0013). Frosted panels float over a soft orange and blue field.
- * Every colour and radius is a variable, so a white-labelled instance can swap the accent.
+ * Liquid Glass, toned down and monochrome (ADR 0013, docs/decisions/2026-12-05-glass-mono-look.md).
+ * Glass is for the sidebar, bars, popovers and sheets; cards are almost solid. Ink and white do the
+ * work of an accent and swap places in dark mode. Colour is only for status: good, wait, bad.
+ * Every colour and radius is a variable, so dark mode and a white-labelled accent swap them.
+ * Colours used with an opacity are RGB channels (--bw-*-rgb), for rgb(var(--bw-fg-rgb) / 0.1).
  * No sharp corners anywhere.
  */
 :root {
-  --bw-ink: #141416;
+  color-scheme: light;
+  /* Foreground: text, lines and every ink-tinted fill. */
+  --bw-fg-rgb: 20 20 22;
+  /* Raised: highlights and near-solid surfaces, white in light mode. */
+  --bw-hi-rgb: 255 255 255;
+  --bw-ink: rgb(var(--bw-fg-rgb));
+  --bw-on-ink: #ffffff;
+  --bw-surface: #ffffff;
   --bw-paper: #f6f5f1;
-  --bw-accent: #f2542d;
-  --bw-accent-ink: #c2361a;
-  --bw-accent-glow: rgb(242 84 45 / 0.32);
-  /* Ink on the accent: white on #F2542D is too faint to read (about 3.4:1). */
-  --bw-on-accent: var(--bw-ink);
-  --bw-muted: rgb(20 20 22 / 0.64);
-  --bw-line: rgb(20 20 22 / 0.1);
-  --bw-field: #eeeef1;
+
+  /* The accent is ink unless a white-labelled workspace sets its own (lib/brand.ts). */
+  --bw-accent: var(--bw-ink);
+  --bw-on-accent: var(--bw-on-ink);
+  --bw-accent-ink: var(--bw-ink);
+  --bw-accent-glow: rgb(var(--bw-fg-rgb) / 0.18);
+
+  /* Status, the only colour: done or paid, waiting or needing approval, overdue or failed. */
+  --bw-good-rgb: 43 163 107;
+  --bw-good-ink: #1d7a4e;
+  --bw-wait-rgb: 232 170 20;
+  --bw-wait-ink: #7a5600;
+  --bw-bad-rgb: 229 72 77;
+  --bw-bad-ink: #b42318;
+
+  --bw-muted: rgb(var(--bw-fg-rgb) / 0.6);
+  --bw-line: rgb(var(--bw-fg-rgb) / 0.1);
+  --bw-field: #e9eaee;
   --bw-field-image:
-    radial-gradient(40% 50% at 12% 10%, rgb(242 84 45 / 0.38), transparent 70%),
-    radial-gradient(45% 45% at 92% 18%, rgb(255 177 120 / 0.45), transparent 70%),
-    radial-gradient(50% 50% at 70% 95%, rgb(120 170 230 / 0.35), transparent 70%);
+    radial-gradient(45% 55% at 6% 0%, rgb(255 255 255 / 0.95), transparent 70%),
+    radial-gradient(40% 50% at 100% 25%, rgb(176 184 200 / 0.55), transparent 70%),
+    radial-gradient(55% 50% at 55% 110%, rgb(205 208 216 / 0.9), transparent 70%);
 
-  --bw-glass: rgb(255 255 255 / 0.52);
-  --bw-glass-strong: rgb(255 255 255 / 0.72);
-  --bw-glass-solid: rgb(255 255 255 / 0.88);
-  --bw-glass-border: rgb(255 255 255 / 0.75);
-  --bw-glass-blur: blur(24px) saturate(180%);
-  --bw-glass-shadow: 0 10px 30px rgb(20 20 22 / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.95);
+  --bw-glass: rgb(255 255 255 / 0.5);
+  --bw-glass-strong: rgb(255 255 255 / 0.78);
+  --bw-glass-solid: rgb(255 255 255 / 0.9);
+  --bw-glass-border: rgb(255 255 255 / 0.85);
+  --bw-glass-blur: blur(28px) saturate(160%);
+  --bw-glass-shadow: 0 6px 24px rgb(20 20 22 / 0.06), inset 0 1px 0 rgb(255 255 255 / 0.9);
   --bw-control-shadow: 0 1px 2px rgb(20 20 22 / 0.06);
-  --bw-focus: 0 0 0 3px rgb(255 255 255 / 0.9), 0 0 0 5px var(--bw-ink);
+  --bw-selected: rgb(255 255 255 / 0.9);
+  --bw-selected-shadow: 0 2px 8px rgb(20 20 22 / 0.08), inset 0 1px 0 #ffffff;
+  --bw-focus: 0 0 0 2px var(--bw-field), 0 0 0 4px var(--bw-ink);
 
-  --bw-radius-panel: 32px;
-  --bw-radius-card: 28px;
-  --bw-radius-control: 22px;
-  --bw-radius-small: 16px;
+  --bw-radius-panel: 22px;
+  --bw-radius-card: 20px;
+  --bw-radius-control: 12px;
+  --bw-radius-small: 10px;
 
   --bw-font: "Geist Variable", "Geist", ui-sans-serif, system-ui, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bw-fg-rgb: 238 238 240;
+    --bw-hi-rgb: 46 46 54;
+    --bw-on-ink: #141416;
+    --bw-surface: #1c1c21;
+    --bw-good-ink: #4cc38a;
+    --bw-wait-ink: #e8b54d;
+    --bw-bad-ink: #f07a6e;
+    --bw-field: #0e0e11;
+    --bw-field-image:
+      radial-gradient(45% 55% at 6% 0%, rgb(120 124 140 / 0.22), transparent 70%),
+      radial-gradient(40% 50% at 100% 30%, rgb(90 96 120 / 0.2), transparent 70%),
+      radial-gradient(55% 50% at 55% 110%, rgb(60 62 74 / 0.35), transparent 70%);
+    --bw-glass: rgb(255 255 255 / 0.05);
+    --bw-glass-strong: rgb(40 40 47 / 0.82);
+    --bw-glass-solid: rgb(30 30 36 / 0.92);
+    --bw-glass-border: rgb(255 255 255 / 0.1);
+    --bw-glass-shadow: 0 8px 30px rgb(0 0 0 / 0.35), inset 0 1px 0 rgb(255 255 255 / 0.06);
+    --bw-control-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+    --bw-selected: rgb(255 255 255 / 0.1);
+    --bw-selected-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08);
+  }
 }
 
 /* Reduced transparency: solid panels, no blur (ADR 0013). */
 @media (prefers-reduced-transparency: reduce) {
   :root {
-    --bw-glass: #ffffff;
-    --bw-glass-strong: #ffffff;
-    --bw-glass-solid: #ffffff;
-    --bw-glass-border: rgb(20 20 22 / 0.12);
+    --bw-glass: var(--bw-surface);
+    --bw-glass-strong: var(--bw-surface);
+    --bw-glass-solid: var(--bw-surface);
+    --bw-glass-border: rgb(var(--bw-fg-rgb) / 0.12);
     --bw-glass-blur: none;
     --bw-field-image: none;
   }
@@ -53,21 +101,27 @@
 
 @media (prefers-contrast: more) {
   :root {
-    --bw-muted: rgb(20 20 22 / 0.85);
-    --bw-line: rgb(20 20 22 / 0.35);
-    --bw-glass: rgb(255 255 255 / 0.92);
-    --bw-glass-strong: #ffffff;
-    --bw-glass-border: rgb(20 20 22 / 0.4);
+    --bw-muted: rgb(var(--bw-fg-rgb) / 0.85);
+    --bw-line: rgb(var(--bw-fg-rgb) / 0.35);
+    --bw-glass: var(--bw-surface);
+    --bw-glass-strong: var(--bw-surface);
+    --bw-glass-border: rgb(var(--bw-fg-rgb) / 0.4);
   }
 }
 
 @theme inline {
   --font-sans: var(--bw-font);
   --color-ink: var(--bw-ink);
+  --color-on-ink: var(--bw-on-ink);
+  --color-surface: var(--bw-surface);
   --color-accent: var(--bw-accent);
+  --color-on-accent: var(--bw-on-accent);
   --color-accent-ink: var(--bw-accent-ink);
   --color-muted: var(--bw-muted);
   --color-line: var(--bw-line);
+  --color-good: var(--bw-good-ink);
+  --color-wait: var(--bw-wait-ink);
+  --color-bad: var(--bw-bad-ink);
 }
 
 * {
@@ -114,12 +168,12 @@ body {
     align-items: center;
     justify-content: center;
     gap: 8px;
-    height: 44px;
-    padding: 0 20px;
+    height: 40px;
+    padding: 0 16px;
     border-radius: var(--bw-radius-control);
     border: 0;
     font: inherit;
-    font-size: 15px;
+    font-size: 14px;
     font-weight: 600;
     cursor: pointer;
     transition:
@@ -153,7 +207,7 @@ body {
   }
   .btn-ink {
     background: var(--bw-ink);
-    color: #ffffff;
+    color: var(--bw-on-ink);
   }
   .btn-glass {
     background: var(--bw-glass-strong);
@@ -162,13 +216,13 @@ body {
     box-shadow: var(--bw-control-shadow);
   }
   .btn-small {
-    height: 38px;
-    padding: 0 18px;
-    border-radius: 19px;
-    font-size: 14px;
+    height: 34px;
+    padding: 0 14px;
+    border-radius: 10px;
+    font-size: 13.5px;
   }
   .btn-round {
-    width: 44px;
+    width: 40px;
     padding: 0;
     border-radius: 50%;
   }
@@ -176,8 +230,8 @@ body {
   /* Text inputs: glass pills. */
   .control {
     width: 100%;
-    height: 48px;
-    padding: 0 18px;
+    height: 42px;
+    padding: 0 14px;
     border-radius: var(--bw-radius-control);
     border: 1px solid var(--bw-glass-border);
     background: var(--bw-glass-solid);
@@ -190,7 +244,7 @@ body {
     color: var(--bw-muted);
   }
   .control[data-invalid] {
-    border-color: var(--bw-accent-ink);
+    border-color: var(--bw-bad-ink);
   }
 
   .label {
@@ -203,40 +257,41 @@ body {
     margin: 8px 0 0 4px;
     font-size: 13px;
     font-weight: 500;
-    color: var(--bw-accent-ink);
+    color: var(--bw-bad-ink);
   }
 
   .nav-link {
     display: flex;
     align-items: center;
     gap: 10px;
-    height: 38px;
-    padding: 0 12px;
-    border-radius: 19px;
+    height: 34px;
+    padding: 0 10px;
+    border-radius: var(--bw-radius-control);
     font-size: 14px;
     font-weight: 500;
-    color: var(--bw-ink);
+    color: var(--bw-muted);
     text-decoration: none;
   }
   .nav-link[aria-current="page"] {
     font-weight: 600;
-    background: rgb(255 255 255 / 0.85);
-    box-shadow: 0 2px 8px rgb(20 20 22 / 0.08);
+    color: var(--bw-ink);
+    background: var(--bw-selected);
+    box-shadow: var(--bw-selected-shadow);
   }
   .menu-item {
     display: flex;
     align-items: center;
     gap: 10px;
-    height: 40px;
-    padding: 0 12px;
-    border-radius: 14px;
+    height: 36px;
+    padding: 0 10px;
+    border-radius: var(--bw-radius-small);
     font-size: 14px;
     font-weight: 500;
     cursor: pointer;
     outline: none;
   }
   .menu-item[data-highlighted] {
-    background: rgb(255 255 255 / 0.85);
+    background: var(--bw-selected);
   }
   .nav-link[aria-disabled="true"] {
     color: var(--bw-muted);

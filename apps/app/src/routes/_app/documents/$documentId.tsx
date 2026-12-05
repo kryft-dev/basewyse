@@ -238,7 +238,7 @@ function Actions({ doc }: { doc: Page }) {
         </p>
       )}
       {doc.can.send && doc.review === "red" && (
-        <p className="m-0 text-[14px] font-semibold text-accent-ink">
+        <p className="m-0 text-[14px] font-semibold text-bad">
           The review flagged this red: fix it and flag it again before sending.
         </p>
       )}
@@ -272,7 +272,7 @@ function Actions({ doc }: { doc: Page }) {
       )}
       {doc.status === "executed" && doc.executedSha256 && (
         <p className="m-0 flex flex-wrap items-center gap-2 text-[14px] text-muted">
-          <Icon name="check" size={15} color="#1E7A4F" />
+          <Icon name="check" size={15} color="var(--bw-good-ink)" />
           Executed {doc.executedAt && formatWhen(doc.executedAt)} and locked. SHA-256{" "}
           <Hash value={doc.executedSha256} />
         </p>
@@ -464,12 +464,12 @@ function Checklist({ doc }: { doc: Page }) {
           <li key={`${one.partyId}-${one.key}`} className="flex items-start gap-3">
             <span
               aria-hidden="true"
-              className={`mt-0.5 grid size-6 flex-none place-items-center rounded-full ${one.satisfied ? "bg-[rgb(43_163_107/0.16)]" : "bg-[rgb(232_170_20/0.2)]"}`}
+              className={`mt-0.5 grid size-6 flex-none place-items-center rounded-full ${one.satisfied ? "bg-[rgb(var(--bw-good-rgb)/0.16)]" : "bg-[rgb(var(--bw-wait-rgb)/0.2)]"}`}
             >
               <Icon
                 name={one.satisfied ? "check" : "more"}
                 size={14}
-                color={one.satisfied ? "#1E7A4F" : "#7A5600"}
+                color={one.satisfied ? "var(--bw-good-ink)" : "var(--bw-wait-ink)"}
               />
             </span>
             <span className="flex flex-col gap-0.5 text-[15px]">
@@ -560,11 +560,11 @@ function Review({ doc }: { doc: Page }) {
       ) : (
         <ul className="m-0 flex list-none flex-col gap-3 p-0">
           {doc.comments.map((one) => (
-            <li key={one.id} className="rounded-[20px] bg-[rgb(255_255_255/0.6)] px-4 py-3">
+            <li key={one.id} className="rounded-[16px] bg-[rgb(var(--bw-hi-rgb)/0.6)] px-4 py-3">
               <span className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
                 <span className="font-semibold text-ink">{one.author}</span>
                 {one.byAgent && (
-                  <span className="rounded-full bg-[rgb(20_20_22/0.07)] px-2 py-0.5 text-[11px] font-semibold">
+                  <span className="rounded-full bg-[rgb(var(--bw-fg-rgb)/0.07)] px-2 py-0.5 text-[11px] font-semibold">
                     AI agent
                   </span>
                 )}

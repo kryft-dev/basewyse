@@ -61,7 +61,7 @@ export function BoardPanel({ me }: { me: Me }) {
     <>
       <div className="flex flex-wrap items-center gap-3">
         <span
-          className="glass inline-flex h-10 items-center rounded-[20px] px-4 text-sm font-semibold"
+          className="glass inline-flex h-10 items-center rounded-[16px] px-4 text-sm font-semibold"
           suppressHydrationWarning
         >
           {open.length} open{open.length > 0 ? ` · ${totalOf(open)}` : ""}
@@ -88,7 +88,7 @@ export function BoardPanel({ me }: { me: Me }) {
         </p>
       ) : (
         <div
-          className="-mx-1 grid flex-1 snap-x auto-cols-[minmax(248px,1fr)] grid-flow-col gap-3 overflow-x-auto px-1 pb-3 [scrollbar-color:rgb(20_20_22/0.25)_transparent] [scrollbar-width:thin]"
+          className="-mx-1 grid flex-1 snap-x auto-cols-[minmax(248px,1fr)] grid-flow-col gap-3 overflow-x-auto px-1 pb-3 [scrollbar-color:rgb(var(--bw-fg-rgb)/0.25)_transparent] [scrollbar-width:thin]"
           aria-label="Pipeline"
           role="group"
           // A drag that ends anywhere, dropped or not, clears the highlighted column.
@@ -129,7 +129,7 @@ export function BoardPanel({ me }: { me: Me }) {
                   </span>
                 </header>
                 {inStage.length === 0 ? (
-                  <p className="m-0 rounded-[20px] border border-dashed border-[rgb(20_20_22/0.14)] px-3 py-6 text-center text-[13px] text-muted">
+                  <p className="m-0 rounded-[16px] border border-dashed border-[rgb(var(--bw-fg-rgb)/0.14)] px-3 py-6 text-center text-[13px] text-muted">
                     {index === 0 ? "New deals start here." : "Drag a deal here."}
                   </p>
                 ) : (
@@ -177,7 +177,7 @@ function DealCard({ deal, onMove }: { deal: Deal; onMove: (stage: Stage) => void
         setDragging(true);
       }}
       onDragEnd={() => setDragging(false)}
-      className={`flex flex-col gap-2 rounded-[20px] border border-[var(--bw-glass-border)] bg-[rgb(255_255_255/0.82)] p-3.5 shadow-[0_2px_10px_rgb(20_20_22/0.07)] ${started ? "" : "cursor-grab active:cursor-grabbing"} ${dragging ? "opacity-50" : ""}`}
+      className={`flex flex-col gap-2 rounded-[16px] border border-[var(--bw-glass-border)] bg-[rgb(var(--bw-hi-rgb)/0.82)] p-3.5 shadow-[0_2px_10px_rgb(var(--bw-fg-rgb)/0.07)] ${started ? "" : "cursor-grab active:cursor-grabbing"} ${dragging ? "opacity-50" : ""}`}
     >
       <div className="flex items-start gap-2">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -206,7 +206,7 @@ function DealCard({ deal, onMove }: { deal: Deal; onMove: (stage: Stage) => void
       <div className="flex min-h-7 items-center gap-1.5">
         {deal.expectedCloseOn && deal.outcome === "open" && (
           <span
-            className={`inline-flex h-6 items-center rounded-full text-xs font-semibold whitespace-nowrap ${deal.overdue ? "bg-[rgb(242_84_45/0.14)] px-2 text-accent-ink" : "text-muted"}`}
+            className={`inline-flex h-6 items-center rounded-full text-xs font-semibold whitespace-nowrap ${deal.overdue ? "bg-[rgb(var(--bw-bad-rgb)/0.14)] px-2 text-bad" : "text-muted"}`}
             title={deal.overdue ? "Past its expected close date" : "Expected to close"}
             suppressHydrationWarning
           >
@@ -220,7 +220,7 @@ function DealCard({ deal, onMove }: { deal: Deal; onMove: (stage: Stage) => void
               to="/projects/$projectId"
               params={{ projectId: deal.project.id }}
               draggable={false}
-              className="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-[rgb(43_163_107/0.12)] px-2.5 py-1 text-xs font-semibold text-[#1E7A4F] no-underline"
+              className="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-[rgb(var(--bw-good-rgb)/0.12)] px-2.5 py-1 text-xs font-semibold text-good no-underline"
             >
               <Icon name="projects" size={13} />
               <span className="truncate">{deal.project.name}</span>
@@ -234,7 +234,7 @@ function DealCard({ deal, onMove }: { deal: Deal; onMove: (stage: Stage) => void
           </span>
         )}
         <span
-          className="ml-auto grid size-7 flex-none place-items-center rounded-full bg-ink text-[10px] font-semibold text-white"
+          className="ml-auto grid size-7 flex-none place-items-center rounded-full bg-ink text-[10px] font-semibold text-on-ink"
           title={deal.owner.name}
           aria-label={`Owner: ${deal.owner.name}`}
           role="img"
@@ -507,14 +507,14 @@ function NewDeal({
             Stage
           </span>
           <div
-            className="flex flex-wrap gap-1 rounded-[22px] bg-[rgb(20_20_22/0.05)] p-1"
+            className="flex flex-wrap gap-1 rounded-[14px] bg-[rgb(var(--bw-fg-rgb)/0.05)] p-1"
             role="radiogroup"
             aria-labelledby="deal-stage-label"
           >
             {openStages.map((one) => (
               <label
                 key={one.id}
-                className="flex h-10 flex-1 cursor-pointer items-center justify-center rounded-[18px] px-3 text-sm font-semibold whitespace-nowrap text-muted has-[:checked]:bg-white has-[:checked]:text-ink has-[:checked]:shadow-[0_2px_8px_rgb(20_20_22/0.1)] has-[:focus-visible]:shadow-[var(--bw-focus)]"
+                className="flex h-10 flex-1 cursor-pointer items-center justify-center rounded-[14px] px-3 text-sm font-semibold whitespace-nowrap text-muted has-[:checked]:bg-surface has-[:checked]:text-ink has-[:checked]:shadow-[0_2px_8px_rgb(var(--bw-fg-rgb)/0.1)] has-[:focus-visible]:shadow-[var(--bw-focus)]"
               >
                 <input
                   type="radio"

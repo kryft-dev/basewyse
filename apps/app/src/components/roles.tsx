@@ -26,8 +26,8 @@ export function Chip({
     <span
       className={`inline-flex h-6 items-center rounded-full px-2.5 text-xs font-semibold whitespace-nowrap ${
         tone === "accent"
-          ? "bg-[rgb(242_84_45/0.14)] text-accent-ink"
-          : "bg-white/75 text-ink shadow-[0_1px_4px_rgb(20_20_22/0.06)]"
+          ? "bg-[rgb(var(--bw-fg-rgb)/0.08)] text-ink"
+          : "bg-surface/75 text-ink shadow-[0_1px_4px_rgb(var(--bw-fg-rgb)/0.06)]"
       }`}
     >
       {children}
@@ -65,8 +65,8 @@ export function RolePicker({
             }
             className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-semibold transition-colors focus-visible:shadow-[var(--bw-focus)] focus-visible:outline-none ${
               pressed
-                ? "border-transparent bg-ink text-white"
-                : "border-[var(--bw-glass-border)] bg-white/60 text-ink hover:bg-white/85"
+                ? "border-transparent bg-ink text-on-ink"
+                : "border-[var(--bw-glass-border)] bg-surface/60 text-ink hover:bg-surface/85"
             }`}
           >
             {pressed && <Icon name="check" size={14} />}
@@ -99,12 +99,12 @@ function Toggle({
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={`relative h-6 w-10 flex-none rounded-full transition-colors focus-visible:shadow-[var(--bw-focus)] focus-visible:outline-none disabled:cursor-default ${
-        checked ? "bg-accent" : "bg-[rgb(20_20_22/0.16)]"
+        checked ? "bg-accent" : "bg-[rgb(var(--bw-fg-rgb)/0.16)]"
       } ${disabled ? "opacity-70" : "cursor-pointer"}`}
     >
       <span
         aria-hidden="true"
-        className={`absolute top-0.5 size-5 rounded-full bg-white shadow-[0_1px_3px_rgb(20_20_22/0.25)] transition-[left] ${
+        className={`absolute top-0.5 size-5 rounded-full bg-surface shadow-[0_1px_3px_rgb(var(--bw-fg-rgb)/0.25)] transition-[left] ${
           checked ? "left-[18px]" : "left-0.5"
         }`}
       />
@@ -156,7 +156,7 @@ export function RolesSection({ canManage }: { canManage: boolean }) {
                   type="button"
                   aria-expanded={open === one.id}
                   onClick={() => setOpen(open === one.id ? null : one.id)}
-                  className="flex w-full cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 rounded-[20px] px-5 py-3.5 text-left text-ink transition-colors hover:bg-white/45 focus-visible:shadow-[var(--bw-focus)] focus-visible:outline-none"
+                  className="flex w-full cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 rounded-[16px] px-5 py-3.5 text-left text-ink transition-colors hover:bg-surface/45 focus-visible:shadow-[var(--bw-focus)] focus-visible:outline-none"
                 >
                   <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
                     <span className="flex flex-wrap items-center gap-2">
@@ -214,14 +214,14 @@ function RoleEditor({ role, canManage }: { role: Role; canManage: boolean }) {
   };
 
   return (
-    <div className="flex flex-col gap-5 border-t border-line bg-white/25 px-5 pt-4 pb-5">
+    <div className="flex flex-col gap-5 border-t border-line bg-surface/25 px-5 pt-4 pb-5">
       <div className="grid gap-4 lg:grid-cols-2">
         {areas.map((area) => {
           const permissions = PERMISSIONS.filter((one) => one.area === area.key && !one.ownerOnly);
           return (
             <fieldset
               key={area.key}
-              className="m-0 flex min-w-0 flex-col gap-1 rounded-[22px] border border-[var(--bw-glass-border)] bg-white/45 p-3"
+              className="m-0 flex min-w-0 flex-col gap-1 rounded-[14px] border border-[var(--bw-glass-border)] bg-surface/45 p-3"
             >
               <legend className="sr-only">{area.label}</legend>
               <div className="flex items-center gap-2 px-1 pb-1">
@@ -235,7 +235,7 @@ function RoleEditor({ role, canManage }: { role: Role; canManage: boolean }) {
                 return (
                   <div
                     key={permission.key}
-                    className="flex items-center gap-3 rounded-[16px] px-1 py-1.5"
+                    className="flex items-center gap-3 rounded-[12px] px-1 py-1.5"
                   >
                     <span className="flex min-w-0 flex-1 flex-col">
                       <span id={id} className="text-[14px] font-medium">

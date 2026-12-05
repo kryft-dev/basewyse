@@ -45,11 +45,11 @@ export function Figure({
 }) {
   return (
     <div
-      className={`glass glass-card flex min-h-[124px] flex-col gap-1.5 px-6 py-5 ${tone === "warn" ? "shadow-[var(--bw-glass-shadow),inset_0_0_0_1.5px_rgb(242_84_45/0.45)]" : ""}`}
+      className={`glass glass-card flex min-h-[124px] flex-col gap-1.5 px-6 py-5 ${tone === "warn" ? "shadow-[var(--bw-glass-shadow),inset_0_0_0_1.5px_rgb(var(--bw-bad-rgb)/0.45)]" : ""}`}
     >
       <span className="text-sm font-semibold text-muted">{label}</span>
       <span
-        className={`text-[28px] leading-tight font-bold tracking-[-0.03em] tabular-nums [overflow-wrap:anywhere] ${tone === "good" ? "text-[#1E7A4F]" : ""}`}
+        className={`text-[28px] leading-tight font-bold tracking-[-0.03em] tabular-nums [overflow-wrap:anywhere] ${tone === "good" ? "text-good" : ""}`}
         suppressHydrationWarning
       >
         {value}
@@ -81,7 +81,7 @@ function Card({
 
 function Empty({ children }: { children: ReactNode }) {
   return (
-    <p className="m-0 rounded-[20px] bg-[rgb(20_20_22/0.04)] px-5 py-6 text-center text-[15px] text-muted">
+    <p className="m-0 rounded-[16px] bg-[rgb(var(--bw-fg-rgb)/0.04)] px-5 py-6 text-center text-[15px] text-muted">
       {children}
     </p>
   );
@@ -246,7 +246,7 @@ function TargetCard({ target }: { target: Overview["target"] }) {
         upTo={12 - target.monthsLeft}
       />
       {target.missingRate && (
-        <p className="m-0 text-[13px] text-accent-ink">
+        <p className="m-0 text-[13px] text-bad">
           Some payments could not be converted into {target.currency}: set its exchange rate on
           Ledger → Rates.
         </p>
@@ -359,7 +359,7 @@ export function StatementsPanel({ permissions }: { permissions: ReadonlyArray<st
     <div className="flex flex-col gap-4">
       <div className="glass glass-card flex flex-col gap-4 p-5">
         <div
-          className="glass flex max-w-full self-start overflow-x-auto rounded-[20px] p-1 [scrollbar-width:none]"
+          className="glass flex max-w-full self-start overflow-x-auto rounded-[16px] p-1 [scrollbar-width:none]"
           role="tablist"
           aria-label="Statement"
         >
@@ -370,7 +370,7 @@ export function StatementsPanel({ permissions }: { permissions: ReadonlyArray<st
               role="tab"
               aria-selected={kind === one.value}
               onClick={() => setKind(one.value)}
-              className={`inline-flex h-8 flex-none cursor-pointer items-center rounded-[16px] border-0 px-3.5 font-[inherit] text-sm font-semibold text-ink ${kind === one.value ? "bg-white shadow-[0_2px_8px_rgb(20_20_22/0.1)]" : "bg-transparent text-muted hover:text-ink"}`}
+              className={`inline-flex h-8 flex-none cursor-pointer items-center rounded-[12px] border-0 px-3.5 font-[inherit] text-sm font-semibold text-ink ${kind === one.value ? "bg-surface shadow-[0_2px_8px_rgb(var(--bw-fg-rgb)/0.1)]" : "bg-transparent text-muted hover:text-ink"}`}
             >
               {one.label}
             </button>
@@ -456,7 +456,7 @@ export function StatementTable({ statement }: { statement: Statement }) {
         </span>
       </header>
       {statement.hidden && (
-        <p className="m-0 mb-2 rounded-[16px] bg-[rgb(242_84_45/0.1)] px-4 py-2.5 text-[13px] text-accent-ink">
+        <p className="m-0 mb-2 rounded-[12px] bg-[rgb(var(--bw-fg-rgb)/0.06)] px-4 py-2.5 text-[13px] text-ink">
           Partner capital and draws are left out: you do not read them.
         </p>
       )}
@@ -488,7 +488,7 @@ export function StatementTable({ statement }: { statement: Statement }) {
                 </td>
               </tr>
             ))}
-            <tr className="border-t-2 border-[rgb(20_20_22/0.18)]">
+            <tr className="border-t-2 border-[rgb(var(--bw-fg-rgb)/0.18)]">
               <td className="py-2 font-semibold">Total {section.title.toLowerCase()}</td>
               <td className="py-2 text-right font-semibold tabular-nums" suppressHydrationWarning>
                 {money(section.totalMinor, c)}
@@ -501,7 +501,7 @@ export function StatementTable({ statement }: { statement: Statement }) {
             <tr key={one.label}>
               <td className="pt-3 text-[17px] font-bold">{one.label}</td>
               <td
-                className={`pt-3 text-right text-[17px] font-bold tabular-nums ${one.label === "Difference" && one.minor !== 0 ? "text-accent-ink" : ""}`}
+                className={`pt-3 text-right text-[17px] font-bold tabular-nums ${one.label === "Difference" && one.minor !== 0 ? "text-bad" : ""}`}
                 suppressHydrationWarning
               >
                 {money(one.minor, c)}
@@ -697,14 +697,12 @@ export function SpendingPanel({
                       : `from ${one.paidFrom?.path ?? "a company account"}`}
                     {one.account ? ` · ${one.account.path}` : ""}
                   </span>
-                  {one.warning && (
-                    <span className="text-[13px] text-accent-ink">{one.warning}</span>
-                  )}
+                  {one.warning && <span className="text-[13px] text-bad">{one.warning}</span>}
                 </span>
                 <span className="text-[15px] font-semibold tabular-nums" suppressHydrationWarning>
                   {formatMoney(one.totalMinor, one.currency)}
                 </span>
-                <span className="inline-flex h-6 items-center rounded-full bg-[rgb(20_20_22/0.07)] px-2.5 text-xs font-semibold">
+                <span className="inline-flex h-6 items-center rounded-full bg-[rgb(var(--bw-fg-rgb)/0.07)] px-2.5 text-xs font-semibold">
                   {expenseWords[one.status]}
                 </span>
                 {approves &&
@@ -771,7 +769,7 @@ export function SpendingPanel({
                         {one.number ? ` · ${one.number}` : ""}
                       </span>
                       <span
-                        className={`text-[13px] ${one.overdue ? "font-semibold text-accent-ink" : "text-muted"}`}
+                        className={`text-[13px] ${one.overdue ? "font-semibold text-bad" : "text-muted"}`}
                         suppressHydrationWarning
                       >
                         {one.status === "paid"
@@ -848,7 +846,7 @@ function ClaimForm({ onDone }: { onDone: () => void }) {
   const [error, setError] = useState<string | null>(null);
   return (
     <form
-      className="flex flex-col gap-4 rounded-[24px] bg-[rgb(20_20_22/0.04)] p-4"
+      className="flex flex-col gap-4 rounded-[18px] bg-[rgb(var(--bw-fg-rgb)/0.04)] p-4"
       aria-label="Claim an expense"
       onSubmit={(event) => event.preventDefault()}
     >
@@ -984,13 +982,22 @@ export function RoutesPanel() {
             label={`What ${one.route} took`}
             currency={c}
             parts={[
-              { label: "Landed", minor: one.netMinor, color: "#2BA36B" },
+              { label: "Landed", minor: one.netMinor, color: "var(--bw-ink)" },
               ...one.fees.map((fee, index) => ({
                 label: legLabel(fee.kind),
                 minor: fee.minor,
-                color: ["#F2542D", "#F28A2D", "#F5B83D", "#B5261A"][index % 4],
+                color: [
+                  "rgb(var(--bw-fg-rgb) / 0.55)",
+                  "rgb(var(--bw-fg-rgb) / 0.4)",
+                  "rgb(var(--bw-fg-rgb) / 0.28)",
+                  "rgb(var(--bw-fg-rgb) / 0.18)",
+                ][index % 4],
               })),
-              { label: "Tax withheld", minor: one.withheldMinor, color: "#7A8CA8" },
+              {
+                label: "Tax withheld",
+                minor: one.withheldMinor,
+                color: "rgb(var(--bw-fg-rgb) / 0.1)",
+              },
             ]}
           />
           {one.rates.length > 0 && (
@@ -1015,7 +1022,7 @@ const legLabel = (kind: string) =>
 
 function Mini({ label, value, note }: { label: string; value: string; note?: string }) {
   return (
-    <div className="flex flex-col rounded-[18px] bg-[rgb(20_20_22/0.04)] px-3 py-2.5">
+    <div className="flex flex-col rounded-[14px] bg-[rgb(var(--bw-fg-rgb)/0.04)] px-3 py-2.5">
       <span className="text-xs font-semibold text-muted">{label}</span>
       <span className="text-[17px] font-bold tabular-nums" suppressHydrationWarning>
         {value}
@@ -1232,12 +1239,12 @@ export function LedgerPanel({ permissions }: { permissions: ReadonlyArray<string
                     <span className="truncate text-sm font-semibold">
                       {one.path}
                       {one.sensitive && (
-                        <span className="ml-2 rounded-full bg-[rgb(20_20_22/0.08)] px-2 py-0.5 text-[11px] font-semibold">
+                        <span className="ml-2 rounded-full bg-[rgb(var(--bw-fg-rgb)/0.08)] px-2 py-0.5 text-[11px] font-semibold">
                           sensitive
                         </span>
                       )}
                       {one.receiptRequired && (
-                        <span className="ml-2 rounded-full bg-[rgb(120_170_230/0.22)] px-2 py-0.5 text-[11px] font-semibold text-[#1F4E86]">
+                        <span className="ml-2 rounded-full bg-[rgb(var(--bw-fg-rgb)/0.07)] px-2 py-0.5 text-[11px] font-semibold text-ink">
                           receipt
                         </span>
                       )}
@@ -1356,7 +1363,7 @@ export function LedgerPanel({ permissions }: { permissions: ReadonlyArray<string
                   <span className="text-[13px] text-muted">{formatDay(one.postedOn)}</span>
                   <span className="min-w-0 flex-1 truncate font-semibold">{one.memo}</span>
                   {one.missingReceipt && (
-                    <span className="rounded-full bg-[rgb(242_84_45/0.14)] px-2 py-0.5 text-[11px] font-semibold text-accent-ink">
+                    <span className="rounded-full bg-[rgb(var(--bw-wait-rgb)/0.18)] px-2 py-0.5 text-[11px] font-semibold text-wait">
                       needs a receipt
                     </span>
                   )}

@@ -1,4 +1,3 @@
-import { Button } from "@ui-sdk/react/button";
 import {
   Menu,
   MenuContent,
@@ -29,20 +28,22 @@ function initials(name: string) {
 
 export const LiveContext = createContext<LiveState>("connecting");
 
-/** Whether the realtime socket is up, for a page's header. */
+/**
+ * Says so when the realtime socket is down, in a page's header. Nothing shows while it is up or
+ * still connecting: a permanent "Live" pill told people nothing (usability session 1).
+ */
 export function LiveBadge() {
   const state = use(LiveContext);
-  const label = state === "live" ? "Live" : state === "connecting" ? "Connecting" : "Reconnecting";
+  if (state !== "offline") {
+    return null;
+  }
   return (
     <span
       className="ml-auto inline-flex items-center gap-2 text-[13px] font-medium text-muted"
       role="status"
     >
-      <span
-        aria-hidden="true"
-        className={`size-2 rounded-full ${state === "live" ? "bg-[#2BA36B]" : "bg-[rgb(20_20_22/0.3)]"}`}
-      />
-      {label}
+      <span aria-hidden="true" className="size-2 rounded-full bg-[rgb(var(--bw-wait-rgb))]" />
+      Reconnecting
     </span>
   );
 }
@@ -111,7 +112,7 @@ export function AppShell({
       <nav
         ref={compactNav}
         aria-label="Main"
-        className="glass flex max-w-full gap-1 self-start overflow-x-auto rounded-[22px] p-1 [scrollbar-width:none] md:hidden"
+        className="glass flex max-w-full gap-1 self-start overflow-x-auto rounded-[14px] p-1 [scrollbar-width:none] md:hidden"
       >
         {(
           [
@@ -148,14 +149,14 @@ export function AppShell({
         <div className="px-3 pt-1 pb-[18px]">
           <Logo width={118} />
         </div>
-        <div className="btn-glass mb-2.5 flex items-center gap-2.5 rounded-[20px] border px-2.5 py-2">
-          <span className="grid size-[30px] place-items-center rounded-full bg-ink text-xs font-semibold text-white">
+        <div className="btn-glass mb-2.5 flex items-center gap-2.5 rounded-[16px] border px-2.5 py-2">
+          <span className="grid size-[30px] place-items-center rounded-full bg-ink text-xs font-semibold text-on-ink">
             {initials(workspaceName)}
           </span>
           <span className="truncate text-sm font-semibold">{workspaceName}</span>
         </div>
         <Link to="/inbox" className="nav-link" activeProps={{ "aria-current": "page" }}>
-          <Icon name="inbox" color="var(--bw-accent)" />
+          <Icon name="inbox" />
           <span className="flex-1">Inbox</span>
           {inboxCount !== undefined && <span className="text-xs text-muted">{inboxCount}</span>}
         </Link>
@@ -228,15 +229,8 @@ export function AppShell({
             <span className="flex-1">Settings</span>
           </Link>
         )}
-        <div className="mt-auto flex items-center gap-2 px-3 pt-4">
-          <span className="min-w-0 flex-1 truncate text-sm font-medium">{userName}</span>
-          <Button
-            className="btn btn-glass btn-small btn-round !size-9"
-            aria-label="Sign out"
-            onClick={signOut}
-          >
-            <Icon name="signOut" size={16} />
-          </Button>
+        <div className="mt-auto pt-4">
+          <ProfileMenu userName={userName} workspaceName={workspaceName} onSignOut={signOut} />
         </div>
       </nav>
       <main className="flex min-w-0 flex-1 flex-col gap-5 px-1 pt-1 md:px-2 md:pt-2">
@@ -257,14 +251,14 @@ function CompactBar({
   onSignOut: () => Promise<void>;
 }) {
   return (
-    <header className="glass sticky top-4 z-10 flex items-center justify-between rounded-[26px] py-2 pr-2 pl-4 md:hidden">
+    <header className="glass sticky top-4 z-10 flex items-center justify-between rounded-[20px] py-2 pr-2 pl-4 md:hidden">
       <Logo width={104} />
       <Menu>
         <MenuTrigger
           className="btn btn-glass btn-small max-w-[60vw] gap-2 pr-3 pl-1.5"
           aria-label={`${workspaceName}: workspace menu`}
         >
-          <span className="grid size-7 flex-none place-items-center rounded-full bg-ink text-[11px] font-semibold text-white">
+          <span className="grid size-7 flex-none place-items-center rounded-full bg-ink text-[11px] font-semibold text-on-ink">
             {initials(workspaceName)}
           </span>
           <span className="truncate">{workspaceName}</span>
@@ -290,5 +284,49 @@ function CompactBar({
         </MenuContent>
       </Menu>
     </header>
+  );
+}
+
+/** The member's own menu at the foot of the sidebar: who is signed in, and signing out. */
+function ProfileMenu({
+  userName,
+  workspaceName,
+  onSignOut,
+}: {
+  userName: string;
+  workspaceName: string;
+  onSignOut: () => Promise<void>;
+}) {
+  return (
+    <Menu>
+      <MenuTrigger
+        className="flex w-full cursor-pointer items-center gap-2.5 rounded-[12px] border-0 bg-transparent p-2 text-left font-[inherit] text-ink hover:bg-[rgb(var(--bw-fg-rgb)/0.06)] focus-visible:shadow-[var(--bw-focus)] focus-visible:outline-none"
+        aria-label={`${userName}: profile menu`}
+      >
+        <span className="grid size-8 flex-none place-items-center rounded-full bg-ink text-[11px] font-semibold text-on-ink">
+          {initials(userName)}
+        </span>
+        <span className="min-w-0 flex-1 truncate text-sm font-semibold">{userName}</span>
+        <Icon name="more" size={16} />
+      </MenuTrigger>
+      <MenuContent
+        side="top"
+        align="start"
+        sideOffset={8}
+        collisionPadding={16}
+        className="glass glass-card z-20 min-w-[228px] !bg-[var(--bw-glass-solid)] p-1.5"
+      >
+        <MenuGroup>
+          <MenuGroupLabel className="px-3 pt-2 pb-1.5">
+            <span className="block truncate text-sm font-semibold">{userName}</span>
+            <span className="block truncate text-[13px] text-muted">{workspaceName}</span>
+          </MenuGroupLabel>
+          <MenuItem className="menu-item" value="sign-out" onSelect={onSignOut}>
+            <Icon name="signOut" size={16} />
+            Sign out
+          </MenuItem>
+        </MenuGroup>
+      </MenuContent>
+    </Menu>
   );
 }

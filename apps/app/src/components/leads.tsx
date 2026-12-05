@@ -51,15 +51,15 @@ export const when = (date: Date) => whenFormat.format(date);
 
 const statusWords = { open: "Open", disqualified: "Set aside", converted: "Deal" } as const;
 const statusTones = {
-  open: "bg-[rgb(120_170_230/0.22)] text-[#1F4E86]",
-  disqualified: "bg-[rgb(20_20_22/0.07)] text-muted",
-  converted: "bg-[rgb(43_163_107/0.14)] text-[#1E7A4F]",
+  open: "bg-[rgb(var(--bw-fg-rgb)/0.07)] text-ink",
+  disqualified: "bg-[rgb(var(--bw-fg-rgb)/0.07)] text-muted",
+  converted: "bg-[rgb(var(--bw-good-rgb)/0.14)] text-good",
 } as const;
 
 export function LeadStatus({ lead }: { lead: Pick<Lead, "status" | "qualified"> }) {
   return (
     <span
-      className={`inline-flex h-6 items-center rounded-full px-2.5 text-xs font-semibold whitespace-nowrap ${lead.status === "open" && lead.qualified ? "bg-[rgb(242_84_45/0.14)] text-accent-ink" : statusTones[lead.status]}`}
+      className={`inline-flex h-6 items-center rounded-full px-2.5 text-xs font-semibold whitespace-nowrap ${lead.status === "open" && lead.qualified ? "bg-[rgb(var(--bw-fg-rgb)/0.08)] text-ink" : statusTones[lead.status]}`}
     >
       {lead.status === "open" && lead.qualified ? "Qualified" : statusWords[lead.status]}
     </span>
@@ -69,7 +69,7 @@ export function LeadStatus({ lead }: { lead: Pick<Lead, "status" | "qualified"> 
 function Avatar({ name }: { name: string }) {
   return (
     <span
-      className="grid size-7 flex-none place-items-center rounded-full bg-ink text-[10px] font-semibold text-white"
+      className="grid size-7 flex-none place-items-center rounded-full bg-ink text-[10px] font-semibold text-on-ink"
       title={name}
       role="img"
       aria-label={name}
@@ -105,7 +105,7 @@ export function LeadsPanel({
   return (
     <section className="flex flex-col gap-4" aria-label="Leads">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="glass flex rounded-[20px] p-1" role="tablist" aria-label="Which leads">
+        <div className="glass flex rounded-[16px] p-1" role="tablist" aria-label="Which leads">
           {(
             [
               ["open", "Open"],
@@ -119,7 +119,7 @@ export function LeadsPanel({
               role="tab"
               aria-selected={filter === key}
               onClick={() => setFilter(key)}
-              className={`h-9 rounded-[16px] px-4 text-sm font-semibold ${filter === key ? "bg-white text-ink shadow-[0_2px_8px_rgb(20_20_22/0.1)]" : "text-muted"}`}
+              className={`h-9 rounded-[12px] px-4 text-sm font-semibold ${filter === key ? "bg-surface text-ink shadow-[0_2px_8px_rgb(var(--bw-fg-rgb)/0.1)]" : "text-muted"}`}
             >
               {label}
             </button>
@@ -151,7 +151,7 @@ export function LeadsPanel({
               <Link
                 to="/sales/leads/$leadId"
                 params={{ leadId: lead.id }}
-                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 px-5 py-4 text-ink no-underline transition-colors hover:bg-[rgb(255_255_255/0.45)]"
+                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 px-5 py-4 text-ink no-underline transition-colors hover:bg-[rgb(var(--bw-hi-rgb)/0.45)]"
               >
                 <span className="flex min-w-0 flex-col gap-[3px]">
                   <span className="truncate text-xs font-semibold text-muted">
@@ -383,7 +383,7 @@ export function TouchList({
 }) {
   if (touches.length === 0) {
     return (
-      <p className="m-0 rounded-[20px] bg-[rgb(20_20_22/0.04)] px-5 py-6 text-center text-[15px] text-muted">
+      <p className="m-0 rounded-[16px] bg-[rgb(var(--bw-fg-rgb)/0.04)] px-5 py-6 text-center text-[15px] text-muted">
         No touches logged yet.
       </p>
     );
@@ -393,11 +393,11 @@ export function TouchList({
       {touches.map((touch) => (
         <li
           key={touch.id}
-          className="flex items-start gap-3 rounded-[20px] bg-[rgb(255_255_255/0.6)] px-4 py-3"
+          className="flex items-start gap-3 rounded-[16px] bg-[rgb(var(--bw-hi-rgb)/0.6)] px-4 py-3"
         >
           <span
             aria-hidden="true"
-            className={`mt-1 grid size-7 flex-none place-items-center rounded-full ${touch.direction === "out" ? "bg-[rgb(242_84_45/0.14)] text-accent-ink" : "bg-[rgb(43_163_107/0.14)] text-[#1E7A4F]"}`}
+            className={`mt-1 grid size-7 flex-none place-items-center rounded-full ${touch.direction === "out" ? "bg-[rgb(var(--bw-fg-rgb)/0.08)] text-ink" : "bg-[rgb(var(--bw-good-rgb)/0.14)] text-good"}`}
           >
             <Icon name={touch.direction === "out" ? "send" : "inbox"} size={14} />
           </span>
@@ -484,7 +484,7 @@ export function LogTouch({
             Which way
           </span>
           <div
-            className="flex gap-1 rounded-[22px] bg-[rgb(20_20_22/0.05)] p-1"
+            className="flex gap-1 rounded-[14px] bg-[rgb(var(--bw-fg-rgb)/0.05)] p-1"
             role="radiogroup"
             aria-labelledby="touch-direction"
           >
@@ -496,7 +496,7 @@ export function LogTouch({
             ).map(([key, label]) => (
               <label
                 key={key}
-                className="flex h-10 flex-1 cursor-pointer items-center justify-center rounded-[18px] text-sm font-semibold text-muted has-[:checked]:bg-white has-[:checked]:text-ink has-[:checked]:shadow-[0_2px_8px_rgb(20_20_22/0.1)]"
+                className="flex h-10 flex-1 cursor-pointer items-center justify-center rounded-[14px] text-sm font-semibold text-muted has-[:checked]:bg-surface has-[:checked]:text-ink has-[:checked]:shadow-[0_2px_8px_rgb(var(--bw-fg-rgb)/0.1)]"
               >
                 <input
                   type="radio"
@@ -598,9 +598,12 @@ export function LeadBriefs({ briefs }: { briefs: ReadonlyArray<Brief> }) {
             <Link
               to="/sales/leads/$leadId"
               params={{ leadId: brief.lead.id }}
-              className="grid grid-cols-[12px_minmax(0,1fr)_auto] items-center gap-4 px-5 py-4 text-ink no-underline transition-colors hover:bg-[rgb(255_255_255/0.45)]"
+              className="grid grid-cols-[12px_minmax(0,1fr)_auto] items-center gap-4 px-5 py-4 text-ink no-underline transition-colors hover:bg-[rgb(var(--bw-hi-rgb)/0.45)]"
             >
-              <span aria-hidden="true" className="size-2.5 rounded-full bg-[#5B8FD0]" />
+              <span
+                aria-hidden="true"
+                className="size-2.5 rounded-full bg-[rgb(var(--bw-fg-rgb)/0.45)]"
+              />
               <span className="flex min-w-0 flex-col gap-[3px]">
                 <span className="truncate text-xs font-semibold text-muted">
                   {brief.lead.name}
