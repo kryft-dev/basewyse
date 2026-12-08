@@ -296,9 +296,16 @@ export function AppShell({
         {
           id: "deal",
           label: "New deal",
-          to: "/sales?tab=board",
+          to: "/sales/pipeline?new=1",
           icon: "deal",
-          needs: ["deal.create"],
+          needs: ["deal.manage.own"],
+        },
+        {
+          id: "lead",
+          label: "New lead",
+          to: "/sales/leads?new=1",
+          icon: "lead",
+          needs: ["lead.manage.own"],
         },
         {
           id: "invoice",
