@@ -30,6 +30,7 @@ import { Route as AppChannelsIndexRouteImport } from './routes/_app/channels/ind
 import { Route as AppChannelsChannelIdRouteImport } from './routes/_app/channels/$channelId'
 import { Route as AppClientsIndexRouteImport } from './routes/_app/clients/index'
 import { Route as AppClientsCompanyIdRouteImport } from './routes/_app/clients/$companyId'
+import { Route as AppDealsDealIdRouteImport } from './routes/_app/deals/$dealId'
 import { Route as AppDocumentsIndexRouteImport } from './routes/_app/documents/index'
 import { Route as AppDocumentsDocumentIdRouteImport } from './routes/_app/documents/$documentId'
 import { Route as AppFinanceIndexRouteImport } from './routes/_app/finance/index'
@@ -47,6 +48,7 @@ import { Route as AppProductionProjectIdRouteImport } from './routes/_app/produc
 import { Route as AppProjectsIndexRouteImport } from './routes/_app/projects/index'
 import { Route as AppProjectsProjectIdRouteImport } from './routes/_app/projects/$projectId'
 import { Route as AppSalesIndexRouteImport } from './routes/_app/sales/index'
+import { Route as AppSalesPipelineRouteImport } from './routes/_app/sales/pipeline'
 import { Route as AppTasksTaskIdRouteImport } from './routes/_app/tasks/$taskId'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiRpcSplatRouteImport } from './routes/api/rpc/$'
@@ -167,6 +169,11 @@ const AppClientsCompanyIdRoute = AppClientsCompanyIdRouteImport.update({
   path: '/clients/$companyId',
   getParentRoute: () => AppRoute,
 } as any)
+const AppDealsDealIdRoute = AppDealsDealIdRouteImport.update({
+  id: '/deals/$dealId',
+  path: '/deals/$dealId',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppDocumentsIndexRoute = AppDocumentsIndexRouteImport.update({
   id: '/documents/',
   path: '/documents/',
@@ -250,6 +257,11 @@ const AppProjectsProjectIdRoute = AppProjectsProjectIdRouteImport.update({
 const AppSalesIndexRoute = AppSalesIndexRouteImport.update({
   id: '/sales/',
   path: '/sales/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSalesPipelineRoute = AppSalesPipelineRouteImport.update({
+  id: '/sales/pipeline',
+  path: '/sales/pipeline',
   getParentRoute: () => AppRoute,
 } as any)
 const AppTasksTaskIdRoute = AppTasksTaskIdRouteImport.update({
@@ -350,6 +362,7 @@ export interface FileRoutesByFullPath {
   '/sign-in/': typeof SignInIndexRoute
   '/channels/$channelId': typeof AppChannelsChannelIdRoute
   '/clients/$companyId': typeof AppClientsCompanyIdRoute
+  '/deals/$dealId': typeof AppDealsDealIdRoute
   '/documents/$documentId': typeof AppDocumentsDocumentIdRoute
   '/finance/ledger': typeof AppFinanceLedgerRoute
   '/finance/overview': typeof AppFinanceOverviewRoute
@@ -360,6 +373,7 @@ export interface FileRoutesByFullPath {
   '/pipeline/$dealId': typeof AppPipelineDealIdRoute
   '/production/$projectId': typeof AppProductionProjectIdRoute
   '/projects/$projectId': typeof AppProjectsProjectIdRoute
+  '/sales/pipeline': typeof AppSalesPipelineRoute
   '/tasks/$taskId': typeof AppTasksTaskIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
@@ -402,6 +416,7 @@ export interface FileRoutesByTo {
   '/sign-in': typeof SignInIndexRoute
   '/channels/$channelId': typeof AppChannelsChannelIdRoute
   '/clients/$companyId': typeof AppClientsCompanyIdRoute
+  '/deals/$dealId': typeof AppDealsDealIdRoute
   '/documents/$documentId': typeof AppDocumentsDocumentIdRoute
   '/finance/ledger': typeof AppFinanceLedgerRoute
   '/finance/overview': typeof AppFinanceOverviewRoute
@@ -412,6 +427,7 @@ export interface FileRoutesByTo {
   '/pipeline/$dealId': typeof AppPipelineDealIdRoute
   '/production/$projectId': typeof AppProductionProjectIdRoute
   '/projects/$projectId': typeof AppProjectsProjectIdRoute
+  '/sales/pipeline': typeof AppSalesPipelineRoute
   '/tasks/$taskId': typeof AppTasksTaskIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
@@ -458,6 +474,7 @@ export interface FileRoutesById {
   '/sign-in/': typeof SignInIndexRoute
   '/_app/channels/$channelId': typeof AppChannelsChannelIdRoute
   '/_app/clients/$companyId': typeof AppClientsCompanyIdRoute
+  '/_app/deals/$dealId': typeof AppDealsDealIdRoute
   '/_app/documents/$documentId': typeof AppDocumentsDocumentIdRoute
   '/_app/finance/ledger': typeof AppFinanceLedgerRoute
   '/_app/finance/overview': typeof AppFinanceOverviewRoute
@@ -468,6 +485,7 @@ export interface FileRoutesById {
   '/_app/pipeline/$dealId': typeof AppPipelineDealIdRoute
   '/_app/production/$projectId': typeof AppProductionProjectIdRoute
   '/_app/projects/$projectId': typeof AppProjectsProjectIdRoute
+  '/_app/sales/pipeline': typeof AppSalesPipelineRoute
   '/_app/tasks/$taskId': typeof AppTasksTaskIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
@@ -514,6 +532,7 @@ export interface FileRouteTypes {
     | '/sign-in/'
     | '/channels/$channelId'
     | '/clients/$companyId'
+    | '/deals/$dealId'
     | '/documents/$documentId'
     | '/finance/ledger'
     | '/finance/overview'
@@ -524,6 +543,7 @@ export interface FileRouteTypes {
     | '/pipeline/$dealId'
     | '/production/$projectId'
     | '/projects/$projectId'
+    | '/sales/pipeline'
     | '/tasks/$taskId'
     | '/api/auth/$'
     | '/api/rpc/$'
@@ -566,6 +586,7 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/channels/$channelId'
     | '/clients/$companyId'
+    | '/deals/$dealId'
     | '/documents/$documentId'
     | '/finance/ledger'
     | '/finance/overview'
@@ -576,6 +597,7 @@ export interface FileRouteTypes {
     | '/pipeline/$dealId'
     | '/production/$projectId'
     | '/projects/$projectId'
+    | '/sales/pipeline'
     | '/tasks/$taskId'
     | '/api/auth/$'
     | '/api/rpc/$'
@@ -621,6 +643,7 @@ export interface FileRouteTypes {
     | '/sign-in/'
     | '/_app/channels/$channelId'
     | '/_app/clients/$companyId'
+    | '/_app/deals/$dealId'
     | '/_app/documents/$documentId'
     | '/_app/finance/ledger'
     | '/_app/finance/overview'
@@ -631,6 +654,7 @@ export interface FileRouteTypes {
     | '/_app/pipeline/$dealId'
     | '/_app/production/$projectId'
     | '/_app/projects/$projectId'
+    | '/_app/sales/pipeline'
     | '/_app/tasks/$taskId'
     | '/api/auth/$'
     | '/api/rpc/$'
@@ -824,6 +848,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppClientsCompanyIdRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/deals/$dealId': {
+      id: '/_app/deals/$dealId'
+      path: '/deals/$dealId'
+      fullPath: '/deals/$dealId'
+      preLoaderRoute: typeof AppDealsDealIdRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/documents/': {
       id: '/_app/documents/'
       path: '/documents'
@@ -941,6 +972,13 @@ declare module '@tanstack/react-router' {
       path: '/sales'
       fullPath: '/sales/'
       preLoaderRoute: typeof AppSalesIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/sales/pipeline': {
+      id: '/_app/sales/pipeline'
+      path: '/sales/pipeline'
+      fullPath: '/sales/pipeline'
+      preLoaderRoute: typeof AppSalesPipelineRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/tasks/$taskId': {
@@ -1075,6 +1113,7 @@ interface AppRouteChildren {
   AppThisWeekRoute: typeof AppThisWeekRoute
   AppUiRoute: typeof AppUiRoute
   AppClientsCompanyIdRoute: typeof AppClientsCompanyIdRoute
+  AppDealsDealIdRoute: typeof AppDealsDealIdRoute
   AppDocumentsDocumentIdRoute: typeof AppDocumentsDocumentIdRoute
   AppFinanceLedgerRoute: typeof AppFinanceLedgerRoute
   AppFinanceOverviewRoute: typeof AppFinanceOverviewRoute
@@ -1085,6 +1124,7 @@ interface AppRouteChildren {
   AppPipelineDealIdRoute: typeof AppPipelineDealIdRoute
   AppProductionProjectIdRoute: typeof AppProductionProjectIdRoute
   AppProjectsProjectIdRoute: typeof AppProjectsProjectIdRoute
+  AppSalesPipelineRoute: typeof AppSalesPipelineRoute
   AppTasksTaskIdRoute: typeof AppTasksTaskIdRoute
   AppClientsIndexRoute: typeof AppClientsIndexRoute
   AppDocumentsIndexRoute: typeof AppDocumentsIndexRoute
@@ -1109,6 +1149,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppThisWeekRoute: AppThisWeekRoute,
   AppUiRoute: AppUiRoute,
   AppClientsCompanyIdRoute: AppClientsCompanyIdRoute,
+  AppDealsDealIdRoute: AppDealsDealIdRoute,
   AppDocumentsDocumentIdRoute: AppDocumentsDocumentIdRoute,
   AppFinanceLedgerRoute: AppFinanceLedgerRoute,
   AppFinanceOverviewRoute: AppFinanceOverviewRoute,
@@ -1119,6 +1160,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppPipelineDealIdRoute: AppPipelineDealIdRoute,
   AppProductionProjectIdRoute: AppProductionProjectIdRoute,
   AppProjectsProjectIdRoute: AppProjectsProjectIdRoute,
+  AppSalesPipelineRoute: AppSalesPipelineRoute,
   AppTasksTaskIdRoute: AppTasksTaskIdRoute,
   AppClientsIndexRoute: AppClientsIndexRoute,
   AppDocumentsIndexRoute: AppDocumentsIndexRoute,
