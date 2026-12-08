@@ -387,6 +387,10 @@ describe("the board's stages", () => {
       companyName: "Oro",
       stageId: id("Replied"),
     });
+    // Each stage counts the deals in it, so the setup can say what moves when one goes.
+    const counted = (await owner.pipeline.get()).stages;
+    expect(counted.find((one) => one.id === id("Replied"))?.dealCount).toBe(1);
+    expect(counted.find((one) => one.id === id("Contacted"))?.dealCount).toBe(0);
 
     const open = [
       { id: id("Contacted"), name: "Reached out", probability: 10 },

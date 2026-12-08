@@ -788,7 +788,9 @@ async function pipelineOf(tx: Transaction) {
       kind: pipelineStage.kind,
       probability: pipelineStage.probability,
       position: pipelineStage.position,
-      dealCount: sql<number>`(select count(*)::int from ${deal} where ${deal.stageId} = ${pipelineStage.id})`,
+      // Qualified by hand: with no join Drizzle writes bare column names, which inside the
+      // subquery would both be read as the deal's.
+      dealCount: sql<number>`(select count(*)::int from ${deal} d where d.stage_id = ${pipelineStage}.id)`,
     })
     .from(pipelineStage)
     .where(isNull(pipelineStage.archivedAt))
