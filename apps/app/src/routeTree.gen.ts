@@ -62,6 +62,7 @@ import { Route as PrintLinkTokenRouteImport } from './routes/print/link/$token'
 import { Route as PrintPortalInvoiceIdRouteImport } from './routes/print/portal/$invoiceId'
 import { Route as AppFinanceInvoicesIndexRouteImport } from './routes/_app/finance/invoices/index'
 import { Route as AppFinanceInvoicesInvoiceIdRouteImport } from './routes/_app/finance/invoices/$invoiceId'
+import { Route as AppSalesLeadsIndexRouteImport } from './routes/_app/sales/leads/index'
 import { Route as AppSalesLeadsLeadIdRouteImport } from './routes/_app/sales/leads/$leadId'
 import { Route as ApiDocumentsFileTokenRouteImport } from './routes/api/documents/file/$token'
 
@@ -332,6 +333,11 @@ const AppFinanceInvoicesInvoiceIdRoute =
     path: '/finance/invoices/$invoiceId',
     getParentRoute: () => AppRoute,
   } as any)
+const AppSalesLeadsIndexRoute = AppSalesLeadsIndexRouteImport.update({
+  id: '/sales/leads/',
+  path: '/sales/leads/',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSalesLeadsLeadIdRoute = AppSalesLeadsLeadIdRouteImport.update({
   id: '/sales/leads/$leadId',
   path: '/sales/leads/$leadId',
@@ -398,6 +404,7 @@ export interface FileRoutesByFullPath {
   '/sales/leads/$leadId': typeof AppSalesLeadsLeadIdRoute
   '/api/documents/file/$token': typeof ApiDocumentsFileTokenRoute
   '/finance/invoices/': typeof AppFinanceInvoicesIndexRoute
+  '/sales/leads/': typeof AppSalesLeadsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -452,6 +459,7 @@ export interface FileRoutesByTo {
   '/sales/leads/$leadId': typeof AppSalesLeadsLeadIdRoute
   '/api/documents/file/$token': typeof ApiDocumentsFileTokenRoute
   '/finance/invoices': typeof AppFinanceInvoicesIndexRoute
+  '/sales/leads': typeof AppSalesLeadsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -510,6 +518,7 @@ export interface FileRoutesById {
   '/_app/sales/leads/$leadId': typeof AppSalesLeadsLeadIdRoute
   '/api/documents/file/$token': typeof ApiDocumentsFileTokenRoute
   '/_app/finance/invoices/': typeof AppFinanceInvoicesIndexRoute
+  '/_app/sales/leads/': typeof AppSalesLeadsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -568,6 +577,7 @@ export interface FileRouteTypes {
     | '/sales/leads/$leadId'
     | '/api/documents/file/$token'
     | '/finance/invoices/'
+    | '/sales/leads/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -622,6 +632,7 @@ export interface FileRouteTypes {
     | '/sales/leads/$leadId'
     | '/api/documents/file/$token'
     | '/finance/invoices'
+    | '/sales/leads'
   id:
     | '__root__'
     | '/'
@@ -679,6 +690,7 @@ export interface FileRouteTypes {
     | '/_app/sales/leads/$leadId'
     | '/api/documents/file/$token'
     | '/_app/finance/invoices/'
+    | '/_app/sales/leads/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -1072,6 +1084,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppFinanceInvoicesInvoiceIdRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/sales/leads/': {
+      id: '/_app/sales/leads/'
+      path: '/sales/leads'
+      fullPath: '/sales/leads/'
+      preLoaderRoute: typeof AppSalesLeadsIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/sales/leads/$leadId': {
       id: '/_app/sales/leads/$leadId'
       path: '/sales/leads/$leadId'
@@ -1137,6 +1156,7 @@ interface AppRouteChildren {
   AppFinanceInvoicesInvoiceIdRoute: typeof AppFinanceInvoicesInvoiceIdRoute
   AppSalesLeadsLeadIdRoute: typeof AppSalesLeadsLeadIdRoute
   AppFinanceInvoicesIndexRoute: typeof AppFinanceInvoicesIndexRoute
+  AppSalesLeadsIndexRoute: typeof AppSalesLeadsIndexRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -1173,6 +1193,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppFinanceInvoicesInvoiceIdRoute: AppFinanceInvoicesInvoiceIdRoute,
   AppSalesLeadsLeadIdRoute: AppSalesLeadsLeadIdRoute,
   AppFinanceInvoicesIndexRoute: AppFinanceInvoicesIndexRoute,
+  AppSalesLeadsIndexRoute: AppSalesLeadsIndexRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
