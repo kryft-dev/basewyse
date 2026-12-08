@@ -448,7 +448,7 @@ function LeadsPage() {
                       </span>
                     )}
                     <span
-                      className="w-8 text-right text-sm text-faint tabular-nums"
+                      className="w-12 text-right text-sm whitespace-nowrap text-faint tabular-nums"
                       title={`${count(lead.touchCount, "touch")}`}
                       suppressHydrationWarning
                     >

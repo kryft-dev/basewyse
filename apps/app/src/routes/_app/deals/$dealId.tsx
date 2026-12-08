@@ -294,10 +294,24 @@ function DealBody({
 function useAutosize(ref: React.RefObject<HTMLTextAreaElement | null>, value: string) {
   useEffect(() => {
     const element = ref.current;
-    if (element) {
+    if (!element) {
+      return;
+    }
+    const fit = () => {
       element.style.height = "0px";
       element.style.height = `${element.scrollHeight}px`;
-    }
+    };
+    fit();
+    // Again when the column's width changes: a phone held the other way, the rail folding away.
+    let width = element.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (element.clientWidth !== width) {
+        width = element.clientWidth;
+        fit();
+      }
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
   }, [ref, value]);
 }
 

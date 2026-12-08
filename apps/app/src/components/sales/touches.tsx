@@ -71,7 +71,9 @@ export function TouchLine({ touch, subject }: { touch: Touch; subject?: ReactNod
       </span>
       <span className={`min-w-0 flex-1 ${corrected ? "line-through opacity-70" : ""}`}>
         <b className="font-medium text-ink">{touch.member.name}</b>{" "}
-        <Glyph name={touch.direction === "out" ? "arrowUp" : "arrowDown"} size={12} />{" "}
+        <span className="inline-flex align-[-1px]">
+          <Glyph name={touch.direction === "out" ? "arrowUp" : "arrowDown"} size={12} />
+        </span>{" "}
         {touchWords(touch)}
         {subject && <> · {subject}</>}
         {touch.correctsId && " · puts right an earlier touch"}
