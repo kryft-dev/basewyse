@@ -13,7 +13,10 @@ import type { Transaction } from "@basewyse/db";
 import {
   company,
   deal,
+  dealStageLog,
+  lead,
   lostReason,
+  outreachTouch,
   membership,
   pipelineStage,
   project,
@@ -94,6 +97,10 @@ export const Deal = z.object({
   project: z.object({ id: z.uuid(), name: z.string() }).nullable(),
   /** Still open and past its expected close date. */
   overdue: z.boolean(),
+  /** The newest outreach touch the caller sees on it or on the lead it came from. */
+  lastTouchAt: z.date().nullable(),
+  /** When it reached the stage it is in. */
+  stageSince: z.date().nullable(),
   createdAt: z.date(),
   updatedAt: z.date(),
 });
@@ -111,6 +118,8 @@ const DealPage = Deal.extend({
   canStartProject: z.boolean(),
   /** The company's projects, to link a won deal to one of them. */
   companyProjects: z.array(z.object({ id: z.uuid(), name: z.string(), status: z.string() })),
+  /** Every stage it has been in, oldest first: the deal's stage history. */
+  stageHistory: z.array(z.object({ stage: StageRef, at: z.date() })),
 });
 
 /** What to do about the project when a deal is won. */
@@ -147,6 +156,8 @@ const workableBy = (caller: Caller) =>
       ? eq(deal.ownerId, caller.membership.id)
       : sql`false`;
 
+const asDate = (value: string | Date | null) => (value === null ? null : new Date(value));
+
 /** Deals matching `where` that the caller may see, with their company, owner and project. */
 export async function loadDeals(
   tx: Transaction,
@@ -177,6 +188,16 @@ export async function loadDeals(
       createdAt: deal.createdAt,
       updatedAt: deal.updatedAt,
       overdue: isOverdue,
+      // Per deal through the indexes: grouping every touch first runs into row-level security's
+      // row estimates and a nested loop (1.5 s on 800 deals against 14 ms this way).
+      lastTouchAt: sql<Date | null>`greatest(
+        (select max(t.happened_at) from ${outreachTouch} t where t.deal_id = ${deal.id}),
+        (select max(t.happened_at) from ${outreachTouch} t join ${lead} l on l.id = t.lead_id where l.deal_id = ${deal.id})
+      )`.mapWith(asDate),
+      stageSince:
+        sql<Date | null>`(select max(s.at) from ${dealStageLog} s where s.deal_id = ${deal.id} and s.stage_id = ${deal.stageId})`.mapWith(
+          asDate,
+        ),
       companyId: company.id,
       companyName: company.name,
       ownerId: deal.ownerId,
@@ -460,8 +481,21 @@ export const dealProcedures = {
               .where(eq(project.companyId, row.companyId))
               .orderBy(asc(sql`lower(${project.name})`))
           : [];
+        const stageHistory = await tx
+          .select({
+            at: dealStageLog.at,
+            id: pipelineStage.id,
+            name: pipelineStage.name,
+            kind: pipelineStage.kind,
+            probability: pipelineStage.probability,
+          })
+          .from(dealStageLog)
+          .innerJoin(pipelineStage, eq(pipelineStage.id, dealStageLog.stageId))
+          .where(eq(dealStageLog.dealId, input.id))
+          .orderBy(asc(dealStageLog.at));
         return {
           ...(await oneDeal(tx, context, input.id)),
+          stageHistory: stageHistory.map(({ at, ...stage }) => ({ stage, at })),
           canChange,
           canWin: canChange && can(context, "deal.win"),
           canLose: canChange && can(context, "deal.lose"),

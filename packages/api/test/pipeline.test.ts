@@ -52,6 +52,26 @@ describe("deals", () => {
     expect(changed).toMatchObject({ title: "App", valueMinor: 50_000 });
   });
 
+  it("says when a deal was last touched, when it reached its stage, and its stage history", async () => {
+    const { owner } = await agency();
+    const { id } = await owner.deal.create({ title: "Reel", companyName: "Tidewell" });
+    const fresh = await owner.deal.get({ id });
+    expect(fresh.lastTouchAt).toBeNull();
+    expect(fresh.stageSince).toBeInstanceOf(Date);
+    expect(fresh.stageHistory.map((one) => one.stage.name)).toEqual(["Researched"]);
+
+    const happenedAt = new Date(Date.now() - 3 * 86_400_000);
+    await owner.outreach.log({ dealId: id, channel: "email", direction: "out", happenedAt });
+    const proposal = await stageNamed(owner, "Proposal sent");
+    await owner.deal.move({ id, stageId: proposal });
+
+    const [listed] = (await owner.deal.list()).filter((one) => one.id === id);
+    expect(listed.lastTouchAt?.getTime()).toBe(happenedAt.getTime());
+    expect(listed.stageSince?.getTime()).toBeGreaterThan(happenedAt.getTime());
+    const page = await owner.deal.get({ id });
+    expect(page.stageHistory.map((one) => one.stage.name)).toEqual(["Researched", "Proposal sent"]);
+  });
+
   it("loses a deal only with a reason, and moving it back opens it again", async () => {
     const { owner } = await agency();
     const { id } = await owner.deal.create({ title: "Rebrand", companyName: "Acme" });
