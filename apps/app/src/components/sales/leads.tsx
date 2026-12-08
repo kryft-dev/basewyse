@@ -847,7 +847,6 @@ function ConvertDialog({
           onChange={setValue}
           inputMode="decimal"
           placeholder="12000"
-          className="font-mono"
         />
         <ChoiceField
           label="Currency"

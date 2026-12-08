@@ -23,7 +23,7 @@ export function hrefFor(
     case "client":
       return hasRoute(router, "/clients/$companyId") ? `/clients/${object.id}` : undefined;
     case "deal":
-      return `/pipeline/${object.id}`;
+      return `/deals/${object.id}`;
     case "invoice":
       return `/finance/invoices/${object.id}`;
     case "document":

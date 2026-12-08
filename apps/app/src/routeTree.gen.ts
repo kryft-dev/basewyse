@@ -48,6 +48,9 @@ import { Route as AppProductionProjectIdRouteImport } from './routes/_app/produc
 import { Route as AppProjectsIndexRouteImport } from './routes/_app/projects/index'
 import { Route as AppProjectsProjectIdRouteImport } from './routes/_app/projects/$projectId'
 import { Route as AppSalesIndexRouteImport } from './routes/_app/sales/index'
+import { Route as AppSalesCommissionRouteImport } from './routes/_app/sales/commission'
+import { Route as AppSalesForecastRouteImport } from './routes/_app/sales/forecast'
+import { Route as AppSalesOutreachRouteImport } from './routes/_app/sales/outreach'
 import { Route as AppSalesPipelineRouteImport } from './routes/_app/sales/pipeline'
 import { Route as AppTasksTaskIdRouteImport } from './routes/_app/tasks/$taskId'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
@@ -260,6 +263,21 @@ const AppSalesIndexRoute = AppSalesIndexRouteImport.update({
   path: '/sales/',
   getParentRoute: () => AppRoute,
 } as any)
+const AppSalesCommissionRoute = AppSalesCommissionRouteImport.update({
+  id: '/sales/commission',
+  path: '/sales/commission',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSalesForecastRoute = AppSalesForecastRouteImport.update({
+  id: '/sales/forecast',
+  path: '/sales/forecast',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSalesOutreachRoute = AppSalesOutreachRouteImport.update({
+  id: '/sales/outreach',
+  path: '/sales/outreach',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSalesPipelineRoute = AppSalesPipelineRouteImport.update({
   id: '/sales/pipeline',
   path: '/sales/pipeline',
@@ -379,6 +397,9 @@ export interface FileRoutesByFullPath {
   '/pipeline/$dealId': typeof AppPipelineDealIdRoute
   '/production/$projectId': typeof AppProductionProjectIdRoute
   '/projects/$projectId': typeof AppProjectsProjectIdRoute
+  '/sales/commission': typeof AppSalesCommissionRoute
+  '/sales/forecast': typeof AppSalesForecastRoute
+  '/sales/outreach': typeof AppSalesOutreachRoute
   '/sales/pipeline': typeof AppSalesPipelineRoute
   '/tasks/$taskId': typeof AppTasksTaskIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -434,6 +455,9 @@ export interface FileRoutesByTo {
   '/pipeline/$dealId': typeof AppPipelineDealIdRoute
   '/production/$projectId': typeof AppProductionProjectIdRoute
   '/projects/$projectId': typeof AppProjectsProjectIdRoute
+  '/sales/commission': typeof AppSalesCommissionRoute
+  '/sales/forecast': typeof AppSalesForecastRoute
+  '/sales/outreach': typeof AppSalesOutreachRoute
   '/sales/pipeline': typeof AppSalesPipelineRoute
   '/tasks/$taskId': typeof AppTasksTaskIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -493,6 +517,9 @@ export interface FileRoutesById {
   '/_app/pipeline/$dealId': typeof AppPipelineDealIdRoute
   '/_app/production/$projectId': typeof AppProductionProjectIdRoute
   '/_app/projects/$projectId': typeof AppProjectsProjectIdRoute
+  '/_app/sales/commission': typeof AppSalesCommissionRoute
+  '/_app/sales/forecast': typeof AppSalesForecastRoute
+  '/_app/sales/outreach': typeof AppSalesOutreachRoute
   '/_app/sales/pipeline': typeof AppSalesPipelineRoute
   '/_app/tasks/$taskId': typeof AppTasksTaskIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -552,6 +579,9 @@ export interface FileRouteTypes {
     | '/pipeline/$dealId'
     | '/production/$projectId'
     | '/projects/$projectId'
+    | '/sales/commission'
+    | '/sales/forecast'
+    | '/sales/outreach'
     | '/sales/pipeline'
     | '/tasks/$taskId'
     | '/api/auth/$'
@@ -607,6 +637,9 @@ export interface FileRouteTypes {
     | '/pipeline/$dealId'
     | '/production/$projectId'
     | '/projects/$projectId'
+    | '/sales/commission'
+    | '/sales/forecast'
+    | '/sales/outreach'
     | '/sales/pipeline'
     | '/tasks/$taskId'
     | '/api/auth/$'
@@ -665,6 +698,9 @@ export interface FileRouteTypes {
     | '/_app/pipeline/$dealId'
     | '/_app/production/$projectId'
     | '/_app/projects/$projectId'
+    | '/_app/sales/commission'
+    | '/_app/sales/forecast'
+    | '/_app/sales/outreach'
     | '/_app/sales/pipeline'
     | '/_app/tasks/$taskId'
     | '/api/auth/$'
@@ -986,6 +1022,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSalesIndexRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/sales/commission': {
+      id: '/_app/sales/commission'
+      path: '/sales/commission'
+      fullPath: '/sales/commission'
+      preLoaderRoute: typeof AppSalesCommissionRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/sales/forecast': {
+      id: '/_app/sales/forecast'
+      path: '/sales/forecast'
+      fullPath: '/sales/forecast'
+      preLoaderRoute: typeof AppSalesForecastRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/sales/outreach': {
+      id: '/_app/sales/outreach'
+      path: '/sales/outreach'
+      fullPath: '/sales/outreach'
+      preLoaderRoute: typeof AppSalesOutreachRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/sales/pipeline': {
       id: '/_app/sales/pipeline'
       path: '/sales/pipeline'
@@ -1143,6 +1200,9 @@ interface AppRouteChildren {
   AppPipelineDealIdRoute: typeof AppPipelineDealIdRoute
   AppProductionProjectIdRoute: typeof AppProductionProjectIdRoute
   AppProjectsProjectIdRoute: typeof AppProjectsProjectIdRoute
+  AppSalesCommissionRoute: typeof AppSalesCommissionRoute
+  AppSalesForecastRoute: typeof AppSalesForecastRoute
+  AppSalesOutreachRoute: typeof AppSalesOutreachRoute
   AppSalesPipelineRoute: typeof AppSalesPipelineRoute
   AppTasksTaskIdRoute: typeof AppTasksTaskIdRoute
   AppClientsIndexRoute: typeof AppClientsIndexRoute
@@ -1180,6 +1240,9 @@ const AppRouteChildren: AppRouteChildren = {
   AppPipelineDealIdRoute: AppPipelineDealIdRoute,
   AppProductionProjectIdRoute: AppProductionProjectIdRoute,
   AppProjectsProjectIdRoute: AppProjectsProjectIdRoute,
+  AppSalesCommissionRoute: AppSalesCommissionRoute,
+  AppSalesForecastRoute: AppSalesForecastRoute,
+  AppSalesOutreachRoute: AppSalesOutreachRoute,
   AppSalesPipelineRoute: AppSalesPipelineRoute,
   AppTasksTaskIdRoute: AppTasksTaskIdRoute,
   AppClientsIndexRoute: AppClientsIndexRoute,

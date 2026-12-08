@@ -25,7 +25,8 @@ export const channelWords: Record<Channel, string> = {
   other: "other",
 };
 
-const CHANNELS: ReadonlyArray<Channel> = [
+/** Every channel, in the order the log dialog offers them. */
+export const CHANNELS: ReadonlyArray<Channel> = [
   "email",
   "linkedin",
   "platform",
