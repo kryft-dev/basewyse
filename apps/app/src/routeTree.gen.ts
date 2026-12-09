@@ -50,6 +50,7 @@ import { Route as AppProjectsProjectIdRouteImport } from './routes/_app/projects
 import { Route as AppSalesIndexRouteImport } from './routes/_app/sales/index'
 import { Route as AppSalesCommissionRouteImport } from './routes/_app/sales/commission'
 import { Route as AppSalesForecastRouteImport } from './routes/_app/sales/forecast'
+import { Route as AppSalesNextStepsRouteImport } from './routes/_app/sales/next-steps'
 import { Route as AppSalesOutreachRouteImport } from './routes/_app/sales/outreach'
 import { Route as AppSalesPipelineRouteImport } from './routes/_app/sales/pipeline'
 import { Route as AppSalesSetupRouteImport } from './routes/_app/sales/setup'
@@ -274,6 +275,11 @@ const AppSalesForecastRoute = AppSalesForecastRouteImport.update({
   path: '/sales/forecast',
   getParentRoute: () => AppRoute,
 } as any)
+const AppSalesNextStepsRoute = AppSalesNextStepsRouteImport.update({
+  id: '/sales/next-steps',
+  path: '/sales/next-steps',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSalesOutreachRoute = AppSalesOutreachRouteImport.update({
   id: '/sales/outreach',
   path: '/sales/outreach',
@@ -405,6 +411,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId': typeof AppProjectsProjectIdRoute
   '/sales/commission': typeof AppSalesCommissionRoute
   '/sales/forecast': typeof AppSalesForecastRoute
+  '/sales/next-steps': typeof AppSalesNextStepsRoute
   '/sales/outreach': typeof AppSalesOutreachRoute
   '/sales/pipeline': typeof AppSalesPipelineRoute
   '/sales/setup': typeof AppSalesSetupRoute
@@ -464,6 +471,7 @@ export interface FileRoutesByTo {
   '/projects/$projectId': typeof AppProjectsProjectIdRoute
   '/sales/commission': typeof AppSalesCommissionRoute
   '/sales/forecast': typeof AppSalesForecastRoute
+  '/sales/next-steps': typeof AppSalesNextStepsRoute
   '/sales/outreach': typeof AppSalesOutreachRoute
   '/sales/pipeline': typeof AppSalesPipelineRoute
   '/sales/setup': typeof AppSalesSetupRoute
@@ -527,6 +535,7 @@ export interface FileRoutesById {
   '/_app/projects/$projectId': typeof AppProjectsProjectIdRoute
   '/_app/sales/commission': typeof AppSalesCommissionRoute
   '/_app/sales/forecast': typeof AppSalesForecastRoute
+  '/_app/sales/next-steps': typeof AppSalesNextStepsRoute
   '/_app/sales/outreach': typeof AppSalesOutreachRoute
   '/_app/sales/pipeline': typeof AppSalesPipelineRoute
   '/_app/sales/setup': typeof AppSalesSetupRoute
@@ -590,6 +599,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId'
     | '/sales/commission'
     | '/sales/forecast'
+    | '/sales/next-steps'
     | '/sales/outreach'
     | '/sales/pipeline'
     | '/sales/setup'
@@ -649,6 +659,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId'
     | '/sales/commission'
     | '/sales/forecast'
+    | '/sales/next-steps'
     | '/sales/outreach'
     | '/sales/pipeline'
     | '/sales/setup'
@@ -711,6 +722,7 @@ export interface FileRouteTypes {
     | '/_app/projects/$projectId'
     | '/_app/sales/commission'
     | '/_app/sales/forecast'
+    | '/_app/sales/next-steps'
     | '/_app/sales/outreach'
     | '/_app/sales/pipeline'
     | '/_app/sales/setup'
@@ -1048,6 +1060,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSalesForecastRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/sales/next-steps': {
+      id: '/_app/sales/next-steps'
+      path: '/sales/next-steps'
+      fullPath: '/sales/next-steps'
+      preLoaderRoute: typeof AppSalesNextStepsRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/sales/outreach': {
       id: '/_app/sales/outreach'
       path: '/sales/outreach'
@@ -1221,6 +1240,7 @@ interface AppRouteChildren {
   AppProjectsProjectIdRoute: typeof AppProjectsProjectIdRoute
   AppSalesCommissionRoute: typeof AppSalesCommissionRoute
   AppSalesForecastRoute: typeof AppSalesForecastRoute
+  AppSalesNextStepsRoute: typeof AppSalesNextStepsRoute
   AppSalesOutreachRoute: typeof AppSalesOutreachRoute
   AppSalesPipelineRoute: typeof AppSalesPipelineRoute
   AppSalesSetupRoute: typeof AppSalesSetupRoute
@@ -1262,6 +1282,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppProjectsProjectIdRoute: AppProjectsProjectIdRoute,
   AppSalesCommissionRoute: AppSalesCommissionRoute,
   AppSalesForecastRoute: AppSalesForecastRoute,
+  AppSalesNextStepsRoute: AppSalesNextStepsRoute,
   AppSalesOutreachRoute: AppSalesOutreachRoute,
   AppSalesPipelineRoute: AppSalesPipelineRoute,
   AppSalesSetupRoute: AppSalesSetupRoute,

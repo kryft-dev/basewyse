@@ -173,7 +173,7 @@ function OutcomeButton({ lead, actions }: { lead: LeadPage; actions: LeadActions
   }
   if (lead.status === "open" && lead.canConvert) {
     return (
-      <Button tone="primary" icon="deal" onClick={() => actions.convert(lead)}>
+      <Button tone="primary" icon="deal" keys="shift+d" onClick={() => actions.convert(lead)}>
         Make a deal
       </Button>
     );

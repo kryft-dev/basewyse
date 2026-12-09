@@ -2282,6 +2282,10 @@ body {
     flex: 1;
     max-width: none;
   }
+  /* A deal row carries a value and an owner too: its key steps aside so the company fits. */
+  .bw-row[data-deal-id] .k {
+    display: none;
+  }
   .bw-group {
     padding: 0 14px 0 16px;
   }

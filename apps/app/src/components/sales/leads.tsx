@@ -527,6 +527,7 @@ export function leadMenu(
       id: "convert",
       label: "Make a deal…",
       icon: <Glyph name="deal" size={14} />,
+      keys: "shift+d",
       disabled: !single || !actions.mayConvert(single),
       onSelect: () => single && actions.convert(single),
     },
@@ -612,6 +613,7 @@ export function useLeadKeys({
     },
     {
       id: `${prefix}.convert`,
+      keys: "shift+d",
       title: "Make a deal…",
       group: "Lead",
       scope,
@@ -674,7 +676,9 @@ export function LeadPeek({
         work && (
           <>
             {actions.mayConvert(lead) && (
-              <Button onClick={() => actions.convert(lead)}>Make a deal</Button>
+              <Button keys="shift+d" onClick={() => actions.convert(lead)}>
+                Make a deal
+              </Button>
             )}
             {lead.status === "open" && (
               <Button onClick={() => actions.disqualify([lead])}>Set aside</Button>

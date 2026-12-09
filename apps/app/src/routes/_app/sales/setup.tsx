@@ -65,6 +65,7 @@ const KIND_WORDS: Record<SourceKind, string> = {
 };
 const PROBABILITIES = [0, 5, 10, 15, 20, 25, 30, 35, 40, 50, 60, 70, 75, 80, 90, 95, 100];
 const CAPS = [0, 3, 5, 10, 20, 30, 50, 100];
+const STALE_DAYS = [3, 5, 7, 10, 14, 21, 30, 45, 60, 90];
 
 export const Route = createFileRoute("/_app/sales/setup")({
   staticData: { pane: "bare" },
@@ -90,6 +91,8 @@ interface Item {
   meta?: ReactNode;
   /** The row's one property picker: probability, kind. */
   pick?: { label: string; run: (anchor?: Anchor) => void };
+  /** An open stage's days before an untouched deal goes stale. */
+  stale?: { label: string; run: (anchor?: Anchor) => void };
 }
 
 /** A key for a new check, from its label: "Fits what we do" → "fits_what_we_do". */
@@ -124,12 +127,17 @@ function moved<T>(list: ReadonlyArray<T>, from: number, by: number) {
 
 /** Saves the open stages in order, kept ones by id, and the won and lost names. */
 const saveStages = (
-  list: ReadonlyArray<{ id: string; name: string; probability: number }>,
+  list: ReadonlyArray<{ id: string; name: string; probability: number; staleDays: number }>,
   names: { won?: string; lost?: string } = {},
   moveDealsTo: Record<string, string> = {},
 ) =>
   client.pipeline.saveStages({
-    open: list.map((one) => ({ id: keep(one.id), name: one.name, probability: one.probability })),
+    open: list.map((one) => ({
+      id: keep(one.id),
+      name: one.name,
+      probability: one.probability,
+      staleDays: one.staleDays,
+    })),
     wonName: names.won,
     lostName: names.lost,
     moveDealsTo,
@@ -328,6 +336,26 @@ function SetupPage() {
           },
         ),
     });
+  const pickStale = (stage: (typeof openStages)[number], anchor?: Anchor) =>
+    openPicker({
+      anchor: anchor ?? anchorOf(stage.id, "stale"),
+      title: `${stage.name}: stale after`,
+      numbered: false,
+      options: [...new Set([...STALE_DAYS, stage.staleDays])]
+        .sort((a, b) => a - b)
+        .map((value) => ({ value: String(value), label: count(value, "day") })),
+      value: String(stage.staleDays),
+      onSelect: (value) =>
+        stageAction(
+          openStages.map((one) =>
+            one.id === stage.id ? { ...one, staleDays: Number(value) } : one,
+          ),
+          {
+            done: `Deals in ${stage.name} go stale after ${count(Number(value), "day")}`,
+            failed: `Couldn't change ${stage.name}.`,
+          },
+        ),
+    });
   const pickKind = (source: Sources["sources"][number], anchor?: Anchor) =>
     openPicker({
       anchor: anchor ?? anchorOf(source.id),
@@ -383,6 +411,13 @@ function SetupPage() {
               ? {
                   label: `${stage.probability}%`,
                   run: (anchor) => pickProbability(stage, anchor),
+                }
+              : undefined,
+          stale:
+            stage.kind === "open"
+              ? {
+                  label: `Stale after ${count(stage.staleDays, "day")}`,
+                  run: (anchor) => pickStale(stage, anchor),
                 }
               : undefined,
         }))
@@ -538,6 +573,7 @@ function SetupPage() {
             id: `${NEW}-stage`,
             name: trimmed,
             probability: openStages.at(-1)?.probability ?? 50,
+            staleDays: 14,
             kind: "open",
             position: openStages.length,
             dealCount: 0,
@@ -619,6 +655,15 @@ function SetupPage() {
       run: () => focused?.pick?.run(),
     },
     {
+      id: "setup.stale",
+      title: "Stale after…",
+      group: "Setup",
+      scope: "list",
+      icon: <Glyph name="clock" size={14} />,
+      enabled: may && Boolean(focused?.stale),
+      run: () => focused?.stale?.run(),
+    },
+    {
       id: "setup.up",
       title: "Move up",
       group: "Setup",
@@ -669,6 +714,17 @@ function SetupPage() {
           },
         ]
       : []),
+    ...(item.stale
+      ? [
+          {
+            id: "stale",
+            label: "Stale after…",
+            icon: <Glyph name="clock" size={14} />,
+            disabled: !may,
+            onSelect: () => item.stale?.run(),
+          },
+        ]
+      : []),
     { kind: "separator", id: "sep" },
     {
       id: "up",
@@ -704,7 +760,7 @@ function SetupPage() {
     view === "sources" ? sources.isError : view === "checks" ? settings.isError : pipeline.isError;
   const explain: Record<View, string> = {
     stages:
-      "The board’s columns, left to right. A deal’s value times its stage’s probability is its weighted value.",
+      "The board’s columns, left to right. A deal’s value times its stage’s probability is its weighted value. A deal untouched for longer than its stage allows is going stale.",
     reasons: "What a rep chooses from when a deal is lost, so the reasons can be counted.",
     sources: "Where leads and deals come from. An agency partner names its agency.",
     checks: "What a lead must pass before it becomes a deal. Reps tick them on the lead.",
@@ -780,20 +836,36 @@ function SetupPage() {
                 sub={item.sub}
                 meta={item.meta}
                 tail={
-                  item.pick && (
-                    <button
-                      type="button"
-                      data-pick
-                      disabled={!may}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        item.pick?.run(event.currentTarget);
-                      }}
-                      className="min-w-[56px] cursor-pointer rounded-full border-0 bg-transparent px-2 py-0.5 text-right font-[inherit] text-sm text-muted tabular-nums hover:bg-hover hover:text-ink disabled:cursor-default"
-                    >
-                      {item.pick.label}
-                    </button>
-                  )
+                  <>
+                    {item.stale && (
+                      <button
+                        type="button"
+                        data-stale
+                        disabled={!may}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          item.stale?.run(event.currentTarget);
+                        }}
+                        className="cursor-pointer rounded-full border-0 bg-transparent px-2 py-0.5 text-right font-[inherit] text-sm whitespace-nowrap text-muted tabular-nums hover:bg-hover hover:text-ink disabled:cursor-default"
+                      >
+                        {item.stale.label}
+                      </button>
+                    )}
+                    {item.pick && (
+                      <button
+                        type="button"
+                        data-pick
+                        disabled={!may}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          item.pick?.run(event.currentTarget);
+                        }}
+                        className="min-w-[56px] cursor-pointer rounded-full border-0 bg-transparent px-2 py-0.5 text-right font-[inherit] text-sm text-muted tabular-nums hover:bg-hover hover:text-ink disabled:cursor-default"
+                      >
+                        {item.pick.label}
+                      </button>
+                    )}
+                  </>
                 }
               />
             ))}
@@ -857,9 +929,9 @@ function SetupPage() {
 }
 
 /** Where a picker opens for a row of the list in view. */
-function anchorOf(id: string): Anchor {
+function anchorOf(id: string, which: "pick" | "stale" = "pick"): Anchor {
   return (
-    document.querySelector(`[data-setup-id="${id}"] [data-pick]`) ??
+    document.querySelector(`[data-setup-id="${id}"] [data-${which}]`) ??
     document.querySelector(`[data-setup-id="${id}"]`) ?? {
       x: window.innerWidth / 2,
       y: window.innerHeight / 3,

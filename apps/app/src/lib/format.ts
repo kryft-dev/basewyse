@@ -139,6 +139,9 @@ export function money(
 /** A task's key: "#214". */
 export const taskKey = (number: number) => `#${number}`;
 
+/** A deal's key: "D-17". */
+export const dealKey = (number: number) => `D-${number}`;
+
 /** An invoice's key: "INV-0042", or "Draft" before it has a number. */
 export const invoiceKey = (number: number | null) =>
   number === null ? "Draft" : `INV-${String(number).padStart(4, "0")}`;

@@ -196,7 +196,16 @@ export const DASHBOARDS: ReadonlyArray<Dashboard> = [
         needs: ["deal.view.own"],
         holds: ["/deals", "/pipeline"],
         go: "s",
-        keywords: ["deals", "board", "next steps", "won", "lost"],
+        keywords: ["deals", "board", "won", "lost"],
+      },
+      // A saved list view of the pipeline: the caller's own open deals by next-step date.
+      {
+        id: "next-steps",
+        label: "My next steps",
+        icon: "clock",
+        to: "/sales/next-steps",
+        needs: ["deal.view.own"],
+        keywords: ["deals", "follow up", "due"],
       },
       {
         id: "leads",
@@ -229,14 +238,6 @@ export const DASHBOARDS: ReadonlyArray<Dashboard> = [
         to: "/sales/commission",
         needs: ["commission.view.own"],
         keywords: ["pay rules", "earned", "statements"],
-      },
-      {
-        id: "sales-documents",
-        label: "Documents",
-        icon: "document",
-        to: "/documents",
-        needs: seeDocuments,
-        keywords: ["proposals"],
       },
       {
         id: "sales-setup",

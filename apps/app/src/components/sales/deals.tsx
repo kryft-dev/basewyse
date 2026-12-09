@@ -22,7 +22,7 @@ import {
 import { touchWords } from "#/components/sales/touches.tsx";
 import { DASHBOARDS } from "#/lib/dashboards.ts";
 import { memoryValue } from "#/lib/device.ts";
-import { age, count, daysFromToday, dueDay } from "#/lib/format.ts";
+import { age, count, daysFromToday, dealKey, dueDay } from "#/lib/format.ts";
 import { useKeys } from "#/lib/keys/index.ts";
 import type { KeyScope } from "#/lib/keys/index.ts";
 import { hrefFor } from "#/lib/objects.ts";
@@ -103,7 +103,13 @@ export function stageKind(stage: Pick<StageRef, "kind" | "probability">): Status
   return stage.probability < 15 ? "todo" : stage.probability < 50 ? "doing" : "review";
 }
 
-export function StageGlyph({ stage, label }: { stage: StageRef; label?: string }) {
+export function StageGlyph({
+  stage,
+  label,
+}: {
+  stage: Pick<StageRef, "name" | "kind" | "probability">;
+  label?: string;
+}) {
   return <Status status={stageKind(stage)} label={label ?? stage.name} />;
 }
 
@@ -121,15 +127,13 @@ export const totalOf = (deals: ReadonlyArray<Deal>, weighted = false) =>
     { empty: amount(0, deals[0]?.currency ?? "USD", { whole: true }) },
   );
 
-/** An open deal untouched this long is going stale and says so in red. */
-export const STALE_AFTER_DAYS = 14;
-
 /** Whole days since the deal was last touched (or added, when never). */
 export const daysUntouched = (deal: Pick<Deal, "lastTouchAt" | "createdAt">, now = new Date()) =>
   -daysFromToday(deal.lastTouchAt ?? deal.createdAt, now);
 
+/** Open and untouched for longer than its stage allows: it says so in red. */
 export const isStale = (deal: Deal) =>
-  deal.outcome === "open" && daysUntouched(deal) > STALE_AFTER_DAYS;
+  deal.outcome === "open" && daysUntouched(deal) > deal.stage.staleDays;
 
 /** The quiet age on a card: since the last touch. */
 export const touchAge = (deal: Deal) => age(deal.lastTouchAt ?? deal.createdAt);
@@ -142,8 +146,20 @@ export interface DealLine {
   tone?: "bad";
 }
 
-/** The second line of a card: why it needs a look, or what it is. */
+/** The next step and its day: "Send the quote · Thu", in red once its day has passed. */
+export function nextStepLine(deal: Pick<Deal, "nextStep" | "nextStepOn" | "outcome">): DealLine {
+  const due = dueDay(deal.nextStepOn, { closed: deal.outcome !== "open" });
+  return {
+    text: [deal.nextStep ?? "No next step", due.label].filter(Boolean).join(" · "),
+    tone: due.tone === "late" ? "bad" : undefined,
+  };
+}
+
+/** The second line of a card: its next step, else why it needs a look, or what it is. */
 export function dealLine(deal: Deal): DealLine {
+  if (deal.nextStep && deal.outcome === "open") {
+    return nextStepLine(deal);
+  }
   if (isStale(deal)) {
     return {
       text: deal.lastTouchAt
@@ -187,6 +203,8 @@ type Fields = Partial<
     | "valueMinor"
     | "currency"
     | "description"
+    | "nextStep"
+    | "nextStepOn"
     | "source"
     | "closedReason"
     | "closedAt"
@@ -248,6 +266,12 @@ export interface DealActions {
   editValue: (deal: Deal) => void;
   rename: (deal: Deal, title: string) => void;
   setDescription: (deal: Deal, description: string) => void;
+  /** Sets the next step's words (blank clears it and its day). */
+  setNextStep: (deal: Deal, text: string) => void;
+  /** Picks the next step's day. */
+  pickNextStepOn: (deal: Deal, anchor?: Anchor) => void;
+  /** The next step and its day in a dialog: for rows and cards, where there is no field. */
+  editNextStep: (deal: Deal) => void;
   win: (deal: Deal) => void;
   lose: (deals: ReadonlyArray<Deal>) => void;
   /** Starts or links the project of a deal won without one. */
@@ -612,6 +636,90 @@ export function useDealActions(): DealActions {
     );
   };
 
+  const setNextStep: DealActions["setNextStep"] = (deal, text) => {
+    const next = text.trim() || null;
+    if (next === deal.nextStep || workable([deal]).length === 0) {
+      return;
+    }
+    change(
+      [deal],
+      () => (next ? { nextStep: next } : { nextStep: null, nextStepOn: null }),
+      () => client.deal.update({ id: deal.id, nextStep: next }),
+      {
+        done: next ? `Next step: ${next}` : "Next step cleared",
+        failed: "Couldn't save the next step.",
+      },
+      () =>
+        client.deal.update({ id: deal.id, nextStep: deal.nextStep, nextStepOn: deal.nextStepOn }),
+    );
+  };
+
+  const pickNextStepOn: DealActions["pickNextStepOn"] = (deal, anchor) => {
+    if (workable([deal]).length === 0) {
+      return;
+    }
+    openPicker({
+      anchor: anchorFor([deal], anchor),
+      title: "Next step by",
+      numbered: false,
+      options: dueOptions().map((option) =>
+        option.value === "none" ? { ...option, label: "No day" } : option,
+      ),
+      value: deal.nextStepOn ?? "none",
+      onSelect: (value) => {
+        const day = value === "none" ? null : value;
+        if (day === deal.nextStepOn) {
+          return;
+        }
+        change(
+          [deal],
+          () => ({ nextStepOn: day }),
+          () => client.deal.update({ id: deal.id, nextStepOn: day }),
+          {
+            done: day ? `Next step by ${dueWords(day)}` : "Next step has no day",
+            failed: "Couldn't change the next step's day.",
+          },
+          () => client.deal.update({ id: deal.id, nextStepOn: deal.nextStepOn }),
+        );
+      },
+    });
+  };
+
+  const editNextStep: DealActions["editNextStep"] = (deal) => {
+    if (workable([deal]).length === 0) {
+      return;
+    }
+    setDialog(
+      <NextStepDialog
+        deal={deal}
+        onClose={close}
+        onSave={(text, day) => {
+          close();
+          const next = text.trim() || null;
+          const on = next ? day : null;
+          if (next === deal.nextStep && on === deal.nextStepOn) {
+            return;
+          }
+          change(
+            [deal],
+            () => ({ nextStep: next, nextStepOn: on }),
+            () => client.deal.update({ id: deal.id, nextStep: next, nextStepOn: on }),
+            {
+              done: next ? `Next step: ${next}` : "Next step cleared",
+              failed: "Couldn't save the next step.",
+            },
+            () =>
+              client.deal.update({
+                id: deal.id,
+                nextStep: deal.nextStep,
+                nextStepOn: deal.nextStepOn,
+              }),
+          );
+        }}
+      />,
+    );
+  };
+
   const win: DealActions["win"] = (deal) => {
     if (!mayWin(deal)) {
       toast({ message: "You may not win this deal.", tone: "bad" });
@@ -735,6 +843,9 @@ export function useDealActions(): DealActions {
     editValue,
     rename,
     setDescription,
+    setNextStep,
+    pickNextStepOn,
+    editNextStep,
     win,
     lose,
     startProject,
@@ -803,6 +914,13 @@ export function dealMenu(
       onSelect: () => actions.pickClose(deals),
     },
     {
+      id: "next-step",
+      label: "Next step…",
+      icon: <Glyph name="clock" size={14} />,
+      disabled: !single || !actions.mayChange(single),
+      onSelect: () => single && actions.editNextStep(single),
+    },
+    {
       id: "value",
       label: "Change value…",
       icon: <Glyph name="money" size={14} />,
@@ -833,6 +951,7 @@ export function dealMenu(
       id: "win",
       label: "Win…",
       icon: <Status status="done" label="" />,
+      keys: "w",
       disabled: !single || !actions.mayWin(single) || single.outcome === "won",
       onSelect: () => single && actions.win(single),
     },
@@ -840,6 +959,7 @@ export function dealMenu(
       id: "lose",
       label: "Lose…",
       icon: <Status status="wontdo" label="" />,
+      keys: "l",
       danger: true,
       disabled: !deals.some(actions.mayLose) || deals.every((one) => one.outcome === "lost"),
       onSelect: () => actions.lose(deals),
@@ -847,7 +967,7 @@ export function dealMenu(
   ];
 }
 
-/** S, >, <, A, D and R (and Win, Lose in ⌘K) for whatever `targets()` gives: the focused deal or selection. */
+/** S, >, <, A, D, W, L and R for whatever `targets()` gives: the focused deal or selection. */
 export function useDealKeys({
   actions,
   targets,
@@ -933,7 +1053,18 @@ export function useDealKeys({
       run: () => single && actions.editValue(single),
     },
     {
+      id: `${prefix}.next-step`,
+      title: "Next step…",
+      group: "Deal",
+      scope,
+      subject: true,
+      icon: <Glyph name="clock" size={14} />,
+      enabled: Boolean(single && actions.mayChange(single)),
+      run: () => single && actions.editNextStep(single),
+    },
+    {
       id: `${prefix}.win`,
+      keys: "w",
       title: "Win deal…",
       group: "Deal",
       scope,
@@ -956,6 +1087,7 @@ export function useDealKeys({
     },
     {
       id: `${prefix}.lose`,
+      keys: "l",
       title: "Lose deal…",
       group: "Deal",
       scope,
@@ -1002,6 +1134,7 @@ export function DealPeek({
   const line = dealLine(deal);
   return (
     <Peek
+      itemKey={dealKey(deal.number)}
       title="Deal"
       onClose={onClose}
       onExpand={onExpand}
@@ -1014,10 +1147,14 @@ export function DealPeek({
               </Button>
             )}
             {deal.outcome !== "won" && actions.mayWin(deal) && (
-              <Button onClick={() => actions.win(deal)}>Win</Button>
+              <Button keys="w" onClick={() => actions.win(deal)}>
+                Win
+              </Button>
             )}
             {deal.outcome !== "lost" && actions.mayLose(deal) && (
-              <Button onClick={() => actions.lose([deal])}>Lose</Button>
+              <Button keys="l" onClick={() => actions.lose([deal])}>
+                Lose
+              </Button>
             )}
           </>
         )
@@ -1035,7 +1172,12 @@ export function DealPeek({
           </span>
         )}
       </p>
-      {line.tone === "bad" && <p className="mt-0 mb-3 text-sm text-bad">{line.text}</p>}
+      {line.tone === "bad" && !deal.nextStep && (
+        <p className="mt-0 mb-3 text-sm text-bad">{line.text}</p>
+      )}
+      {(change || deal.nextStep) && deal.outcome === "open" && (
+        <NextStepField deal={deal} actions={actions} className="mb-3" />
+      )}
       <div className="mb-4">
         <PropRow
           label="Stage"
@@ -1099,6 +1241,112 @@ export function DealPeek({
         </p>
       )}
     </Peek>
+  );
+}
+
+// ---- The next step --------------------------------------------------------------------------------
+
+/**
+ * The next step where a deal is read: its words in a field that saves on Enter or leaving it
+ * (blank clears it), and its day beside it as a picker.
+ */
+export function NextStepField({
+  deal,
+  actions,
+  className = "",
+}: {
+  deal: Deal;
+  actions: DealActions;
+  className?: string;
+}) {
+  const change = actions.mayChange(deal);
+  // Only while it is being written: otherwise the field shows the deal's own.
+  const [draft, setDraft] = useState<string | null>(null);
+  const due = dueDay(deal.nextStepOn, { closed: deal.outcome !== "open" });
+  const save = () => {
+    if (draft !== null) {
+      actions.setNextStep(deal, draft);
+    }
+    setDraft(null);
+  };
+  return (
+    <div className={`flex min-w-0 items-center gap-2 text-sm ${className}`}>
+      <Glyph name="clock" size={14} />
+      <input
+        value={draft ?? deal.nextStep ?? ""}
+        readOnly={!change}
+        maxLength={200}
+        aria-label="Next step"
+        placeholder="Next step: what moves it along?"
+        onFocus={() => setDraft(deal.nextStep ?? "")}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={save}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            event.currentTarget.blur();
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            setDraft(null);
+            const input = event.currentTarget;
+            requestAnimationFrame(() => input.blur());
+          }
+        }}
+        className="h-8 min-w-0 flex-1 rounded-[10px] border-0 bg-transparent px-1.5 font-[inherit] text-sm text-ink outline-none placeholder:text-faint hover:bg-hover focus-visible:bg-hover"
+      />
+      <button
+        type="button"
+        disabled={!change}
+        aria-label={
+          deal.nextStepOn
+            ? `Next step by ${dueWords(deal.nextStepOn)}: change`
+            : "Next step's day: choose"
+        }
+        onClick={(event) => actions.pickNextStepOn(deal, event.currentTarget)}
+        className={`inline-flex h-8 flex-none cursor-pointer items-center rounded-full border-0 bg-glass-hover px-3 font-[inherit] text-sm whitespace-nowrap shadow-[inset_0_0_0_1px_var(--color-line)] hover:bg-hover disabled:cursor-default ${due.tone === "late" ? "text-bad" : deal.nextStepOn ? "text-ink" : "text-faint"}`}
+      >
+        {deal.nextStepOn
+          ? due.tone === "late"
+            ? `${dueWords(deal.nextStepOn)} · ${due.label}`
+            : dueWords(deal.nextStepOn)
+          : "No day"}
+      </button>
+    </div>
+  );
+}
+
+function NextStepDialog({
+  deal,
+  onClose,
+  onSave,
+}: {
+  deal: Deal;
+  onClose: () => void;
+  onSave: (text: string, day: string | null) => void;
+}) {
+  const [text, setText] = useState(deal.nextStep ?? "");
+  const [day, setDay] = useState(deal.nextStepOn ?? "");
+  return (
+    <FormDialog
+      title="Next step"
+      sub={`${deal.company.name} · ${deal.title}`}
+      submit="Save next step"
+      onClose={onClose}
+      onSubmit={() => {
+        onSave(text, day || null);
+        return null;
+      }}
+    >
+      <TextField
+        label="What moves it along"
+        value={text}
+        onChange={setText}
+        maxLength={200}
+        placeholder="Send the revised quote"
+      />
+      <TextField label="By (optional)" type="date" value={day} onChange={setDay} />
+    </FormDialog>
   );
 }
 

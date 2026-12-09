@@ -91,11 +91,15 @@ A person at a company. Becomes a client member when someone invites them to the 
 _Avoid_: person (in code), stakeholder. Someone the agency might work for, before there is a deal, is a lead.
 
 **Deal**:
-Work being pursued with a company. Moves through the workspace's stages to won or lost. It is won when its SOW or contract is signed, or by hand; winning it offers to create the project. Each job an agency partner sends is its own deal under that agency.
+Work being pursued with a company. Moves through the workspace's stages to won or lost. It is won when its SOW or contract is signed, or by hand; winning it offers to create the project. Each job an agency partner sends is its own deal under that agency. Numbered per workspace, D-1, D-2, …, as tasks are #1, #2.
 _Avoid_: opportunity, lead (a lead comes before the deal), sale
 
+**Next step**:
+What happens next to move a deal along, in a few words, with an optional day. "My next steps" lists your own open deals by that day.
+_Avoid_: task (a next step is not a task), follow-up
+
 **Stage**:
-Where a deal is on the pipeline. Each workspace edits its open stages and how likely a deal in each is to be won (by default researched, contacted, replied, call booked, proposal sent, contract sent); won and lost are fixed and close it. A lost deal says why.
+Where a deal is on the pipeline. Each workspace edits its open stages and how likely a deal in each is to be won (by default researched, contacted, replied, call booked, proposal sent, contract sent); won and lost are fixed and close it. A lost deal says why. Each open stage also says how many days a deal may go untouched there before it is going stale (14 unless set).
 _Avoid_: status (statuses belong to tasks), step, phase
 
 **Lost reason**:

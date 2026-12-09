@@ -9,7 +9,7 @@
 import { z } from "zod";
 
 import { deviceValue } from "./device.ts";
-import { age, dueDay, invoiceKey, money, taskKey } from "./format.ts";
+import { age, dealKey, dueDay, invoiceKey, money, taskKey } from "./format.ts";
 import type { client } from "./orpc.ts";
 
 export type InboxData = Awaited<ReturnType<typeof client.inbox.list>>;
@@ -279,7 +279,7 @@ export function entryWords(entry: InboxEntry): EntryWords {
     case "deal": {
       const { deal } = entry;
       return {
-        itemKey: "Deal",
+        itemKey: dealKey(deal.number),
         title: `${deal.company.name} · ${deal.title}`,
         verb: "Follow up",
         reason: `Expected to close ${dueDay(deal.expectedCloseOn).label || "by now"} · ${money(deal.valueMinor, deal.currency, { whole: true })} · ${deal.stage.name}`,

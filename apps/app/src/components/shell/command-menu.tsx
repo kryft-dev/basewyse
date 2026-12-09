@@ -24,7 +24,7 @@ import {
 } from "#/lib/keys/index.ts";
 import type { KeyBinding } from "#/lib/keys/index.ts";
 import { match } from "#/lib/match.ts";
-import { hrefFor } from "#/lib/objects.ts";
+import { hrefFor, keyFor } from "#/lib/objects.ts";
 import type { ObjectKind } from "#/lib/objects.ts";
 import { orpc } from "#/lib/orpc.ts";
 import { Scrim } from "#/ui/floating.tsx";
@@ -142,6 +142,7 @@ function useObjectSearch(enabled: boolean, permissions: ReadonlyArray<string>) {
       ...(deals.data ?? []).map((deal): SearchObject => ({
         kind: "deal",
         id: deal.id,
+        itemKey: keyFor("deal", deal),
         title: deal.title,
         hint: `${deal.company.name} · ${money(deal.valueMinor, deal.currency, { whole: true })}`,
         icon: <Glyph name="deal" />,
@@ -172,6 +173,15 @@ function useObjectSearch(enabled: boolean, permissions: ReadonlyArray<string>) {
     documents.data,
   ]);
   return { loading, objects };
+}
+
+/** Whether `query` is this key, with or without its prefix: "D-17", "d-17" or "17" for D-17. */
+function sameKey(query: string, key: string | undefined) {
+  if (!key) {
+    return false;
+  }
+  const q = query.trim().toLowerCase();
+  return q === key.toLowerCase() || (/^\d+$/.test(q) && key.replace(/^\D+/, "") === q);
 }
 
 const KIND_WORD: Record<ObjectKind, string> = {
@@ -368,7 +378,10 @@ function CommandBox({
       const found = search.objects
         .map((object) => ({
           object,
-          hit: match(q, object.title, [object.itemKey ?? "", object.hint ?? ""]),
+          // Its key typed whole ("D-17", "#214", or just "17") puts it first.
+          hit: sameKey(q, object.itemKey)
+            ? { score: 110, ranges: [] }
+            : match(q, object.title, [object.itemKey ?? "", object.hint ?? ""]),
         }))
         .filter((one) => one.hit && one.hit.score >= 40)
         .sort((a, b) => (b.hit?.score ?? 0) - (a.hit?.score ?? 0));

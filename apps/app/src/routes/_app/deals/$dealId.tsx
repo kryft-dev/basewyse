@@ -14,6 +14,7 @@ import {
   dealLine,
   dealQuery,
   dealTrail,
+  NextStepField,
   refreshDeals,
   SalesThread,
   StageGlyph,
@@ -26,7 +27,7 @@ import type { Deal, DealActions, DealPage } from "#/components/sales/deals.tsx";
 import { LogTouchDialog, TouchLine } from "#/components/sales/touches.tsx";
 import type { Touch } from "#/components/sales/touches.tsx";
 import { DOCUMENT_STATUS_LABELS } from "@basewyse/db/documents";
-import { age, dueDay } from "#/lib/format.ts";
+import { age, dealKey, dueDay } from "#/lib/format.ts";
 import { ESC, useEscape, useKeys, useSubject } from "#/lib/keys/index.ts";
 import { client, orpc } from "#/lib/orpc.ts";
 import { can, canAny } from "#/lib/session.ts";
@@ -46,7 +47,7 @@ export const Route = createFileRoute("/_app/deals/$dealId")({
   loader: async ({ context, params }) => {
     try {
       const deal = await context.queryClient.ensureQueryData(dealQuery(params.dealId));
-      return { title: `${deal.company.name} · ${deal.title}` };
+      return { title: `${dealKey(deal.number)} ${deal.company.name} · ${deal.title}` };
     } catch {
       return { title: "Deal" };
     }
@@ -113,8 +114,8 @@ function DealRoute() {
   useSubject(
     deal
       ? {
-          key: deal.company.name,
-          label: deal.title,
+          key: dealKey(deal.number),
+          label: `${deal.company.name} · ${deal.title}`,
           icon: <StageGlyph stage={deal.stage} label="" />,
         }
       : null,
@@ -128,7 +129,9 @@ function DealRoute() {
             page="pipeline"
             tail={[
               {
-                label: deal ? `${deal.company.name} · ${deal.title}` : "Deal",
+                label: deal
+                  ? `${dealKey(deal.number)} ${deal.company.name} · ${deal.title}`
+                  : "Deal",
                 icon: deal ? <StageGlyph stage={deal.stage} label="" /> : <Glyph name="deal" />,
                 current: true,
               },
@@ -198,7 +201,7 @@ function DealSkeleton() {
 function OutcomeButton({ deal, actions }: { deal: Deal; actions: DealActions }) {
   if (deal.outcome === "open" && actions.mayWin(deal)) {
     return (
-      <Button tone="primary" icon="check" onClick={() => actions.win(deal)}>
+      <Button tone="primary" icon="check" keys="w" onClick={() => actions.win(deal)}>
         Win deal
       </Button>
     );
@@ -268,7 +271,12 @@ function DealBody({
               </span>
             )}
           </p>
-          {line.tone === "bad" && <p className="m-0 text-sm text-bad">{line.text}</p>}
+          {line.tone === "bad" && !deal.nextStep && (
+            <p className="m-0 text-sm text-bad">{line.text}</p>
+          )}
+          {deal.outcome === "open" && (change || deal.nextStep) && (
+            <NextStepField deal={deal} actions={actions} className="-mx-1.5 mt-3" />
+          )}
           <InlineProps deal={deal} actions={actions} onMore={() => setSheet(true)} />
           <Outcome deal={deal} actions={actions} />
           <NotesField deal={deal} actions={actions} />
