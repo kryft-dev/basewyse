@@ -837,6 +837,14 @@ function SetupPage() {
                 meta={item.meta}
                 tail={
                   <>
+                    {/* Won and Lost have no stale days or odds: blanks the same width keep
+                        their deal counts in the open stages' column. */}
+                    {view === "stages" && !item.stale && (
+                      <span aria-hidden="true" className="min-w-[136px] max-md:hidden" />
+                    )}
+                    {view === "stages" && !item.pick && (
+                      <span aria-hidden="true" className="min-w-[56px] max-md:hidden" />
+                    )}
                     {item.stale && (
                       <button
                         type="button"
@@ -846,7 +854,7 @@ function SetupPage() {
                           event.stopPropagation();
                           item.stale?.run(event.currentTarget);
                         }}
-                        className="cursor-pointer rounded-full border-0 bg-transparent px-2 py-0.5 text-right font-[inherit] text-sm whitespace-nowrap text-muted tabular-nums hover:bg-hover hover:text-ink disabled:cursor-default"
+                        className="min-w-[136px] cursor-pointer rounded-full border-0 bg-transparent px-2 py-0.5 text-right font-[inherit] text-sm whitespace-nowrap text-muted tabular-nums hover:bg-hover hover:text-ink disabled:cursor-default"
                       >
                         {item.stale.label}
                       </button>
