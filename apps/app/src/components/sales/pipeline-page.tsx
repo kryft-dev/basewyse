@@ -679,11 +679,13 @@ export function PipelinePage({
           view === "board"
             ? [
                 {
-                  keys: ["arrowleft", "j", "k", "arrowright"],
-                  label: "move around",
-                  ids: ["list.next", "pipeline.column-right"],
+                  keys: ["arrowleft", "arrowright"],
+                  label: "column",
+                  ids: ["pipeline.column-left", "pipeline.column-right"],
                 },
+                { keys: ["j", "k"], label: "deal", ids: ["list.next", "list.previous"] },
                 { keys: "shift+.", label: "next stage", ids: ["deal.next-stage"] },
+                { keys: "l", label: "lose", ids: ["deal.lose"] },
                 { keys: "space", label: "peek deal", ids: ["list.peek"] },
                 { keys: "mod+k", label: "everything", ids: ["command.open"] },
               ]
