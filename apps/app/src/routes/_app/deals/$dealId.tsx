@@ -197,13 +197,25 @@ function DealSkeleton() {
   );
 }
 
-/** The page's one primary action: Win while open, Start its project once won without one. */
+/**
+ * The page's one primary action: Win while open (with Lose beside it), Start its project once won
+ * without one.
+ */
 function OutcomeButton({ deal, actions }: { deal: Deal; actions: DealActions }) {
-  if (deal.outcome === "open" && actions.mayWin(deal)) {
+  if (deal.outcome === "open" && (actions.mayWin(deal) || actions.mayLose(deal))) {
     return (
-      <Button tone="primary" icon="check" keys="w" onClick={() => actions.win(deal)}>
-        Win deal
-      </Button>
+      <>
+        {actions.mayLose(deal) && (
+          <Button keys="l" onClick={() => actions.lose([deal])}>
+            Lose
+          </Button>
+        )}
+        {actions.mayWin(deal) && (
+          <Button tone="primary" icon="check" keys="w" onClick={() => actions.win(deal)}>
+            Win deal
+          </Button>
+        )}
+      </>
     );
   }
   if (deal.outcome === "won" && !deal.project && actions.mayWin(deal)) {
