@@ -302,6 +302,13 @@
       "when": 1796496345901,
       "tag": "0042_invoice_reminders",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796796134398,
+      "tag": "0043_deal_next_step_numbers_stale_days",
+      "breakpoints": true
     }
   ]
 }

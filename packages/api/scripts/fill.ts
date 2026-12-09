@@ -594,6 +594,17 @@ say(`- ${made.task ?? 0} tasks`);
 
 const pipeline = await owner.pipeline.get();
 const open = pipeline.stages.filter((stage) => stage.kind === "open");
+// Early stages wait longer for a touch than late ones before a deal goes stale.
+await attempt("stage staleness", () =>
+  owner.pipeline.saveStages({
+    open: open.map((stage) => ({
+      id: stage.id,
+      name: stage.name,
+      probability: stage.probability,
+      staleDays: stage.probability < 15 ? 21 : stage.probability < 50 ? 14 : 7,
+    })),
+  }),
+);
 const existingReasons = pipeline.lostReasons.map((one) => ({ id: one.id, name: one.name }));
 await attempt("lost reasons", () =>
   owner.pipeline.saveLostReasons({
@@ -670,6 +681,24 @@ await each(Array.from({ length: n(1200) }), async () => {
   }
 });
 
+const NEXT_STEPS = [
+  "Send the revised quote",
+  "Book a call with their marketing lead",
+  "Follow up on the proposal",
+  "Share two case studies",
+  "Send the contract for signature",
+  "Ask who else decides",
+  "Walk them through the timeline",
+];
+/** Most deals have a next step, most of those a day for it, some already past. */
+const nextStep = () =>
+  chance(0.7)
+    ? {
+        nextStep: pick(NEXT_STEPS),
+        nextStepOn: chance(0.8) ? iso(daysFrom(today, int(-7, 21))) : null,
+      }
+    : {};
+
 await each(Array.from({ length: n(450) }), async () => {
   const rep = pick(reps);
   const company = pick(companies);
@@ -683,6 +712,7 @@ await each(Array.from({ length: n(450) }), async () => {
       stageId: pick(open).id,
       sourceId: sources.length ? pick(sources) : undefined,
       expectedCloseOn: iso(daysFrom(today, int(-45, 150))),
+      ...nextStep(),
     }),
   );
   if (!deal) {

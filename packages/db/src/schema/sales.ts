@@ -35,6 +35,8 @@ export const pipelineStage = pgTable(
     kind: text("kind").$type<StageKind>().default("open").notNull(),
     /** How likely a deal here is to be won, in percent: what the forecast weighs its value by. */
     probability: integer("probability").default(10).notNull(),
+    /** An open deal untouched for longer than this many days here is going stale. */
+    staleDays: integer("stale_days").default(14).notNull(),
     position: integer("position").default(0).notNull(),
     /** Archived stages hold no deals and leave the board; they are kept for history. */
     archivedAt: timestamp("archived_at", { withTimezone: true }),
@@ -50,6 +52,7 @@ export const pipelineStage = pgTable(
     index("pipeline_stage_workspace_idx").on(t.workspaceId, t.position),
     check("pipeline_stage_kind_check", sql`${t.kind} in ('open', 'won', 'lost')`),
     check("pipeline_stage_probability_check", sql`${t.probability} between 0 and 100`),
+    check("pipeline_stage_stale_days_check", sql`${t.staleDays} between 1 and 365`),
     check("pipeline_stage_name_check", sql`length(${t.name}) between 1 and 60`),
     inWorkspace("pipeline_stage_in_workspace", t.workspaceId),
     notForClients("pipeline_stage_client"),

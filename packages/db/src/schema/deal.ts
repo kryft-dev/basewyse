@@ -5,6 +5,7 @@ import {
   date,
   foreignKey,
   index,
+  integer,
   pgTable,
   text,
   timestamp,
@@ -29,6 +30,11 @@ export const deal = pgTable(
       .notNull()
       .references(() => workspace.id, { onDelete: "cascade" }),
     companyId: uuid("company_id").notNull(),
+    /**
+     * Its number in the workspace, D-1, D-2, …, given by a trigger from deal_sequence as it is
+     * added, so two deals added at once never share one.
+     */
+    number: integer("number").default(0).notNull(),
     title: text("title").notNull(),
     /** Integer minor units with the currency beside them, as all money is (ADR 0001). */
     valueMinor: bigint("value_minor", { mode: "number" }).default(0).notNull(),
@@ -47,6 +53,10 @@ export const deal = pgTable(
     referrerId: uuid("referrer_id"),
     expectedCloseOn: date("expected_close_on", { mode: "string" }),
     description: text("description").default("").notNull(),
+    /** What happens next to move it along, in a few words, such as "Send the revised quote". */
+    nextStep: text("next_step"),
+    /** When the next step is due, if it has a day. */
+    nextStepOn: date("next_step_on", { mode: "string" }),
     /** Why it was won or lost. A lost deal always has one. */
     closedReason: text("closed_reason"),
     closedAt: timestamp("closed_at", { withTimezone: true }),
@@ -61,6 +71,11 @@ export const deal = pgTable(
   },
   (t) => [
     unique("deal_workspace_id_key").on(t.workspaceId, t.id),
+    unique("deal_workspace_number_key").on(t.workspaceId, t.number),
+    check(
+      "deal_next_step_check",
+      sql`${t.nextStep} is null or length(${t.nextStep}) between 1 and 200`,
+    ),
     index("deal_workspace_outcome_idx").on(t.workspaceId, t.outcome),
     index("deal_workspace_owner_idx").on(t.workspaceId, t.ownerId, t.outcome),
     index("deal_workspace_company_idx").on(t.workspaceId, t.companyId),
@@ -116,5 +131,20 @@ export const deal = pgTable(
       "deal_staff",
       sql`${scopeOf("deals")} = 'all' or (${scopeOf("deals")} = 'own' and ${t.ownerId} = ${currentMembershipId})`,
     ),
+  ],
+);
+
+/** The last deal number given in each workspace: the row is locked while the next is taken. */
+export const dealSequence = pgTable(
+  "deal_sequence",
+  {
+    workspaceId: uuid("workspace_id")
+      .primaryKey()
+      .references(() => workspace.id, { onDelete: "cascade" }),
+    last: integer("last").default(0).notNull(),
+  },
+  (t) => [
+    inWorkspace("deal_sequence_in_workspace", t.workspaceId),
+    notForClients("deal_sequence_client"),
   ],
 );

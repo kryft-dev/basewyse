@@ -46,6 +46,8 @@ export const StageRef = z.object({
   kind: z.enum(["open", "won", "lost"]),
   /** Percent: what the forecast weighs a deal here by. */
   probability: z.number().int(),
+  /** An open deal untouched for longer than this many days here is going stale. */
+  staleDays: z.number().int(),
 });
 export type StageRef = z.infer<typeof StageRef>;
 
@@ -70,9 +72,18 @@ export const Currency = z
 export const Day = z.iso.date();
 const Description = z.string().trim().max(5000);
 const Reason = z.string().trim().min(1).max(500);
+/** What happens next, in a few words. Blank clears it. */
+const NextStep = z
+  .string()
+  .trim()
+  .max(200)
+  .transform((value) => value || null)
+  .nullable();
 
 export const Deal = z.object({
   id: z.uuid(),
+  /** Its number in the workspace: D-17. */
+  number: z.number().int(),
   title: z.string(),
   stage: StageRef,
   /** Open, won or lost: the kind of its stage. */
@@ -82,6 +93,10 @@ export const Deal = z.object({
   /** A calendar day, `YYYY-MM-DD`. */
   expectedCloseOn: z.string().nullable(),
   description: z.string(),
+  /** What happens next to move it along, such as "Send the revised quote". */
+  nextStep: z.string().nullable(),
+  /** When the next step is due, a calendar day `YYYY-MM-DD`. */
+  nextStepOn: z.string().nullable(),
   /** Why it was won or lost, in words. */
   closedReason: z.string().nullable(),
   /** Which of the workspace's lost reasons, for a lost deal that gave one. */
@@ -167,12 +182,14 @@ export async function loadDeals(
   const rows = await tx
     .select({
       id: deal.id,
+      number: deal.number,
       title: deal.title,
       outcome: deal.outcome,
       stageId: pipelineStage.id,
       stageName: pipelineStage.name,
       stageKind: pipelineStage.kind,
       stageProbability: pipelineStage.probability,
+      stageStaleDays: pipelineStage.staleDays,
       lostReasonId: lostReason.id,
       lostReasonName: lostReason.name,
       referrerId: deal.referrerId,
@@ -183,6 +200,8 @@ export async function loadDeals(
       currency: deal.currency,
       expectedCloseOn: deal.expectedCloseOn,
       description: deal.description,
+      nextStep: deal.nextStep,
+      nextStepOn: deal.nextStepOn,
       closedReason: deal.closedReason,
       closedAt: deal.closedAt,
       createdAt: deal.createdAt,
@@ -234,6 +253,7 @@ export async function loadDeals(
       stageName,
       stageKind,
       stageProbability,
+      stageStaleDays,
       lostReasonId,
       lostReasonName,
       sourceId,
@@ -246,7 +266,13 @@ export async function loadDeals(
         sourceId && sourceName && sourceKind
           ? { id: sourceId, name: sourceName, kind: sourceKind }
           : null,
-      stage: { id: stageId, name: stageName, kind: stageKind, probability: stageProbability },
+      stage: {
+        id: stageId,
+        name: stageName,
+        kind: stageKind,
+        probability: stageProbability,
+        staleDays: stageStaleDays,
+      },
       lostReason:
         lostReasonId && lostReasonName ? { id: lostReasonId, name: lostReasonName } : null,
       company: { id: companyId, name: companyName },
@@ -488,6 +514,7 @@ export const dealProcedures = {
             name: pipelineStage.name,
             kind: pipelineStage.kind,
             probability: pipelineStage.probability,
+            staleDays: pipelineStage.staleDays,
           })
           .from(dealStageLog)
           .innerJoin(pipelineStage, eq(pipelineStage.id, dealStageLog.stageId))
@@ -527,6 +554,9 @@ export const dealProcedures = {
           sourceId: z.uuid().optional(),
           expectedCloseOn: Day.nullable().optional(),
           description: Description.optional(),
+          /** What happens next, and when. */
+          nextStep: NextStep.optional(),
+          nextStepOn: Day.nullable().optional(),
         })
         .refine((value) => value.companyId === undefined || value.companyName === undefined, {
           message: "Give either companyId or companyName.",
@@ -585,6 +615,8 @@ export const dealProcedures = {
             sourceId: source?.id ?? null,
             expectedCloseOn: input.expectedCloseOn ?? null,
             description: input.description ?? "",
+            nextStep: input.nextStep ?? null,
+            nextStepOn: input.nextStepOn ?? null,
             createdById: context.membership.id,
           })
           .returning({ id: deal.id });
@@ -601,7 +633,10 @@ export const dealProcedures = {
       return created;
     }),
 
-  /** Changes a deal's title, value, owner, expected close date or description. */
+  /**
+   * Changes a deal's title, value, owner, expected close date, description or next step. A blank
+   * or null `nextStep` clears it; `nextStepOn` is its day, null for none.
+   */
   update: teamProcedure
     .route({ method: "POST", path: "/deals/{id}", summary: "Change a deal" })
     .input(
@@ -616,11 +651,17 @@ export const dealProcedures = {
         referrerId: z.uuid().nullable().optional(),
         expectedCloseOn: Day.nullable().optional(),
         description: Description.optional(),
+        nextStep: NextStep.optional(),
+        nextStepOn: Day.nullable().optional(),
       }),
     )
     .output(Deal)
     .handler(async ({ input, context }) => {
       const { id, ...changes } = input;
+      // A cleared next step takes its day with it.
+      if (changes.nextStep === null && changes.nextStepOn === undefined) {
+        changes.nextStepOn = null;
+      }
       const changed = await context.inWorkspace(async (tx) => {
         const row = await dealForWork(tx, context, id);
         if (changes.sourceId) {
@@ -778,6 +819,8 @@ export const dealProcedures = {
 
 const StageName = z.string().trim().min(1).max(60);
 const Probability = z.number().int().min(0).max(100);
+/** Days an open deal may go untouched in a stage before it is going stale. */
+const StaleDays = z.number().int().min(1).max(365);
 
 /** The board's stages in order, won and lost last, and the lost reasons. */
 async function pipelineOf(tx: Transaction) {
@@ -787,6 +830,7 @@ async function pipelineOf(tx: Transaction) {
       name: pipelineStage.name,
       kind: pipelineStage.kind,
       probability: pipelineStage.probability,
+      staleDays: pipelineStage.staleDays,
       position: pipelineStage.position,
       // Qualified by hand: with no join Drizzle writes bare column names, which inside the
       // subquery would both be read as the deal's.
@@ -841,7 +885,8 @@ export const pipelineProcedures = {
     }),
 
   /**
-   * Sets the open stages, in order: each kept one by `id`, a new one without. An open stage left
+   * Sets the open stages, in order: each kept one by `id`, a new one without, each with its win
+   * probability and the days a deal may go untouched there (`staleDays`). An open stage left
    * out is archived; its deals move to `moveDealsTo[its id]`, one of the stages kept, or the call
    * is refused. Won and lost stay, and may be renamed. Needs pipeline.configure.
    */
@@ -850,7 +895,15 @@ export const pipelineProcedures = {
     .input(
       z.object({
         open: z
-          .array(z.object({ id: z.uuid().optional(), name: StageName, probability: Probability }))
+          .array(
+            z.object({
+              id: z.uuid().optional(),
+              name: StageName,
+              probability: Probability,
+              /** Kept as it is when left out; 14 for a new stage. */
+              staleDays: StaleDays.optional(),
+            }),
+          )
           .min(1, "Keep at least one open stage.")
           .max(20),
         wonName: StageName.optional(),
@@ -903,13 +956,19 @@ export const pipelineProcedures = {
           if (one.id) {
             await tx
               .update(pipelineStage)
-              .set({ name: one.name, probability: one.probability, position })
+              .set({
+                name: one.name,
+                probability: one.probability,
+                position,
+                staleDays: one.staleDays ?? sql`${pipelineStage.staleDays}`,
+              })
               .where(eq(pipelineStage.id, one.id));
           } else {
             await tx.insert(pipelineStage).values({
               workspaceId: context.workspaceId,
               name: one.name,
               probability: one.probability,
+              staleDays: one.staleDays,
               position,
               kind: "open",
             });

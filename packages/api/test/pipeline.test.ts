@@ -72,6 +72,46 @@ describe("deals", () => {
     expect(page.stageHistory.map((one) => one.stage.name)).toEqual(["Researched", "Proposal sent"]);
   });
 
+  it("numbers each workspace's deals from 1, in the order they are added", async () => {
+    const { owner } = await agency();
+    const { owner: other } = await agency("Other");
+    const first = await owner.deal.create({ title: "One", companyName: "Oro" });
+    const second = await owner.deal.create({ title: "Two", companyId: first.company.id });
+    const elsewhere = await other.deal.create({ title: "Elsewhere", companyName: "Tidewell" });
+    expect([first.number, second.number, elsewhere.number]).toEqual([1, 2, 1]);
+    expect((await owner.deal.get({ id: second.id })).number).toBe(2);
+    // A deal keeps its number, even in the database.
+    await expect(
+      database.db.update(deal).set({ number: 9 }).where(eq(deal.id, first.id)),
+    ).rejects.toThrow();
+  });
+
+  it("sets, changes and clears a deal's next step and its day", async () => {
+    const { owner, join } = await agency();
+    const rep = await join("rep", ["sales_rep"]);
+    const made = await owner.deal.create({
+      title: "Shop",
+      companyName: "Oro",
+      nextStep: "  Send the revised quote ",
+      nextStepOn: day(2),
+    });
+    expect(made).toMatchObject({ nextStep: "Send the revised quote", nextStepOn: day(2) });
+    const moved = await owner.deal.update({ id: made.id, nextStepOn: day(-1) });
+    expect(moved).toMatchObject({ nextStep: "Send the revised quote", nextStepOn: day(-1) });
+    const listed = (await owner.deal.list()).find((one) => one.id === made.id);
+    expect(listed).toMatchObject({ nextStep: "Send the revised quote", nextStepOn: day(-1) });
+    // Blank clears it, and the day goes with it.
+    const cleared = await owner.deal.update({ id: made.id, nextStep: " " });
+    expect(cleared).toMatchObject({ nextStep: null, nextStepOn: null });
+    expect(await errorCode(owner.deal.update({ id: made.id, nextStep: "x".repeat(201) }))).toBe(
+      "BAD_REQUEST",
+    );
+    // Someone who may not change the deal may not set its next step.
+    expect(await errorCode(rep.api.deal.update({ id: made.id, nextStep: "Call them" }))).toBe(
+      "NOT_FOUND",
+    );
+  });
+
   it("loses a deal only with a reason, and moving it back opens it again", async () => {
     const { owner } = await agency();
     const { id } = await owner.deal.create({ title: "Rebrand", companyName: "Acme" });
@@ -439,6 +479,38 @@ describe("the board's stages", () => {
     expect(await errorCode(owner.deal.move({ id: dealId, stageId: id("Call booked") }))).toBe(
       "BAD_REQUEST",
     );
+  });
+
+  it("gives each stage its own days before a deal goes stale, 14 unless set", async () => {
+    const { owner } = await agency();
+    const before = (await owner.pipeline.get()).stages;
+    expect(before.map((one) => one.staleDays)).toEqual(before.map(() => 14));
+    const open = before.filter((one) => one.kind === "open");
+    const saved = await owner.pipeline.saveStages({
+      open: [
+        ...open.map((one, index) => ({
+          id: one.id,
+          name: one.name,
+          probability: one.probability,
+          // The first is set; the rest are left out and keep theirs.
+          staleDays: index === 0 ? 30 : undefined,
+        })),
+        { name: "Negotiating", probability: 80 },
+      ],
+    });
+    expect(saved.stages.find((one) => one.name === "Researched")?.staleDays).toBe(30);
+    expect(saved.stages.find((one) => one.name === "Contacted")?.staleDays).toBe(14);
+    expect(saved.stages.find((one) => one.name === "Negotiating")?.staleDays).toBe(14);
+    // A deal carries its stage's days.
+    const { stage } = await owner.deal.create({ title: "Shop", companyName: "Oro" });
+    expect(stage).toMatchObject({ name: "Researched", staleDays: 30 });
+    expect(
+      await errorCode(
+        owner.pipeline.saveStages({
+          open: [{ id: open[0].id, name: "Researched", probability: 5, staleDays: 0 }],
+        }),
+      ),
+    ).toBe("BAD_REQUEST");
   });
 
   it("edits the lost reasons, keeping a removed one on the deals lost for it", async () => {
