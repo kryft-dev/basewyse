@@ -699,8 +699,40 @@ const nextStep = () =>
       }
     : {};
 
+/** Days left in this week after today, the week running Monday to Sunday. */
+const weekLeft = 6 - ((today.getDay() + 6) % 7);
+/**
+ * The owner's own deals: nearly all have a next step, spread over overdue, this week and later,
+ * so My next steps has something in each.
+ */
+const ownerNextStep = () => {
+  if (!chance(0.85)) {
+    return {};
+  }
+  const roll = random();
+  const day =
+    roll < 0.3
+      ? int(-14, -1)
+      : roll < 0.6
+        ? int(0, weekLeft)
+        : roll < 0.9
+          ? int(weekLeft + 1, weekLeft + 35)
+          : null;
+  return {
+    nextStep: pick(NEXT_STEPS),
+    nextStepOn: day === null ? null : iso(daysFrom(today, day)),
+  };
+};
+// The owner sells too: about 2 in 5 of these deals, which comes to a fifth or so of open deals
+// once the converted leads (all the reps') are counted.
+const [ownerMember] = await database.db
+  .select({ id: membership.id })
+  .from(membership)
+  .where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, ownerUser.user.id)));
+
 await each(Array.from({ length: n(450) }), async () => {
-  const rep = pick(reps);
+  const mine = ownerMember && chance(0.4) ? ownerMember : null;
+  const ownerId = mine ? mine.id : pick(reps).id;
   const company = pick(companies);
   const deal = await attempt("deal", () =>
     owner.deal.create({
@@ -708,11 +740,11 @@ await each(Array.from({ length: n(450) }), async () => {
       companyId: company.id,
       valueMinor: int(5, 400) * 10_000,
       currency: "USD",
-      ownerId: rep.id,
+      ownerId,
       stageId: pick(open).id,
       sourceId: sources.length ? pick(sources) : undefined,
       expectedCloseOn: iso(daysFrom(today, int(-45, 150))),
-      ...nextStep(),
+      ...(mine ? ownerNextStep() : nextStep()),
     }),
   );
   if (!deal) {
