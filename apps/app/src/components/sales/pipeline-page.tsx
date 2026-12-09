@@ -765,7 +765,7 @@ function Board({
   });
   return (
     <div
-      className="flex h-full snap-x snap-mandatory overflow-x-auto overflow-y-hidden px-2 pb-0 [scrollbar-width:thin]"
+      className="flex h-full snap-x snap-mandatory overflow-x-auto overflow-y-hidden px-2 pb-0"
       role="listbox"
       aria-label="Pipeline board"
       aria-multiselectable={nav.listProps["aria-multiselectable"]}
@@ -809,7 +809,7 @@ function Board({
                 />
               </span>
             </header>
-            <div className="min-h-0 flex-1 overflow-y-auto pt-1 pb-28 [scrollbar-width:thin]">
+            <div className="min-h-0 flex-1 overflow-y-auto pt-1 pb-28">
               {won && dragging && (
                 <p className="m-0 px-3.5 pb-2 text-sm text-good">Drop here to win it.</p>
               )}

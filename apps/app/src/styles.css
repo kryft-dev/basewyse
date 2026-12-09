@@ -321,6 +321,57 @@ body {
   outline-offset: 2px;
 }
 
+/*
+ * Scrollbars everywhere: a thin glass pill, no track, hidden until the pointer is over the area
+ * (which it is while wheel-scrolling), a little wider while the pill itself is hovered. The
+ * 10px bar with a 2px clear border draws a 6px pill; 1px on hover draws 8px. Rules that set
+ * `scrollbar-width: none` still hide a bar: Chromium then ignores these for that element. In the
+ * base layer so any component or utility overrides it.
+ */
+@layer base {
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+    background: transparent;
+  }
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  /*
+   * Chromium does not always repaint a thumb styled by `:hover::-webkit-scrollbar-thumb` (a long
+   * list's never shows), but it does when a custom property on the element changes. Each element
+   * sets its own, so hovering a child lights only the areas under the pointer.
+   */
+  * {
+    --bw-thumb: transparent;
+  }
+  :hover {
+    --bw-thumb: var(--color-faint);
+  }
+  ::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background-color: var(--bw-thumb);
+    background-clip: padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover,
+  ::-webkit-scrollbar-thumb:active {
+    border-width: 1px;
+    background-color: var(--color-muted);
+  }
+  /* Firefox has no pill to shape: thin, and clear until hovered. */
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: transparent transparent;
+    }
+    :hover {
+      scrollbar-color: var(--color-faint) transparent;
+    }
+  }
+}
+
 /* Search fields inside a floating box: the box is the focus, the caret says where typing goes. */
 .bw-cmdk-input input:focus-visible,
 .bw-menu-search input:focus-visible {
