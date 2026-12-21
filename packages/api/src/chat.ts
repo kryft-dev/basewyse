@@ -196,7 +196,8 @@ export async function channelReaders(
         : clientProgrammeAllows(membership.id, membership.companyId, row.programmeId);
   const inChannel = sql<boolean>`exists (select 1 from ${channelMember} where ${channelMember.channelId} = ${row.id} and ${channelMember.membershipId} = ${membership.id})`;
   const onProject = row.projectId
-    ? sql<boolean>`exists (select 1 from ${projectMember} where ${projectMember.projectId} = ${row.projectId} and ${projectMember.membershipId} = ${membership.id})`
+    ? sql<boolean>`exists (select 1 from ${projectMember} where ${projectMember.projectId} = ${row.projectId} and ${projectMember.membershipId} = ${membership.id})
+        or (${row.kind === "client"} and client_project_channel_staff(${row.id}, ${membership.id}))`
     : sql<boolean>`false`;
   const rows = await tx
     .select({

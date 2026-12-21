@@ -6,6 +6,12 @@ import { z } from "zod";
 
 import { contactProcedures } from "./contacts.ts";
 import { clientPageProcedures } from "./clients.ts";
+import { ClientRequest } from "./client-request-schemas.ts";
+import {
+  clientRequestProcedures,
+  loadClientRequests,
+  portalClientRequestProcedures,
+} from "./client-requests.ts";
 import { createGeneralChannel } from "./channels.ts";
 import {
   channelProcedures,
@@ -38,6 +44,11 @@ import { programmeProcedures } from "./programmes.ts";
 import { portalProcedures } from "./portal.ts";
 import { productionCoreProcedures } from "./production.ts";
 import { projectCostProcedures } from "./project-costs.ts";
+import {
+  portalProjectFile,
+  projectFileProcedures,
+  projectMilestoneProcedures,
+} from "./project-delivery-procedures.ts";
 import { invoicePrintLink, portalPrintLink, printProcedures } from "./print.ts";
 import {
   InvoiceSummary,
@@ -284,6 +295,7 @@ export const router = {
           reviews: z.array(TaskItem),
           mentions: z.array(MentionItem),
           clientAsks: z.array(ClientAskItem),
+          clientRequests: z.array(ClientRequest),
           /** AI lead briefs for the caller, not yet marked done. */
           briefs: z.array(Brief),
           /** Approvals that name the caller and wait on their decision. */
@@ -303,6 +315,7 @@ export const router = {
           invoices: can(context, "invoice.view.all") ? await overdueInvoices(tx) : [],
           mentions: await mentionsFor(tx, context),
           clientAsks: await clientAsksFor(tx, context),
+          clientRequests: await loadClientRequests(tx, context),
           briefs: can(context, "lead.view.own")
             ? await loadBriefs(tx, openBriefsFor(context.membership.id))
             : [],
@@ -322,15 +335,20 @@ export const router = {
   invitation: invitationProcedures,
   portal: {
     ...portalProcedures,
+    projectFile: portalProjectFile,
     printLink: portalPrintLink,
     documents: { ...portalDocumentProcedures, ...portalDocumentLinkProcedures },
     approvals: portalApprovalProcedures,
+    requests: portalClientRequestProcedures,
   },
   print: printProcedures,
   company: { ...companyProcedures, ...clientPageProcedures },
   programme: programmeProcedures,
   contact: contactProcedures,
+  clientRequest: clientRequestProcedures,
   project: projectProcedures,
+  projectMilestone: projectMilestoneProcedures,
+  projectFile: projectFileProcedures,
   production: { ...productionCoreProcedures, ...projectCostProcedures },
   approval: approvalProcedures,
   brandKit: brandKitProcedures,

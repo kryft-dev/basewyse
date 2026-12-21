@@ -13,6 +13,8 @@ export function glyphOf(entry: InboxEntry): ReactNode {
       return <Status status={entry.task.status} label="" />;
     case "approval":
       return <Glyph name="check" size={14} />;
+    case "clientRequest":
+      return <Status status="waiting" label="" />;
     case "signature":
       return <Glyph name="compose" size={14} />;
     case "mention":

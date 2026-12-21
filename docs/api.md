@@ -232,6 +232,23 @@ Company contacts are team records scoped to one company in the active workspace.
 
 Archive a contact with `active: false`. Leads and signer snapshots keep their existing references. Archived contacts are excluded from the company and deal rails and from new contact selections. A contact must have an email for a portal invite or a new draft signer line. The recipient gains portal access by accepting the invite.
 
+## Client requests
+
+An active company contact can own a request when their email matches an active client membership with `portal.projects`, `portal.requests` and access to the relevant project. A request without a project requires whole-company portal access. Project managers handle project requests. Company managers with company read access handle requests without a project. Selecting the contact also takes `contact.view.all`.
+
+| Procedure                 | REST endpoint                               |
+| ------------------------- | ------------------------------------------- |
+| `clientRequest.contacts`  | `GET /api/v1/client-requests/contacts`      |
+| `clientRequest.create`    | `POST /api/v1/client-requests`              |
+| `clientRequest.get`       | `GET /api/v1/client-requests/{id}`          |
+| `clientRequest.remind`    | `POST /api/v1/client-requests/{id}/remind`  |
+| `clientRequest.resolve`   | `POST /api/v1/client-requests/{id}/resolve` |
+| `portal.requests.resolve` | `POST /api/v1/portal/requests/{id}/resolve` |
+
+Create a request with `companyId`, `contactId`, `title` and any of `projectId`, `description`, `privateNotes` and `dueOn`. The Inbox, This week, client and project pages show the open request. The assigned contact sees it in the portal and can resolve it there. Resolution clears the open lists. Authorized team members can still read the resolved request and reminder history. Portal responses and reminder emails exclude private notes.
+
+A reminder commits to the worker's outbox. Calls for the same request on the same UTC day return the same history entry, with `deduplicated: true` on subsequent calls. The worker checks that the request is open and its owner still has access before it sends.
+
 ## Client programmes
 
 Programmes group work for one company. `programme.list({ companyId })` lists its programmes. `programme.create({ companyId, name })` adds one and `programme.update({ id, name })` renames it. These are team procedures. Projects may remain directly under their company or carry a `programmeId`. A contract or invoice may reference the programme directly with `programmeId` or inherit it through `projectId`. Use `channel.createProgramme({ programmeId, name? })` for a standalone programme client channel.
@@ -241,6 +258,21 @@ Changing a project's `programmeId` requires management access to the project and
 Use `programme.memberAccess({ companyId })` to see client memberships and `programme.setMemberAccess({ membershipId, programmeIds })` to change one. `invitation.create` also accepts `programmeIds` for new client invitations. A `null` selection grants the full company scope, including direct projects, and `[]` grants no programme work. A nonempty selection grants work in those programmes. The member's portal roles still apply. Programme IDs in a selection must belong to the same company as the member or invitation. Existing memberships and invitations keep whole-company access during upgrade.
 
 `portal.home` includes visible `programmes` and standalone programme `channels` alongside `projects`, `invoices`, and `owed`. Visible projects and invoices carry their programme when applicable. Each detail, file, message, and approval checks the member's current scope. A programme change applies to existing portal sessions, and subsequent notifications and socket events follow the new access. Programme invoice previews, delivery, and reminders use eligible recipients who can see that programme's invoices.
+
+#### Project milestones and files
+
+`project.get` includes milestones and the files the caller has permission to read. Project managers with `milestone.manage` can create completion and billing milestones and choose when to publish them. Team members with `file.upload` and file access can upload files to the project or attach them to a milestone. Project managers with `file.share_client` can share files and revoke sharing.
+
+`portal.project` includes published milestones and, with `portal.files.view`, shared files. A file attached to a milestone also requires that milestone to be published. Downloads check the caller's current company, programme, permissions, and sharing state every time. Delivery records on NDA projects are private to assigned team members, including if the NDA flag is enabled after a file or milestone was shared. Production preview approvals continue to use their own access rules.
+
+| Procedure                 | REST endpoint                                  |
+| ------------------------- | ---------------------------------------------- |
+| `projectMilestone.create` | `POST /api/v1/projects/{projectId}/milestones` |
+| `projectMilestone.update` | `POST /api/v1/project-milestones/{id}`         |
+| `projectFile.upload`      | `POST /api/v1/projects/{projectId}/files`      |
+| `projectFile.setShared`   | `POST /api/v1/project-files/{id}/sharing`      |
+| `projectFile.download`    | `GET /api/v1/project-files/{id}`               |
+| `portal.projectFile`      | `GET /api/v1/portal/project-files/{id}`        |
 
 ## Finance
 

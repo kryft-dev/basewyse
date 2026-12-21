@@ -21,6 +21,8 @@ import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { Channel, loadChannels } from "./chat.ts";
+import { PortalClientRequest } from "./client-request-schemas.ts";
+import { loadPortalClientRequests } from "./client-requests.ts";
 import {
   Amount,
   announceInvoice,
@@ -31,6 +33,7 @@ import {
 } from "./money.ts";
 import { can, portalProcedure, requirePermission } from "./procedures.ts";
 import { ProgrammeRef } from "./programmes.ts";
+import { loadPortalDelivery, projectDeliveryShape } from "./project-delivery.ts";
 import type { Caller } from "./work.ts";
 import { CompanyRef } from "./work.ts";
 
@@ -213,6 +216,7 @@ export const portalProcedures = {
         programmes: z.array(ProgrammeRef),
         projects: z.array(PortalProject),
         channels: z.array(Channel),
+        clientRequests: z.array(PortalClientRequest),
         invoices: z.array(InvoiceSummary),
         owed: z.array(Amount),
       }),
@@ -226,6 +230,7 @@ export const portalProcedures = {
             programmes: [],
             projects: [],
             channels: [],
+            clientRequests: [],
             invoices: [],
             owed: [],
           };
@@ -253,6 +258,7 @@ export const portalProcedures = {
           programmes,
           projects: can(context, "portal.projects") ? await loadProjects(tx, context) : [],
           channels,
+          clientRequests: await loadPortalClientRequests(tx, context),
           invoices,
           owed: owedOf(invoices),
         };
@@ -268,9 +274,13 @@ export const portalProcedures = {
     .input(z.object({ id: z.uuid() }))
     .output(
       PortalProject.extend({
+        ...projectDeliveryShape,
         company: CompanyRef,
+        /** Active team members' names, when disclosed by the project manager. */
+        clientTeam: z.array(z.string()),
         invoices: z.array(InvoiceSummary),
         tasks: z.array(PortalTask),
+        clientRequests: z.array(PortalClientRequest),
         /** For a production: where it is, its format and when it is due. */
         production: z
           .object({
@@ -293,9 +303,13 @@ export const portalProcedures = {
           .select({ id: company.id, name: company.name })
           .from(company)
           .where(eq(company.id, companyId));
+        const team = await tx.execute<{ name: string }>(
+          sql`select name from client_project_team(${input.id}) order by lower(name), name`,
+        );
         return {
           ...found,
           company: owner,
+          clientTeam: team.map(({ name }) => name.trim()).filter(Boolean),
           invoices: can(context, "portal.invoices.view")
             ? await loadInvoices(
                 tx,
@@ -303,6 +317,8 @@ export const portalProcedures = {
               )
             : [],
           tasks: can(context, "portal.tasks") ? await loadPortalTasks(tx, input.id) : [],
+          clientRequests: await loadPortalClientRequests(tx, context, input.id),
+          ...(await loadPortalDelivery(tx, context, input.id)),
           production:
             (
               await tx

@@ -19,6 +19,7 @@ import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 
 import { loadApprovals } from "./approvals.ts";
+import { waitingOnClientRequests } from "./client-requests.ts";
 import { loadDocuments } from "./documents.ts";
 import { settingsOf } from "./ledger.ts";
 import { Amount } from "./money.ts";
@@ -31,13 +32,15 @@ import type { Caller } from "./work.ts";
 const Day = z.iso.date();
 
 const WaitingItem = z.object({
-  kind: z.enum(["approval", "document"]),
+  kind: z.enum(["approval", "document", "request"]),
   id: z.uuid(),
   title: z.string(),
   /** Who it waits on, by name: the client contact asked, or the company. */
   on: z.string(),
   since: z.date(),
   projectId: z.uuid().nullable(),
+  dueOn: Day.nullable().optional(),
+  canManage: z.boolean().optional(),
 });
 
 const Week = z.object({
@@ -46,7 +49,7 @@ const Week = z.object({
   weekStart: Day,
   /** Open urgent and high tasks across the team, out of the backlog: the most pressing first. */
   urgent: z.array(TaskItem),
-  /** What clients owe the team an answer on: previews to approve, documents to sign. */
+  /** What clients owe the team: approvals, signatures, and assigned requests. */
   waitingOnClients: z.array(z.object({ company: CompanyRef, items: z.array(WaitingItem) })),
   lastWeek: z.object({
     from: Day,
@@ -206,6 +209,9 @@ export const weekProcedures = {
               projectId: one.project?.id ?? null,
             });
           }
+        }
+        for (const { company, item } of await waitingOnClientRequests(tx, context)) {
+          put(company, item);
         }
         const waitingOnClients = [...groups.values()]
           .map((group) => ({

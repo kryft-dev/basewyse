@@ -21,6 +21,7 @@ import {
   useOwedByClient,
 } from "#/components/work/clients.tsx";
 import type { ClientPage, Owed } from "#/components/work/clients.tsx";
+import { ClientRequests } from "#/components/work/client-requests.tsx";
 import { CompanyContactForm } from "#/components/work/contacts.tsx";
 import type { Contact } from "#/components/work/contacts.tsx";
 import { InvoiceRow } from "#/components/work/invoice-rows.tsx";
@@ -429,6 +430,7 @@ function ClientHead({
           note={onHold > 0 ? `${onHold} on hold` : undefined}
         />
         <Figure label="Open tasks" value={String(openTasks)} note="on running projects" />
+        <Figure label="Waiting on them" value={String(page.clientRequests.length)} />
         <Figure
           label="Owes"
           mono={Boolean(owed)}
@@ -549,6 +551,15 @@ function ClientWork({
 
   return (
     <>
+      {(page.clientRequests.length > 0 || page.canCreateClientRequest) && (
+        <div className="px-[30px] py-4 max-md:px-4">
+          <ClientRequests
+            companyId={page.id}
+            requests={page.clientRequests}
+            canCreate={page.canCreateClientRequest}
+          />
+        </div>
+      )}
       <ClientProgrammes companyId={page.id} />
       {mayStart && (
         <div className="px-3 pt-2 pb-1">

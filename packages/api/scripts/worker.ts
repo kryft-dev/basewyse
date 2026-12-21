@@ -3,7 +3,11 @@ import type { Job } from "bullmq";
 import { Redis } from "ioredis";
 import { z } from "zod";
 
-import { sendInvoiceDeliveryEmail } from "../../../apps/app/src/server/mail.ts";
+import {
+  sendClientRequestReminderEmail,
+  sendInvoiceDeliveryEmail,
+} from "../../../apps/app/src/server/mail.ts";
+import { startClientRequestReminderWorker } from "../src/client-request-worker.ts";
 import { startInvoiceDeliveryWorker } from "../src/invoice-delivery-worker.ts";
 import { startJobWorker } from "../src/job-worker.ts";
 import { jobStoreFromEnv, openJobQueue } from "../src/jobs.ts";
@@ -26,15 +30,21 @@ async function main([command, ...args]: Array<string>) {
     const worker = startJobWorker(database.db, store);
     const redis = new Redis(store.redisUrl, { maxRetriesPerRequest: 1 });
     const instance = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
+    const realtime = valkeyPublisher(redis);
     const deliveries = startInvoiceDeliveryWorker(
       database.db,
       (mail) => sendInvoiceDeliveryEmail(mail, instance),
-      valkeyPublisher(redis),
+      realtime,
+    );
+    const reminders = startClientRequestReminderWorker(
+      database.db,
+      (mail) => sendClientRequestReminderEmail(mail, instance),
+      realtime,
     );
     let stopping = false;
     const close = async () => {
       try {
-        await Promise.all([worker.close(), deliveries.close()]);
+        await Promise.all([worker.close(), deliveries.close(), reminders.close()]);
       } finally {
         redis.disconnect();
         await database.close();

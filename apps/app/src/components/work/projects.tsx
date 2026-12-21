@@ -31,7 +31,16 @@ import { toast } from "#/ui/toast.tsx";
 export type ProjectSummary = Awaited<ReturnType<typeof client.project.list>>[number];
 export type ProjectPage = Awaited<ReturnType<typeof client.project.get>>;
 export type ProjectStatus = ProjectSummary["status"];
+export type ProjectType = ProjectSummary["type"];
 type ClientPage = Awaited<ReturnType<typeof client.company.get>>;
+
+export const projectTypeWords: Record<ProjectType, string> = {
+  general: "General",
+  website: "Website",
+  mobile: "Mobile app",
+  video: "Video",
+};
+export const PROJECT_TYPES = ["general", "website", "mobile", "video"] as const;
 
 export const projectStatusWords: Record<ProjectStatus, string> = {
   active: "Active",
@@ -128,7 +137,8 @@ export function useProjectActions(): ProjectActions {
   const queryClient = useQueryClient();
   const { me } = useRouteContext({ from: "/_app" });
   const mayManage: ProjectActions["mayManage"] = (project) =>
-    can(me, "project.manage.all") || project.myRole === "manager";
+    can(me, "project.manage.all") ||
+    (project.myRole === "manager" && can(me, "project.manage.project"));
 
   const setStatus: ProjectActions["setStatus"] = (projects, status) => {
     const mine = projects.filter((one) => mayManage(one) && one.status !== status);
@@ -424,7 +434,11 @@ export function ProjectRow({
         )
       }
       onRename={actions.mayManage(project) ? () => onRename(project) : undefined}
-      sub={project.status === "on_hold" ? "On hold" : undefined}
+      sub={
+        project.status === "on_hold"
+          ? `On hold · ${projectTypeWords[project.type]}`
+          : projectTypeWords[project.type]
+      }
       meta={showClient ? (project.company?.name ?? "Internal") : undefined}
       due={{
         label: project.openTaskCount > 0 ? `${project.openTaskCount} open` : "",
@@ -553,9 +567,8 @@ export function ProjectPeek({
   );
 }
 
-/** The project's lead: its first manager. */
-export const leadOf = (project: Pick<ProjectPage, "members">) =>
-  project.members.find((one) => one.role === "manager");
+export const leadOf = (project: Pick<ProjectPage, "leadId" | "members">) =>
+  project.members.find((one) => one.id === project.leadId);
 
 export function Person({ name, hint }: { name: string; hint?: ReactNode }) {
   return (
@@ -622,6 +635,7 @@ export const NewProjectLine = forwardRef<
   const [pending, setPending] = useState(0);
   const [chosen, setChosen] = useState<string>(companyId ?? INTERNAL);
   const [programmeId, setProgrammeId] = useState<string | null>(null);
+  const [type, setType] = useState<ProjectType>("general");
   const programmes = useProgrammes(chosen === INTERNAL ? null : chosen);
   const companies = useQuery({
     ...orpc.company.list.queryOptions(),
@@ -664,7 +678,7 @@ export const NewProjectLine = forwardRef<
     setText("");
     setPending((n) => n + 1);
     client.project
-      .create({ name, companyId: chosen === INTERNAL ? null : chosen, programmeId })
+      .create({ name, companyId: chosen === INTERNAL ? null : chosen, programmeId, type })
       .then(
         () => {
           refreshProjects(queryClient);
@@ -721,6 +735,23 @@ export const NewProjectLine = forwardRef<
         onChange={setProgrammeId}
         className="flex min-w-0 max-w-[40%] items-center gap-2 text-xs text-muted [&_select]:h-7 [&_select]:w-auto [&_select]:min-w-0 [&_select]:px-2"
       />
+      <select
+        aria-label="Project type"
+        value={type}
+        onChange={(event) => {
+          const value = PROJECT_TYPES.find((one) => one === event.currentTarget.value);
+          if (value) {
+            setType(value);
+          }
+        }}
+        className="bw-input h-7 w-auto min-w-0 px-2 text-sm"
+      >
+        {PROJECT_TYPES.map((value) => (
+          <option key={value} value={value}>
+            {projectTypeWords[value]}
+          </option>
+        ))}
+      </select>
       {text.trim() && (
         <span className="flex flex-none items-center gap-1 text-xs text-faint max-md:hidden">
           <Kbd>↵</Kbd> start

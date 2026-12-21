@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  date,
   foreignKey,
   jsonb,
   index,
@@ -24,6 +25,7 @@ import {
   forClients,
   forStaff,
   inWorkspace,
+  notForClients,
   scopeOf,
 } from "./rls.ts";
 
@@ -128,6 +130,9 @@ export const programme = pgTable(
 export const projectStatus = pgEnum("project_status", ["active", "on_hold", "done"]);
 export type ProjectStatus = (typeof projectStatus.enumValues)[number];
 
+export const projectType = pgEnum("project_type", ["general", "website", "mobile", "video"]);
+export const projectHealth = pgEnum("project_health", ["on_track", "at_risk", "off_track"]);
+
 /** The spine of the work (CONTEXT.md). No company makes it an internal project. */
 export const project = pgTable(
   "project",
@@ -139,6 +144,15 @@ export const project = pgTable(
     programmeId: uuid("programme_id"),
     name: text("name").notNull(),
     status: projectStatus("status").default("active").notNull(),
+    type: projectType("type").default("general").notNull(),
+    leadId: uuid("lead_id"),
+    startedOn: date("started_on"),
+    dueOn: date("due_on"),
+    websiteStagingUrl: text("website_staging_url"),
+    websiteProductionUrl: text("website_production_url"),
+    mobileBetaUrl: text("mobile_beta_url"),
+    mobileStoreUrl: text("mobile_store_url"),
+    clientTeamVisible: boolean("client_team_visible").default(false).notNull(),
     /**
      * Under an NDA: its assets are seen only by the people on it, whatever else they may see,
      * and never go into chat (docs/adr/0018-production.md).
@@ -153,6 +167,7 @@ export const project = pgTable(
       "project_programme_company_check",
       sql`${t.programmeId} is null or ${t.companyId} is not null`,
     ),
+    check("project_dates_check", sql`${t.startedOn} <= ${t.dueOn}`),
     unique("project_workspace_id_key").on(t.workspaceId, t.id),
     unique("project_workspace_company_id_key").on(t.workspaceId, t.companyId, t.id),
     index("project_workspace_company_idx").on(t.workspaceId, t.companyId),
@@ -164,6 +179,11 @@ export const project = pgTable(
     foreignKey({
       name: "project_created_by_fk",
       columns: [t.workspaceId, t.createdById],
+      foreignColumns: [membership.workspaceId, membership.id],
+    }),
+    foreignKey({
+      name: "project_lead_fk",
+      columns: [t.workspaceId, t.leadId],
       foreignColumns: [membership.workspaceId, membership.id],
     }),
     foreignKey({
@@ -215,14 +235,44 @@ export const projectMember = pgTable(
       foreignColumns: [membership.workspaceId, membership.id],
     }).onDelete("cascade"),
     inWorkspace("project_member_in_workspace", t.workspaceId),
-    // Who is on a client's own projects: the people their client channels are with.
-    forClients(
-      "project_member_client",
-      sql`exists (select 1 from "project" p where p."id" = ${t.projectId})`,
-    ),
+    // The portal reads only opted-in names through client_project_team (ADR 0003).
+    notForClients("project_member_client"),
     // Who is on the projects a team member sees.
     forStaff(
       "project_member_staff",
+      sql`${scopeOf("projects")} = 'all' or (${scopeOf("projects")} = 'member' and staff_on_project(${t.projectId}))`,
+    ),
+  ],
+);
+
+/** A written report of project health for the agency team at a specific time. */
+export const projectUpdate = pgTable(
+  "project_update",
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    projectId: uuid("project_id").notNull(),
+    authorId: uuid("author_id").notNull(),
+    health: projectHealth("health").notNull(),
+    body: text("body").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("project_update_project_idx").on(t.workspaceId, t.projectId, t.createdAt.desc()),
+    foreignKey({
+      name: "project_update_project_fk",
+      columns: [t.workspaceId, t.projectId],
+      foreignColumns: [project.workspaceId, project.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "project_update_author_fk",
+      columns: [t.workspaceId, t.authorId],
+      foreignColumns: [membership.workspaceId, membership.id],
+    }),
+    inWorkspace("project_update_in_workspace", t.workspaceId),
+    notForClients("project_update_client"),
+    forStaff(
+      "project_update_staff",
       sql`${scopeOf("projects")} = 'all' or (${scopeOf("projects")} = 'member' and staff_on_project(${t.projectId}))`,
     ),
   ],

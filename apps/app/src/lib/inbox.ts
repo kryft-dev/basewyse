@@ -21,6 +21,7 @@ export const INBOX_KINDS = [
   "sign",
   "review",
   "clientAsk",
+  "clientRequest",
   "mention",
   "task",
   "money",
@@ -33,6 +34,7 @@ export const KIND_WORDS: Record<InboxKind, string> = {
   sign: "Sign",
   review: "Review",
   clientAsk: "Client asks",
+  clientRequest: "Client requests",
   mention: "Mentions",
   task: "Tasks",
   money: "Money",
@@ -45,6 +47,7 @@ export type InboxEntry = { key: string; kind: InboxKind; at: Date } & (
   | { source: "signature"; document: InboxData["signatures"][number] }
   | { source: "mention"; mention: InboxData["mentions"][number] }
   | { source: "clientAsk"; ask: InboxData["clientAsks"][number] }
+  | { source: "clientRequest"; request: InboxData["clientRequests"][number] }
   | { source: "invoice"; invoice: InboxData["invoices"][number] }
   | { source: "deal"; deal: InboxData["deals"][number] }
   | { source: "brief"; brief: InboxData["briefs"][number] }
@@ -171,6 +174,15 @@ export function inboxEntries(data: InboxData | undefined): InboxSections {
       review: false,
       waiting: true,
     }));
+  waiting.push(
+    ...data.clientRequests.map((request): InboxEntry => ({
+      key: `clientRequest:${request.id}`,
+      kind: "clientRequest",
+      at: request.createdAt,
+      source: "clientRequest",
+      request,
+    })),
+  );
   return { needs, waiting };
 }
 
@@ -272,6 +284,22 @@ export function entryWords(entry: InboxEntry): EntryWords {
         verb: "Client ask",
         reason: `${ask.author.name} · ${ask.channel.name}`,
         age: age(ask.createdAt),
+      };
+    }
+    case "clientRequest": {
+      const { request } = entry;
+      const due = dueDay(request.dueOn);
+      return {
+        title: request.title,
+        verb: "Waiting",
+        reason: [
+          `On ${request.contact.name}`,
+          request.project?.name ?? request.company.name,
+          due.tone === "late" ? due.label : due.label && `due ${due.label}`,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        age: age(request.createdAt),
       };
     }
     case "mention": {

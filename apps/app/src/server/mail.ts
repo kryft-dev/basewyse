@@ -1,13 +1,13 @@
 import type { InvitationMail, InvoiceReminderMail } from "@basewyse/api";
 import { invoicePortalPath } from "@basewyse/api";
-import type { InvoiceDeliveryMail } from "@basewyse/api";
+import type { ClientRequestReminderMail, InvoiceDeliveryMail } from "@basewyse/api";
 import type { MagicLinkMail } from "@basewyse/auth";
 import nodemailer from "nodemailer";
-import type { Transporter } from "nodemailer";
+import type { SendMailOptions, Transporter } from "nodemailer";
 import { z } from "zod";
 
 let transport: Transporter | undefined;
-let invoiceTransport: Transporter | undefined;
+let workerTransport: Transporter | undefined;
 
 // Email goes out over plain SMTP so self-hosters bring their own server (ADR 0005).
 function createTransport(timeouts?: { connectionTimeout: number; socketTimeout: number }) {
@@ -148,19 +148,43 @@ export async function sendInvoiceDeliveryEmail(
 ): Promise<void | "unconfirmed"> {
   const link = new URL(invoicePortalPath(mail.invoiceId, mail.workspaceId), instance).toString();
   const line = `${mail.workspaceName} issued invoice ${mail.label}. Sign in to the client portal to see it.`;
-  invoiceTransport ??= createTransport({ connectionTimeout: 10_000, socketTimeout: 20_000 });
-  try {
-    await invoiceTransport.sendMail({
-      from: process.env.SMTP_FROM ?? "Basewyse <basewyse@localhost>",
-      to: mail.to,
-      messageId: `<invoice-${mail.deliveryId}@basewyse.invalid>`,
-      subject: `Invoice ${mail.label} from ${mail.workspaceName}`,
-      text: `${line}\n\nOpen invoice:\n\n${link}`,
-      html: `<!doctype html><html><body style="margin:32px;font-family:Geist,Helvetica,Arial,sans-serif;color:#141416">
+  return sendTrackedMail({
+    from: process.env.SMTP_FROM ?? "Basewyse <basewyse@localhost>",
+    to: mail.to,
+    messageId: `<invoice-${mail.deliveryId}@basewyse.invalid>`,
+    subject: `Invoice ${mail.label} from ${mail.workspaceName}`,
+    text: `${line}\n\nOpen invoice:\n\n${link}`,
+    html: `<!doctype html><html><body style="margin:32px;font-family:Geist,Helvetica,Arial,sans-serif;color:#141416">
 <p>${escapeHtml(line)}</p>
 <p><a href="${escapeHtml(link)}">Open invoice</a></p>
 </body></html>`,
-    });
+  });
+}
+
+export async function sendClientRequestReminderEmail(
+  mail: ClientRequestReminderMail,
+  instance: string,
+): Promise<void | "unconfirmed"> {
+  const link = new URL("/portal", instance);
+  link.searchParams.set("workspaceId", mail.workspaceId);
+  const line = `${mail.workspaceName} is waiting for you to complete a request in your portal.`;
+  return sendTrackedMail({
+    from: process.env.SMTP_FROM ?? "Basewyse <basewyse@localhost>",
+    to: mail.to,
+    messageId: `<request-${mail.deliveryId}@basewyse.invalid>`,
+    subject: `A request from ${mail.workspaceName} is waiting`,
+    text: `${line}\n\nOpen the portal:\n\n${link}`,
+    html: `<!doctype html><html><body style="margin:32px;font-family:Geist,Helvetica,Arial,sans-serif;color:#141416">
+<p>${escapeHtml(line)}</p>
+<p><a href="${escapeHtml(link.toString())}">Open the portal</a></p>
+</body></html>`,
+  });
+}
+
+async function sendTrackedMail(options: SendMailOptions): Promise<void | "unconfirmed"> {
+  workerTransport ??= createTransport({ connectionTimeout: 10_000, socketTimeout: 20_000 });
+  try {
+    await workerTransport.sendMail(options);
   } catch (error) {
     const { data: smtp } = smtpError.safeParse(error);
     const refused =

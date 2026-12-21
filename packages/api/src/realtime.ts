@@ -8,6 +8,7 @@ export type WorkspaceEvent =
   | { type: "task.changed"; workspaceId: string; taskId: string }
   | { type: "project.changed"; workspaceId: string; projectId: string }
   | { type: "company.changed"; workspaceId: string; companyId: string }
+  | { type: "clientRequest.changed"; workspaceId: string }
   | { type: "deal.changed"; workspaceId: string; dealId: string }
   /**
    * Sales setup or records changed: the stages, lost reasons, sources or settings (`pipeline`),
@@ -40,6 +41,7 @@ export type WorkspaceEvent =
  */
 export type PortalEvent =
   | { type: "project.changed"; workspaceId: string; projectId: string; to: Array<string> }
+  | { type: "clientRequest.changed"; workspaceId: string; requestId: string; to: Array<string> }
   /** One of their company's documents was sent, signed, executed or voided. */
   | { type: "document.changed"; workspaceId: string; documentId: string; to: Array<string> };
 

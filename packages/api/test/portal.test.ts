@@ -125,10 +125,14 @@ describe("the portal", () => {
     expect(Object.keys(page).toSorted()).toEqual(
       [
         "channelId",
+        "clientRequests",
+        "clientTeam",
         "company",
+        "files",
         "id",
         "invoices",
         "lastMessageAt",
+        "milestones",
         "name",
         "production",
         "productionStage",
@@ -387,7 +391,7 @@ describe("client isolation", () => {
     expect(seen.tasks).toEqual([]);
     expect(seen.deals).toEqual([]);
     expect(seen.invitations).toEqual([]);
-    expect(new Set(seen.onProjects.map((one) => one.id))).toEqual(new Set([px.id]));
+    expect(seen.onProjects).toEqual([]);
     // The sending entry and the payment's, two lines each: their own invoice's, nothing more.
     expect(seen.ledgerLines).toHaveLength(4);
     expect(seen.clients).toEqual([{ id: a.id }]);
@@ -454,6 +458,8 @@ const CLIENT_MAY = new Set([
   "message.delete",
   "portal.home",
   "portal.project",
+  "portal.projectFile",
+  "portal.requests.resolve",
   "portal.invoice",
   "portal.printLink",
   "print.invoice",
@@ -489,6 +495,18 @@ describe("the access matrix for client members", () => {
     const ownContact = await f.owner.contact.create({ companyId: f.x.id, name: "Xeno contact" });
     const deal = f.theDeal.id;
     const task = f.theTask.id;
+    const milestone = await f.owner.projectMilestone.create({
+      projectId: f.px.id,
+      kind: "completion",
+      title: "Handover",
+      published: true,
+    });
+    const sharedFile = await f.owner.projectFile.upload({
+      projectId: f.px.id,
+      milestoneId: milestone.id,
+      file: new File(["Shared"], "handover.txt"),
+      shared: true,
+    });
     // A production on the client's project, with a preview the client is asked to approve.
     const { projectId: production } = await f.owner.production.create({ projectId: f.px.id });
     const preview = await f.owner.asset.upload({
@@ -511,6 +529,17 @@ describe("the access matrix for client members", () => {
     });
     await f.owner.document.send({ id: ndaDoc.id });
     const sent = { id: ndaDoc.id, templateId: nda.id, versionId: nda.latestVersionId };
+    const requestContact = await f.owner.contact.create({
+      companyId: f.x.id,
+      name: "Portal contact",
+      email: a.email,
+    });
+    const request = await f.owner.clientRequest.create({
+      companyId: f.x.id,
+      projectId: f.px.id,
+      contactId: requestContact.id,
+      title: "Confirm details",
+    });
 
     /** Each procedure, called with a valid input, so only access decides the answer. */
     const calls = new Map<string, () => Promise<string>>([
@@ -559,6 +588,26 @@ describe("the access matrix for client members", () => {
       ["invitation.cancel", () => errorCode(api.invitation.cancel({ id: pending.id }))],
       ["portal.home", () => errorCode(api.portal.home())],
       ["portal.project", () => errorCode(api.portal.project({ id: f.px.id }))],
+      ["portal.projectFile", () => errorCode(api.portal.projectFile({ id: sharedFile.id }))],
+      ["portal.requests.resolve", () => errorCode(api.portal.requests.resolve({ id: request.id }))],
+      [
+        "clientRequest.contacts",
+        () => errorCode(api.clientRequest.contacts({ companyId: f.x.id })),
+      ],
+      [
+        "clientRequest.create",
+        () =>
+          errorCode(
+            api.clientRequest.create({
+              companyId: f.x.id,
+              contactId: requestContact.id,
+              title: "Cannot create",
+            }),
+          ),
+      ],
+      ["clientRequest.get", () => errorCode(api.clientRequest.get({ id: request.id }))],
+      ["clientRequest.remind", () => errorCode(api.clientRequest.remind({ id: request.id }))],
+      ["clientRequest.resolve", () => errorCode(api.clientRequest.resolve({ id: request.id }))],
       ["portal.invoice", () => errorCode(api.portal.invoice({ id: f.xInvoice.id }))],
       ["company.list", () => errorCode(api.company.list())],
       ["company.get", () => errorCode(api.company.get({ id: f.x.id }))],
@@ -584,8 +633,35 @@ describe("the access matrix for client members", () => {
       ["contact.update", () => errorCode(api.contact.update({ id: ownContact.id, name: "Mine" }))],
       ["project.list", () => errorCode(api.project.list())],
       ["project.get", () => errorCode(api.project.get({ id: f.px.id }))],
+      [
+        "projectMilestone.create",
+        () =>
+          errorCode(
+            api.projectMilestone.create({ projectId: f.px.id, kind: "billing", title: "Mine" }),
+          ),
+      ],
+      [
+        "projectMilestone.update",
+        () => errorCode(api.projectMilestone.update({ id: milestone.id, title: "Mine" })),
+      ],
+      [
+        "projectFile.upload",
+        () =>
+          errorCode(
+            api.projectFile.upload({ projectId: f.px.id, file: new File(["Mine"], "mine.txt") }),
+          ),
+      ],
+      [
+        "projectFile.setShared",
+        () => errorCode(api.projectFile.setShared({ id: sharedFile.id, shared: false })),
+      ],
+      ["projectFile.download", () => errorCode(api.projectFile.download({ id: sharedFile.id }))],
       ["project.create", () => errorCode(api.project.create({ name: "Mine", companyId: f.x.id }))],
       ["project.update", () => errorCode(api.project.update({ id: f.px.id, status: "done" }))],
+      [
+        "project.addUpdate",
+        () => errorCode(api.project.addUpdate({ id: f.px.id, health: "on_track", body: "Mine" })),
+      ],
       [
         "project.addMember",
         () => errorCode(api.project.addMember({ projectId: f.px.id, membershipId: a.id })),
