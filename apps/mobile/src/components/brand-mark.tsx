@@ -2,7 +2,7 @@ import { Image } from "expo-image";
 import { StyleSheet, Text, View } from "react-native";
 
 import type { Brand } from "@/lib/brand";
-import { colors } from "@/lib/theme";
+import { themed } from "@/lib/theme";
 
 function initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -16,6 +16,7 @@ function initials(name: string) {
  * web (CONTEXT.md, Branding). The logo is an https address or an uploaded image the API checked.
  */
 export function BrandMark({ brand, size = 32 }: { brand: Brand; size?: number }) {
+  const styles = useStyles();
   const shape = { width: size, height: size, borderRadius: Math.round(size * 0.35) };
   if (brand.logo) {
     return (
@@ -36,13 +37,15 @@ export function BrandMark({ brand, size = 32 }: { brand: Brand; size?: number })
   );
 }
 
-const styles = StyleSheet.create({
-  logo: { backgroundColor: "#FFFFFF", borderCurve: "continuous" },
-  initials: {
-    backgroundColor: colors.ink,
-    alignItems: "center",
-    justifyContent: "center",
-    borderCurve: "continuous",
-  },
-  initialsText: { fontWeight: "700", color: "#FFFFFF" },
-});
+const useStyles = themed((colors) =>
+  StyleSheet.create({
+    logo: { backgroundColor: "#FFFFFF" /* logos are drawn for white */, borderCurve: "continuous" },
+    initials: {
+      backgroundColor: colors.ink,
+      alignItems: "center",
+      justifyContent: "center",
+      borderCurve: "continuous",
+    },
+    initialsText: { fontWeight: "700", color: colors.onInk },
+  }),
+);

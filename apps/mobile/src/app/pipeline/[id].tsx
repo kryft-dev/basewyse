@@ -14,7 +14,7 @@ import type { DealPage, Pipeline } from "@/lib/deals";
 import { useInbox } from "@/lib/inbox";
 import { useLiveQuery } from "@/lib/live-query";
 import { useSession } from "@/lib/session";
-import { colors, shadow } from "@/lib/theme";
+import { shadow, themed, usePalette } from "@/lib/theme";
 
 type Mode = "actions" | "win" | "lose";
 
@@ -23,6 +23,8 @@ type Mode = "actions" | "win" | "lose";
  * and admins) or lose it with a reason.
  */
 export default function DealSheet() {
+  const styles = useStyles();
+  const colors = usePalette();
   const { id } = useLocalSearchParams<{ id: string }>();
   const page = useLiveQuery(
     useCallback(
@@ -60,6 +62,8 @@ function DealActions({
   pipeline: Pipeline;
   reload: () => void;
 }) {
+  const styles = useStyles();
+  const colors = usePalette();
   const { api } = useSession();
   const { membershipId } = useInbox();
   const [mode, setMode] = useState<Mode>("actions");
@@ -198,7 +202,7 @@ function DealActions({
           >
             <View style={[styles.check, startProject ? styles.checkOn : null]}>
               {startProject ? (
-                <Icon name="check" size={14} strokeWidth={2.6} color="#FFFFFF" />
+                <Icon name="check" size={14} strokeWidth={2.6} color={colors.onInk} />
               ) : null}
             </View>
             <View style={styles.choiceText}>
@@ -321,53 +325,55 @@ function DealActions({
   );
 }
 
-const styles = StyleSheet.create({
-  summary: { gap: 6 },
-  summaryRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  value: { fontSize: 20, fontWeight: "700", color: colors.ink, fontVariant: ["tabular-nums"] },
-  meta: { fontSize: 14, color: colors.muted },
-  reason: { fontSize: 14, color: colors.ink },
-  error: { fontSize: 14, color: colors.accentText },
-  label: { fontSize: 14, fontWeight: "600", color: colors.ink },
-  stages: { gap: 8 },
-  chips: {
-    flexDirection: "row",
-    gap: 4,
-    padding: 4,
-    borderRadius: 22,
-    borderCurve: "continuous",
-    backgroundColor: "rgba(20,20,22,0.05)",
-  },
-  chip: {
-    flex: 1,
-    height: 38,
-    borderRadius: 19,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  chipOn: { backgroundColor: "#FFFFFF", boxShadow: shadow.chip },
-  chipText: { fontSize: 14, fontWeight: "600", color: colors.muted },
-  chipTextOn: { color: colors.ink },
-  choice: {
-    flexDirection: "row",
-    gap: 12,
-    padding: 14,
-    borderRadius: 20,
-    borderCurve: "continuous",
-    backgroundColor: "rgba(20,20,22,0.04)",
-  },
-  choiceOn: { backgroundColor: "#FFFFFF", boxShadow: shadow.chip },
-  check: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    borderWidth: 1.5,
-    borderColor: "rgba(20,20,22,0.3)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  checkOn: { backgroundColor: colors.ink, borderColor: colors.ink },
-  choiceText: { flex: 1, gap: 2 },
-  choiceTitle: { fontSize: 15, fontWeight: "600", color: colors.ink },
-  choiceSub: { fontSize: 13, lineHeight: 18, color: colors.muted },
-});
+const useStyles = themed((colors) =>
+  StyleSheet.create({
+    summary: { gap: 6 },
+    summaryRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+    value: { fontSize: 20, fontWeight: "700", color: colors.ink, fontVariant: ["tabular-nums"] },
+    meta: { fontSize: 14, color: colors.muted },
+    reason: { fontSize: 14, color: colors.ink },
+    error: { fontSize: 14, color: colors.bad },
+    label: { fontSize: 14, fontWeight: "600", color: colors.ink },
+    stages: { gap: 8 },
+    chips: {
+      flexDirection: "row",
+      gap: 4,
+      padding: 4,
+      borderRadius: 22,
+      borderCurve: "continuous",
+      backgroundColor: colors.fg(0.05),
+    },
+    chip: {
+      flex: 1,
+      height: 38,
+      borderRadius: 19,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    chipOn: { backgroundColor: colors.selected, boxShadow: shadow.chip },
+    chipText: { fontSize: 14, fontWeight: "600", color: colors.muted },
+    chipTextOn: { color: colors.ink },
+    choice: {
+      flexDirection: "row",
+      gap: 12,
+      padding: 14,
+      borderRadius: 20,
+      borderCurve: "continuous",
+      backgroundColor: colors.fg(0.04),
+    },
+    choiceOn: { backgroundColor: colors.selected, boxShadow: shadow.chip },
+    check: {
+      width: 22,
+      height: 22,
+      borderRadius: 11,
+      borderWidth: 1.5,
+      borderColor: colors.fg(0.3),
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    checkOn: { backgroundColor: colors.ink, borderColor: colors.ink },
+    choiceText: { flex: 1, gap: 2 },
+    choiceTitle: { fontSize: 15, fontWeight: "600", color: colors.ink },
+    choiceSub: { fontSize: 13, lineHeight: 18, color: colors.muted },
+  }),
+);

@@ -21,10 +21,12 @@ import {
 } from "@/lib/money";
 import type { InvoicePage, Method } from "@/lib/money";
 import { useSession } from "@/lib/session";
-import { colors, shadow } from "@/lib/theme";
+import { shadow, themed, usePalette } from "@/lib/theme";
 
 /** Records money in against an invoice: all that is owed by default, or part of it. */
 export default function RecordPayment() {
+  const styles = useStyles();
+  const colors = usePalette();
   const { id } = useLocalSearchParams<{ id: string }>();
   const page = useLiveQuery(useCallback((api: ApiClient) => api.invoice.get({ id }), [id]));
   return (
@@ -41,6 +43,7 @@ export default function RecordPayment() {
 }
 
 function PaymentForm({ invoice }: { invoice: InvoicePage }) {
+  const styles = useStyles();
   const { api } = useSession();
   const { refresh } = useInbox();
   const [amount, setAmount] = useState(toMajorText(invoice.dueMinor, invoice.currency));
@@ -135,21 +138,23 @@ function PaymentForm({ invoice }: { invoice: InvoicePage }) {
   );
 }
 
-const styles = StyleSheet.create({
-  error: { fontSize: 14, color: colors.accentText },
-  meta: { fontSize: 14, color: colors.muted, marginTop: -4 },
-  label: { fontSize: 14, fontWeight: "600", color: colors.ink },
-  methods: { gap: 8 },
-  chips: {
-    flexDirection: "row",
-    gap: 4,
-    padding: 4,
-    borderRadius: 22,
-    borderCurve: "continuous",
-    backgroundColor: "rgba(20,20,22,0.05)",
-  },
-  chip: { flex: 1, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center" },
-  chipOn: { backgroundColor: "#FFFFFF", boxShadow: shadow.chip },
-  chipText: { fontSize: 14, fontWeight: "600", color: colors.muted },
-  chipTextOn: { color: colors.ink },
-});
+const useStyles = themed((colors) =>
+  StyleSheet.create({
+    error: { fontSize: 14, color: colors.bad },
+    meta: { fontSize: 14, color: colors.muted, marginTop: -4 },
+    label: { fontSize: 14, fontWeight: "600", color: colors.ink },
+    methods: { gap: 8 },
+    chips: {
+      flexDirection: "row",
+      gap: 4,
+      padding: 4,
+      borderRadius: 22,
+      borderCurve: "continuous",
+      backgroundColor: colors.fg(0.05),
+    },
+    chip: { flex: 1, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center" },
+    chipOn: { backgroundColor: colors.selected, boxShadow: shadow.chip },
+    chipText: { fontSize: 14, fontWeight: "600", color: colors.muted },
+    chipTextOn: { color: colors.ink },
+  }),
+);

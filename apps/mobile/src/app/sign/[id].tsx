@@ -9,10 +9,12 @@ import { SignForm } from "@/components/sign-form";
 import type { ApiClient } from "@/lib/api";
 import { useLiveQuery } from "@/lib/live-query";
 import { useSession } from "@/lib/session";
-import { colors } from "@/lib/theme";
+import { themed, usePalette } from "@/lib/theme";
 
 /** A document in the portal: read its PDF, and sign it for the company if it waits on you. */
 export default function PortalDocumentScreen() {
+  const styles = useStyles();
+  const colors = usePalette();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { api } = useSession();
   const load = useCallback((client: ApiClient) => client.portal.documents.get({ id }), [id]);
@@ -52,7 +54,9 @@ export default function PortalDocumentScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  empty: { padding: 28, alignItems: "center" },
-  error: { fontSize: 14, color: colors.accentText },
-});
+const useStyles = themed((colors) =>
+  StyleSheet.create({
+    empty: { padding: 28, alignItems: "center" },
+    error: { fontSize: 14, color: colors.bad },
+  }),
+);

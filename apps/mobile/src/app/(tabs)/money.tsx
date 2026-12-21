@@ -14,7 +14,7 @@ import { useLiveQuery } from "@/lib/live-query";
 import { formatAmount, formatAmounts, invoiceLabel } from "@/lib/money";
 import type { Invoice } from "@/lib/money";
 import { useSession } from "@/lib/session";
-import { colors, shadow } from "@/lib/theme";
+import { shadow, themed, usePalette } from "@/lib/theme";
 
 const FILTERS = [
   { value: "all", label: "All" },
@@ -51,6 +51,7 @@ type Segment = (typeof SEGMENTS)[number]["value"];
  * reach it; live over the socket.
  */
 export default function Finance() {
+  const styles = useStyles();
   const { workspace, can } = useSession();
   const segments = SEGMENTS.filter((one) => one.needs.some((need) => can(need)));
   const [segment, setSegment] = useState<Segment | null>(null);
@@ -98,6 +99,8 @@ export default function Finance() {
 }
 
 function MoneyForTheBooks({ switcher }: { switcher: ReactNode }) {
+  const styles = useStyles();
+  const colors = usePalette();
   const { can } = useSession();
   const [filter, setFilter] = useState<Filter>("all");
   // The newest hundred the filter shows, filtered on the server (docs/api.md, `invoice.list`).
@@ -210,6 +213,8 @@ function MoneyForTheBooks({ switcher }: { switcher: ReactNode }) {
 
 /** Cash, what is owed both ways, this month's profit and the year's target, in base. */
 function Overview({ switcher }: { switcher: ReactNode }) {
+  const styles = useStyles();
+  const colors = usePalette();
   const load = useCallback((api: ApiClient) => api.report.overview(), []);
   const overview = useLiveQuery(load);
   const o = overview.data;
@@ -321,6 +326,8 @@ const expenseWords = {
 
 /** Claims the member may see, with approving and reimbursing for those whose roles do. */
 function Expenses({ switcher }: { switcher: ReactNode }) {
+  const styles = useStyles();
+  const colors = usePalette();
   const { can, me, api } = useSession();
   const membershipId = me?.membership?.id;
   const load = useCallback((client: ApiClient) => client.expense.list(), []);
@@ -400,6 +407,7 @@ function Expenses({ switcher }: { switcher: ReactNode }) {
 }
 
 function Figure({ label, value }: { label: string; value: string }) {
+  const styles = useStyles();
   return (
     <Glass radius={26} style={styles.figure}>
       <Text style={styles.figureLabel} numberOfLines={1}>
@@ -413,6 +421,8 @@ function Figure({ label, value }: { label: string; value: string }) {
 }
 
 function InvoiceRow({ invoice, first }: { invoice: Invoice; first: boolean }) {
+  const styles = useStyles();
+  const colors = usePalette();
   const note =
     invoice.state === "void"
       ? "Voided"
@@ -456,75 +466,77 @@ function InvoiceRow({ invoice, first }: { invoice: Invoice; first: boolean }) {
   );
 }
 
-const styles = StyleSheet.create({
-  error: { fontSize: 14, color: colors.accentText },
-  figures: { flexDirection: "row", gap: 12 },
-  figure: { flex: 1, paddingHorizontal: 18, paddingVertical: 16, gap: 6 },
-  figureLabel: { fontSize: 13, fontWeight: "600", color: colors.muted },
-  figureValue: {
-    fontSize: 24,
-    fontWeight: "700",
-    color: colors.ink,
-    letterSpacing: -0.4,
-    fontVariant: ["tabular-nums"],
-  },
-  owed: { paddingHorizontal: 20, paddingVertical: 18, gap: 8 },
-  owedHot: { borderWidth: 1.5, borderColor: "rgba(242,84,45,0.45)" },
-  owedValue: {
-    fontSize: 32,
-    fontWeight: "700",
-    color: colors.ink,
-    letterSpacing: -0.6,
-    fontVariant: ["tabular-nums"],
-  },
-  overdue: {
-    alignSelf: "flex-start",
-    paddingHorizontal: 12,
-    height: 28,
-    borderRadius: 14,
-    justifyContent: "center",
-    backgroundColor: "rgba(242,84,45,0.14)",
-  },
-  overdueText: { fontSize: 13, fontWeight: "600", color: colors.accentText },
-  quiet: { fontSize: 13, color: colors.muted },
-  filters: { flexDirection: "row", padding: 4, gap: 2 },
-  filter: {
-    flex: 1,
-    height: 36,
-    borderRadius: 18,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  filterOn: { backgroundColor: "#FFFFFF", boxShadow: shadow.chip },
-  filterText: { fontSize: 13, fontWeight: "600", color: colors.muted },
-  filterTextOn: { color: colors.ink },
-  list: { overflow: "hidden" },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    paddingHorizontal: 18,
-    paddingVertical: 14,
-  },
-  rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
-  pressed: { backgroundColor: "rgba(255,255,255,0.5)" },
-  rowText: { flex: 1, gap: 2 },
-  number: { fontSize: 12, fontWeight: "600", color: colors.muted, fontVariant: ["tabular-nums"] },
-  company: { fontSize: 16, fontWeight: "600", color: colors.ink },
-  note: { fontSize: 13, color: colors.muted },
-  noteHot: { color: colors.accentText, fontWeight: "600" },
-  side: { alignItems: "flex-end", gap: 6 },
-  sideRow: { flexDirection: "row", alignItems: "center", gap: 4 },
-  amount: { fontSize: 16, fontWeight: "700", color: colors.ink, fontVariant: ["tabular-nums"] },
-  track: {
-    height: 12,
-    borderRadius: 6,
-    backgroundColor: "rgba(20,20,22,0.08)",
-    overflow: "hidden",
-  },
-  fill: { height: 12, borderRadius: 6, backgroundColor: "#2BA36B" },
-  actions: { flexDirection: "row", gap: 8, marginTop: 8 },
-  empty: { paddingVertical: 36, paddingHorizontal: 24, alignItems: "center", gap: 6 },
-  emptyTitle: { fontSize: 17, fontWeight: "600", color: colors.ink, textAlign: "center" },
-  emptyText: { fontSize: 15, color: colors.muted, textAlign: "center", lineHeight: 21 },
-});
+const useStyles = themed((colors) =>
+  StyleSheet.create({
+    error: { fontSize: 14, color: colors.bad },
+    figures: { flexDirection: "row", gap: 12 },
+    figure: { flex: 1, paddingHorizontal: 18, paddingVertical: 16, gap: 6 },
+    figureLabel: { fontSize: 13, fontWeight: "600", color: colors.muted },
+    figureValue: {
+      fontSize: 24,
+      fontWeight: "700",
+      color: colors.ink,
+      letterSpacing: -0.4,
+      fontVariant: ["tabular-nums"],
+    },
+    owed: { paddingHorizontal: 20, paddingVertical: 18, gap: 8 },
+    owedHot: { borderWidth: 1.5, borderColor: colors.badTint(0.45) },
+    owedValue: {
+      fontSize: 32,
+      fontWeight: "700",
+      color: colors.ink,
+      letterSpacing: -0.6,
+      fontVariant: ["tabular-nums"],
+    },
+    overdue: {
+      alignSelf: "flex-start",
+      paddingHorizontal: 12,
+      height: 28,
+      borderRadius: 14,
+      justifyContent: "center",
+      backgroundColor: colors.badTint(0.14),
+    },
+    overdueText: { fontSize: 13, fontWeight: "600", color: colors.bad },
+    quiet: { fontSize: 13, color: colors.muted },
+    filters: { flexDirection: "row", padding: 4, gap: 2 },
+    filter: {
+      flex: 1,
+      height: 36,
+      borderRadius: 18,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    filterOn: { backgroundColor: colors.selected, boxShadow: shadow.chip },
+    filterText: { fontSize: 13, fontWeight: "600", color: colors.muted },
+    filterTextOn: { color: colors.ink },
+    list: { overflow: "hidden" },
+    row: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      paddingHorizontal: 18,
+      paddingVertical: 14,
+    },
+    rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
+    pressed: { backgroundColor: colors.hi(0.5) },
+    rowText: { flex: 1, gap: 2 },
+    number: { fontSize: 12, fontWeight: "600", color: colors.muted, fontVariant: ["tabular-nums"] },
+    company: { fontSize: 16, fontWeight: "600", color: colors.ink },
+    note: { fontSize: 13, color: colors.muted },
+    noteHot: { color: colors.bad, fontWeight: "600" },
+    side: { alignItems: "flex-end", gap: 6 },
+    sideRow: { flexDirection: "row", alignItems: "center", gap: 4 },
+    amount: { fontSize: 16, fontWeight: "700", color: colors.ink, fontVariant: ["tabular-nums"] },
+    track: {
+      height: 12,
+      borderRadius: 6,
+      backgroundColor: colors.fg(0.08),
+      overflow: "hidden",
+    },
+    fill: { height: 12, borderRadius: 6, backgroundColor: colors.ink },
+    actions: { flexDirection: "row", gap: 8, marginTop: 8 },
+    empty: { paddingVertical: 36, paddingHorizontal: 24, alignItems: "center", gap: 6 },
+    emptyTitle: { fontSize: 17, fontWeight: "600", color: colors.ink, textAlign: "center" },
+    emptyText: { fontSize: 15, color: colors.muted, textAlign: "center", lineHeight: 21 },
+  }),
+);

@@ -11,13 +11,15 @@ import { useBrand } from "@/lib/brand";
 import { useLiveQuery } from "@/lib/live-query";
 import { approvalWords } from "@/lib/production";
 import { useSession } from "@/lib/session";
-import { colors, radius } from "@/lib/theme";
+import { radius, themed, usePalette } from "@/lib/theme";
 
 /**
  * One approval asked of the client: what it is, and a yes or a request for changes with a note.
  * The answer is a record with their name on it; a final render waits for an approved preview.
  */
 export default function PortalApprovalScreen() {
+  const styles = useStyles();
+  const colors = usePalette();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { api } = useSession();
   const { accent } = useBrand();
@@ -128,32 +130,34 @@ export default function PortalApprovalScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  card: { padding: 20, gap: 12 },
-  overline: { fontSize: 13, fontWeight: "600", color: colors.muted },
-  row: { flexDirection: "row" },
-  pill: {
-    height: 28,
-    paddingHorizontal: 12,
-    borderRadius: radius.pill,
-    backgroundColor: colors.selected,
-    justifyContent: "center",
-  },
-  pillWait: { backgroundColor: "#FFF1C2" },
-  pillText: { fontSize: 13, fontWeight: "600", color: colors.ink },
-  body: { fontSize: 15, lineHeight: 21, color: colors.ink },
-  small: { fontSize: 13, lineHeight: 18, color: colors.muted },
-  label: { fontSize: 13, fontWeight: "600", color: colors.muted },
-  input: {
-    minHeight: 96,
-    borderRadius: radius.control,
-    borderCurve: "continuous",
-    backgroundColor: colors.selected,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    fontSize: 15,
-    color: colors.ink,
-    textAlignVertical: "top",
-  },
-  error: { fontSize: 14, color: colors.accentText },
-});
+const useStyles = themed((colors) =>
+  StyleSheet.create({
+    card: { padding: 20, gap: 12 },
+    overline: { fontSize: 13, fontWeight: "600", color: colors.muted },
+    row: { flexDirection: "row" },
+    pill: {
+      height: 28,
+      paddingHorizontal: 12,
+      borderRadius: radius.pill,
+      backgroundColor: colors.selected,
+      justifyContent: "center",
+    },
+    pillWait: { backgroundColor: colors.waitTint(0.2) },
+    pillText: { fontSize: 13, fontWeight: "600", color: colors.ink },
+    body: { fontSize: 15, lineHeight: 21, color: colors.ink },
+    small: { fontSize: 13, lineHeight: 18, color: colors.muted },
+    label: { fontSize: 13, fontWeight: "600", color: colors.muted },
+    input: {
+      minHeight: 96,
+      borderRadius: radius.control,
+      borderCurve: "continuous",
+      backgroundColor: colors.selected,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+      fontSize: 15,
+      color: colors.ink,
+      textAlignVertical: "top",
+    },
+    error: { fontSize: 14, color: colors.bad },
+  }),
+);

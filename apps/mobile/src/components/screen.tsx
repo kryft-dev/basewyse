@@ -13,7 +13,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useBrand } from "@/lib/brand";
 import { useSession } from "@/lib/session";
-import { colors } from "@/lib/theme";
+import { themed } from "@/lib/theme";
 
 import { Background } from "./background";
 import { BrandMark } from "./brand-mark";
@@ -37,6 +37,7 @@ interface ScreenProps {
 
 /** A tab's page: the logo and actions on glass, a large title, and scrolling content. */
 export function Screen({ title, overline, back, children, refreshing, onRefresh }: ScreenProps) {
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   // Client members make no tasks.
   const { client } = useSession();
@@ -114,19 +115,21 @@ export function Screen({ title, overline, back, children, refreshing, onRefresh 
   );
 }
 
-const styles = StyleSheet.create({
-  content: { paddingHorizontal: 16, gap: 14 },
-  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  round: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
-  roundPress: { borderRadius: 22, overflow: "hidden" },
-  actions: { flexDirection: "row" },
-  action: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
-  overline: { marginTop: 6, fontSize: 14, fontWeight: "600", color: colors.muted },
-  title: {
-    marginTop: 6,
-    fontSize: 34,
-    fontWeight: "700",
-    letterSpacing: Platform.OS === "ios" ? 0.3 : -0.3,
-    color: colors.ink,
-  },
-});
+const useStyles = themed((colors) =>
+  StyleSheet.create({
+    content: { paddingHorizontal: 16, gap: 14 },
+    header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+    round: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+    roundPress: { borderRadius: 22, overflow: "hidden" },
+    actions: { flexDirection: "row" },
+    action: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+    overline: { marginTop: 6, fontSize: 14, fontWeight: "600", color: colors.muted },
+    title: {
+      marginTop: 6,
+      fontSize: 34,
+      fontWeight: "700",
+      letterSpacing: Platform.OS === "ios" ? 0.3 : -0.3,
+      color: colors.ink,
+    },
+  }),
+);

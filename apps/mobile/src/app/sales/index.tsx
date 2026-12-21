@@ -10,7 +10,7 @@ import type { ApiClient } from "@/lib/api";
 import { formatMoney, totalOf } from "@/lib/deals";
 import { useLiveQuery } from "@/lib/live-query";
 import { useSession } from "@/lib/session";
-import { colors } from "@/lib/theme";
+import { themed, usePalette } from "@/lib/theme";
 
 type View_ = "overview" | "board" | "leads";
 
@@ -26,6 +26,7 @@ const loadOverview = (api: ApiClient) => api.sales.overview();
  * over the socket. Setup, commission statements and the full dashboard are on the web.
  */
 export default function Sales() {
+  const styles = useStyles();
   const { can } = useSession();
   const views = (
     [
@@ -59,6 +60,8 @@ export default function Sales() {
 }
 
 function Loading() {
+  const styles = useStyles();
+  const colors = usePalette();
   return (
     <Glass radius={28} style={styles.empty}>
       <ActivityIndicator color={colors.accent} />
@@ -67,6 +70,7 @@ function Loading() {
 }
 
 function Board() {
+  const styles = useStyles();
   const board = useLiveQuery(loadBoard);
   if (board.error) {
     return <Text style={styles.error}>{board.error}</Text>;
@@ -93,6 +97,8 @@ function Board() {
 }
 
 function Leads() {
+  const styles = useStyles();
+  const colors = usePalette();
   const leads = useLiveQuery(loadLeads);
   if (leads.error) {
     return <Text style={styles.error}>{leads.error}</Text>;
@@ -146,6 +152,8 @@ function Leads() {
 const pct = (value: number | null) => (value === null ? "–" : `${Math.round(value * 100)}%`);
 
 function Overview() {
+  const styles = useStyles();
+  const colors = usePalette();
   const overview = useLiveQuery(loadOverview);
   if (overview.error) {
     return <Text style={styles.error}>{overview.error}</Text>;
@@ -191,7 +199,7 @@ function Overview() {
               style={[
                 styles.fill,
                 {
-                  backgroundColor: "#F5B83D",
+                  backgroundColor: colors.fg(0.3),
                   width: `${Math.min(100, (data.target.forecastMinor / Math.max(1, data.target.targetMinor ?? data.target.forecastMinor)) * 100)}%`,
                 },
               ]}
@@ -201,7 +209,7 @@ function Overview() {
                 styles.fill,
                 styles.over,
                 {
-                  backgroundColor: "#2BA36B",
+                  backgroundColor: colors.ink,
                   width: `${Math.min(100, (data.target.actualMinor / Math.max(1, data.target.targetMinor ?? data.target.forecastMinor)) * 100)}%`,
                 },
               ]}
@@ -225,7 +233,7 @@ function Overview() {
                 style={[
                   styles.fill,
                   {
-                    backgroundColor: one.stage.kind === "won" ? "#2BA36B" : colors.accent,
+                    backgroundColor: one.stage.kind === "won" ? colors.goodDot : colors.accent,
                     width: `${Math.max(3, (one.reached / max) * 100)}%`,
                   },
                 ]}
@@ -255,6 +263,7 @@ function Overview() {
 }
 
 function Figure({ label, value, note }: { label: string; value: string; note: string }) {
+  const styles = useStyles();
   return (
     <Glass radius={24} style={styles.figure}>
       <Text style={styles.figureLabel}>{label}</Text>
@@ -266,52 +275,60 @@ function Figure({ label, value, note }: { label: string; value: string; note: st
   );
 }
 
-const styles = StyleSheet.create({
-  segments: { flexDirection: "row", padding: 4, alignSelf: "flex-start" },
-  segment: { height: 36, paddingHorizontal: 16, borderRadius: 16, justifyContent: "center" },
-  segmentOn: { backgroundColor: colors.selected },
-  segmentText: { fontSize: 14, fontWeight: "600", color: colors.ink },
-  segmentIdle: { color: colors.muted },
-  summary: { fontSize: 15, fontWeight: "600", color: colors.muted },
-  error: { fontSize: 14, color: colors.accentText },
-  empty: { padding: 22, gap: 6, minHeight: 80, justifyContent: "center" },
-  emptyTitle: { fontSize: 20, fontWeight: "700", color: colors.ink },
-  emptyText: { fontSize: 15, lineHeight: 22, color: colors.muted },
-  list: { overflow: "hidden" },
-  row: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14 },
-  rule: { borderTopWidth: StyleSheet.hairlineWidth * 2, borderTopColor: colors.hairline },
-  pressed: { backgroundColor: "rgba(255,255,255,0.5)" },
-  rowText: { flex: 1, gap: 2 },
-  rowOver: { fontSize: 12, fontWeight: "600", color: colors.muted },
-  rowTitle: { fontSize: 15, fontWeight: "600", color: colors.ink },
-  rowNote: { fontSize: 13, color: colors.muted },
-  figures: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  figure: { flexBasis: "47%", flexGrow: 1, padding: 16, gap: 2 },
-  figureLabel: { fontSize: 13, fontWeight: "600", color: colors.muted },
-  figureValue: {
-    fontSize: 22,
-    fontWeight: "700",
-    color: colors.ink,
-    fontVariant: ["tabular-nums"],
-  },
-  card: { padding: 18, gap: 10 },
-  cardTitle: { fontSize: 17, fontWeight: "700", color: colors.ink },
-  track: {
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: "rgba(20,20,22,0.06)",
-    overflow: "hidden",
-  },
-  trackSmall: {
-    flex: 1,
-    height: 12,
-    borderRadius: 6,
-    backgroundColor: "rgba(20,20,22,0.06)",
-    overflow: "hidden",
-  },
-  fill: { position: "absolute", top: 0, bottom: 0, left: 0, borderRadius: 9 },
-  over: { zIndex: 1 },
-  barRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  barLabel: { width: 110, fontSize: 14, fontWeight: "600", color: colors.ink },
-  barValue: { width: 28, textAlign: "right", fontSize: 13, fontWeight: "600", color: colors.muted },
-});
+const useStyles = themed((colors) =>
+  StyleSheet.create({
+    segments: { flexDirection: "row", padding: 4, alignSelf: "flex-start" },
+    segment: { height: 36, paddingHorizontal: 16, borderRadius: 16, justifyContent: "center" },
+    segmentOn: { backgroundColor: colors.selected },
+    segmentText: { fontSize: 14, fontWeight: "600", color: colors.ink },
+    segmentIdle: { color: colors.muted },
+    summary: { fontSize: 15, fontWeight: "600", color: colors.muted },
+    error: { fontSize: 14, color: colors.bad },
+    empty: { padding: 22, gap: 6, minHeight: 80, justifyContent: "center" },
+    emptyTitle: { fontSize: 20, fontWeight: "700", color: colors.ink },
+    emptyText: { fontSize: 15, lineHeight: 22, color: colors.muted },
+    list: { overflow: "hidden" },
+    row: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14 },
+    rule: { borderTopWidth: StyleSheet.hairlineWidth * 2, borderTopColor: colors.hairline },
+    pressed: { backgroundColor: colors.hi(0.5) },
+    rowText: { flex: 1, gap: 2 },
+    rowOver: { fontSize: 12, fontWeight: "600", color: colors.muted },
+    rowTitle: { fontSize: 15, fontWeight: "600", color: colors.ink },
+    rowNote: { fontSize: 13, color: colors.muted },
+    figures: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+    figure: { flexBasis: "47%", flexGrow: 1, padding: 16, gap: 2 },
+    figureLabel: { fontSize: 13, fontWeight: "600", color: colors.muted },
+    figureValue: {
+      fontSize: 22,
+      fontWeight: "700",
+      color: colors.ink,
+      fontVariant: ["tabular-nums"],
+    },
+    card: { padding: 18, gap: 10 },
+    cardTitle: { fontSize: 17, fontWeight: "700", color: colors.ink },
+    track: {
+      height: 18,
+      borderRadius: 9,
+      backgroundColor: colors.fg(0.06),
+      overflow: "hidden",
+    },
+    trackSmall: {
+      flex: 1,
+      height: 12,
+      borderRadius: 6,
+      backgroundColor: colors.fg(0.06),
+      overflow: "hidden",
+    },
+    fill: { position: "absolute", top: 0, bottom: 0, left: 0, borderRadius: 9 },
+    over: { zIndex: 1 },
+    barRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+    barLabel: { width: 110, fontSize: 14, fontWeight: "600", color: colors.ink },
+    barValue: {
+      width: 28,
+      textAlign: "right",
+      fontSize: 13,
+      fontWeight: "600",
+      color: colors.muted,
+    },
+  }),
+);

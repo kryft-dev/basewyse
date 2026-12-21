@@ -2,7 +2,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-nati
 
 import { kindWords } from "@/lib/documents";
 import type { DocumentSummary } from "@/lib/documents";
-import { colors } from "@/lib/theme";
+import { themed, usePalette } from "@/lib/theme";
 
 import { DocumentPill } from "./document-pill";
 import { Glass } from "./glass";
@@ -20,6 +20,8 @@ export function DocumentList({
   empty: string;
   onOpen: (id: string) => void;
 }) {
+  const styles = useStyles();
+  const colors = usePalette();
   if (loading) {
     return (
       <Glass radius={28} style={styles.empty}>
@@ -67,14 +69,16 @@ export function DocumentList({
   );
 }
 
-const styles = StyleSheet.create({
-  empty: { padding: 28, alignItems: "center" },
-  emptyText: { fontSize: 15, color: colors.muted, textAlign: "center" },
-  list: { paddingHorizontal: 18, paddingVertical: 4 },
-  row: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 14 },
-  rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
-  pressed: { opacity: 0.6 },
-  text: { flex: 1, gap: 3 },
-  name: { fontSize: 16, fontWeight: "600", color: colors.ink },
-  sub: { fontSize: 13, color: colors.muted },
-});
+const useStyles = themed((colors) =>
+  StyleSheet.create({
+    empty: { padding: 28, alignItems: "center" },
+    emptyText: { fontSize: 15, color: colors.muted, textAlign: "center" },
+    list: { paddingHorizontal: 18, paddingVertical: 4 },
+    row: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 14 },
+    rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
+    pressed: { opacity: 0.6 },
+    text: { flex: 1, gap: 3 },
+    name: { fontSize: 16, fontWeight: "600", color: colors.ink },
+    sub: { fontSize: 13, color: colors.muted },
+  }),
+);

@@ -2,8 +2,9 @@ import { router } from "expo-router";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { InboxItem } from "@/lib/api";
-import { isClosed, statusWords, priorityWords } from "@/lib/tasks";
-import { colors } from "@/lib/theme";
+import { isClosed, statusWords } from "@/lib/tasks";
+import type { TaskPriority } from "@/lib/tasks";
+import { themed, usePalette } from "@/lib/theme";
 
 import { Icon } from "./icon";
 
@@ -57,6 +58,7 @@ export function TaskRow({
   onDone?: () => void;
   onClaim?: () => void;
 }) {
+  const styles = useStyles();
   const done = isClosed(task.status);
   const where = stage(task);
   const open = task.assignees.length === 0;
@@ -81,11 +83,7 @@ export function TaskRow({
           <Text style={styles.kind}>Task</Text>
         ) : null}
         <Text style={[styles.title, done ? styles.titleDone : null]}>
-          {!done && (task.priority === "high" || task.priority === "urgent") ? (
-            <Text style={task.priority === "urgent" ? styles.overdue : styles.kind}>
-              {priorityWords[task.priority]}{" "}
-            </Text>
-          ) : null}
+          {done ? null : <PriorityMark priority={task.priority} />}
           <Text style={styles.number}>#{task.number} </Text>
           {task.title}
         </Text>
@@ -110,6 +108,26 @@ export function TaskRow({
   );
 }
 
+/**
+ * High and urgent, before the title; normal and low say nothing. Urgent is the one in colour,
+ * since colour is only for status.
+ */
+function PriorityMark({ priority }: { priority: TaskPriority }) {
+  const styles = useStyles();
+  if (priority !== "high" && priority !== "urgent") {
+    return null;
+  }
+  const urgent = priority === "urgent";
+  return (
+    <Text
+      accessibilityLabel={urgent ? "Urgent" : "High priority"}
+      style={[styles.priority, urgent ? styles.urgent : null]}
+    >
+      {urgent ? "Urgent" : "High"}{" "}
+    </Text>
+  );
+}
+
 function RoundButton({
   label,
   icon,
@@ -119,6 +137,8 @@ function RoundButton({
   icon: "check" | "hand";
   onPress: () => void;
 }) {
+  const styles = useStyles();
+  const colors = usePalette();
   return (
     <Pressable
       accessibilityRole="button"
@@ -128,35 +148,44 @@ function RoundButton({
       style={({ pressed }) => [styles.button, pressed ? styles.buttonPressed : null]}
     >
       {({ pressed }) => (
-        <Icon name={icon} size={18} strokeWidth={2.2} color={pressed ? colors.ink : colors.muted} />
+        <Icon
+          name={icon}
+          size={18}
+          strokeWidth={2.2}
+          color={pressed ? colors.onAccent : colors.muted}
+        />
       )}
     </Pressable>
   );
 }
 
-const styles = StyleSheet.create({
-  number: { fontWeight: "500", color: colors.muted },
-  overdue: { color: colors.accentText, fontWeight: "600" },
-  row: { flexDirection: "row", alignItems: "flex-start", gap: 10, padding: 16, paddingRight: 12 },
-  rule: { borderTopWidth: StyleSheet.hairlineWidth * 2, borderTopColor: colors.hairline },
-  dot: { width: 9, height: 9, marginTop: 7, borderRadius: 5, backgroundColor: colors.accent },
-  dotOpen: { backgroundColor: "transparent", borderWidth: 2, borderColor: colors.accent },
-  dotDone: { backgroundColor: "rgba(20,20,22,0.2)" },
-  text: { flex: 1, gap: 2 },
-  kind: { fontSize: 13, fontWeight: "600", color: colors.muted },
-  title: { fontSize: 15, lineHeight: 21, fontWeight: "600", color: colors.ink },
-  titleDone: { color: colors.muted, textDecorationLine: "line-through" },
-  meta: { fontSize: 13, lineHeight: 18, color: colors.muted },
-  button: {
-    width: 36,
-    height: 36,
-    marginTop: 4,
-    borderRadius: 18,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1.5,
-    borderColor: "rgba(20,20,22,0.18)",
-    backgroundColor: "rgba(255,255,255,0.6)",
-  },
-  buttonPressed: { backgroundColor: colors.accent, borderColor: colors.accent },
-});
+const useStyles = themed((colors) =>
+  StyleSheet.create({
+    number: { fontWeight: "500", color: colors.muted },
+    priority: { fontSize: 13, fontWeight: "700", color: colors.muted },
+    urgent: { color: colors.bad },
+    overdue: { color: colors.bad, fontWeight: "600" },
+    row: { flexDirection: "row", alignItems: "flex-start", gap: 10, padding: 16, paddingRight: 12 },
+    rule: { borderTopWidth: StyleSheet.hairlineWidth * 2, borderTopColor: colors.hairline },
+    dot: { width: 9, height: 9, marginTop: 7, borderRadius: 5, backgroundColor: colors.accent },
+    dotOpen: { backgroundColor: "transparent", borderWidth: 2, borderColor: colors.accent },
+    dotDone: { backgroundColor: colors.fg(0.2) },
+    text: { flex: 1, gap: 2 },
+    kind: { fontSize: 13, fontWeight: "600", color: colors.muted },
+    title: { fontSize: 15, lineHeight: 21, fontWeight: "600", color: colors.ink },
+    titleDone: { color: colors.muted, textDecorationLine: "line-through" },
+    meta: { fontSize: 13, lineHeight: 18, color: colors.muted },
+    button: {
+      width: 36,
+      height: 36,
+      marginTop: 4,
+      borderRadius: 18,
+      alignItems: "center",
+      justifyContent: "center",
+      borderWidth: 1.5,
+      borderColor: colors.fg(0.18),
+      backgroundColor: colors.hi(0.6),
+    },
+    buttonPressed: { backgroundColor: colors.accent, borderColor: colors.accent },
+  }),
+);
