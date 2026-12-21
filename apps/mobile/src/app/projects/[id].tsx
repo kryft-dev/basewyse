@@ -11,6 +11,7 @@ import { describeError } from "@/lib/api";
 import type { ApiClient } from "@/lib/api";
 import { useInbox } from "@/lib/inbox";
 import { useLiveQuery } from "@/lib/live-query";
+import { isClosed } from "@/lib/tasks";
 import { useSession } from "@/lib/session";
 import { colors } from "@/lib/theme";
 
@@ -62,8 +63,8 @@ export default function ProjectScreen() {
     );
   }
 
-  const open = project.tasks.filter((task) => task.status !== "done");
-  const done = project.tasks.filter((task) => task.status === "done");
+  const open = project.tasks.filter((task) => !isClosed(task.status));
+  const closed = project.tasks.filter((task) => isClosed(task.status));
   const me = inbox.membershipId;
 
   return (
@@ -169,11 +170,11 @@ export default function ProjectScreen() {
         </Glass>
       )}
 
-      {done.length > 0 ? (
+      {closed.length > 0 ? (
         <View style={styles.group}>
-          <Text style={styles.groupTitle}>Done · {done.length}</Text>
+          <Text style={styles.groupTitle}>Closed · {closed.length}</Text>
           <Glass radius={28} style={styles.list}>
-            {done.map((task, index) => (
+            {closed.map((task, index) => (
               <TaskRow key={task.id} task={task} me={me} first={index === 0} showProject={false} />
             ))}
           </Glass>

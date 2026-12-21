@@ -2,6 +2,7 @@ import { router } from "expo-router";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { InboxItem } from "@/lib/api";
+import { isClosed, statusWords, priorityWords } from "@/lib/tasks";
 import { colors } from "@/lib/theme";
 
 import { Icon } from "./icon";
@@ -27,6 +28,16 @@ function describe(task: InboxItem, me: string | null) {
   return task.createdById === me ? on : `${on} · from ${task.createdByName}`;
 }
 
+/** Where it is on the board, when that is not plain "to do" or "done": "Doing", "In review · Sana". */
+function stage(task: InboxItem) {
+  if (task.status === "to_do" || task.status === "done") {
+    return "";
+  }
+  return task.status === "in_review" && task.reviewer
+    ? `${statusWords.in_review} · ${task.reviewer.name}`
+    : statusWords[task.status];
+}
+
 /**
  * One task in a glass list: its project (tap to open it), title, who it is on, and round buttons
  * to claim it or mark it done.
@@ -46,7 +57,8 @@ export function TaskRow({
   onDone?: () => void;
   onClaim?: () => void;
 }) {
-  const done = task.status === "done";
+  const done = isClosed(task.status);
+  const where = stage(task);
   const open = task.assignees.length === 0;
   return (
     <View style={[styles.row, first ? null : styles.rule]}>
@@ -69,16 +81,19 @@ export function TaskRow({
           <Text style={styles.kind}>Task</Text>
         ) : null}
         <Text style={[styles.title, done ? styles.titleDone : null]}>
+          {!done && (task.priority === "high" || task.priority === "urgent") ? (
+            <Text style={task.priority === "urgent" ? styles.overdue : styles.kind}>
+              {priorityWords[task.priority]}{" "}
+            </Text>
+          ) : null}
           <Text style={styles.number}>#{task.number} </Text>
           {task.title}
         </Text>
-        {!done && (task.dueOn || task.status === "in_review") ? (
-          <Text style={[styles.meta, task.overdue ? styles.overdue : null]}>
-            {task.dueOn ? `${task.overdue ? "Overdue · due" : "Due"} ${task.dueOn}` : ""}
-            {task.dueOn && task.status === "in_review" ? " · " : ""}
-            {task.status === "in_review"
-              ? `In review${task.reviewer ? ` · ${task.reviewer.name}` : ""}`
-              : ""}
+        {(!done && task.dueOn) || where ? (
+          <Text style={[styles.meta, !done && task.overdue ? styles.overdue : null]}>
+            {!done && task.dueOn ? `${task.overdue ? "Overdue · due" : "Due"} ${task.dueOn}` : ""}
+            {!done && task.dueOn && where ? " · " : ""}
+            {where}
           </Text>
         ) : null}
         <Text style={styles.meta}>
