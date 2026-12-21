@@ -1,5 +1,5 @@
 // Production on the web (docs/adr/0018-production.md): stages, deliverables, brand kits, assets,
-// render runs with their costs, and approvals. Liquid Glass, rounded everywhere (ADR 0013).
+// project costs and approvals. Liquid Glass, rounded everywhere (ADR 0013).
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
@@ -13,7 +13,7 @@ export const STAGES = [
   "assets",
   "preview",
   "approval",
-  "final_render",
+  "ready_for_delivery",
   "delivered",
 ] as const;
 export type Stage = (typeof STAGES)[number];
@@ -25,7 +25,7 @@ export const stageWords: Record<Stage, string> = {
   assets: "Assets",
   preview: "Preview",
   approval: "Approval",
-  final_render: "Final render",
+  ready_for_delivery: "Ready for delivery",
   delivered: "Delivered",
 };
 
@@ -55,14 +55,6 @@ export const ASSET_KINDS = [
 ] as const;
 /** An asset kind picked in a form, or other. */
 export const asKind = (value: string) => ASSET_KINDS.find((one) => one === value) ?? "other";
-
-export const runStatusWords = {
-  queued: "Queued",
-  running: "Running",
-  succeeded: "Done",
-  failed: "Failed",
-  cancelled: "Cancelled",
-} as const;
 
 export const approvalWords = {
   pending: "Waiting",

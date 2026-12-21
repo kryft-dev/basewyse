@@ -1,12 +1,12 @@
 # Production
 
-Basewyse runs an agency's media production, so that an agency keeping its video jobs in a repository of folders and render scripts (Kryft's own was the model) can move the work, the files and the money into Basewyse and keep only a small render tool outside it. This records how productions are built on projects ([ADR 0003](0003-clients-reach-projects-through-their-company.md) for what clients see, [ADR 0014](0014-roles-and-permissions.md) for who may do what, [ADR 0016](0016-finance-on-the-ledger.md) for the ledger costs post to) and what it decided.
+Basewyse runs an agency's media production on top of projects. Video projects keep their tasks, deliverables, files, client approvals and money together. See [ADR 0003](0003-clients-reach-projects-through-their-company.md) for client access, [ADR 0014](0014-roles-and-permissions.md) for permissions, and [ADR 0016](0016-finance-on-the-ledger.md) for the ledger. The [December 2026 usability decision](../decisions/2026-12-05-usability-session-1.md#projects) retired the render runner integration.
 
 ## Productions are projects
 
 A production is a project with a `production` row: its format (reel, edit, promo, product, episode, clip, other), brief, end client for white-label work, due day and stage. The project stays the spine: its people, tasks, channels, invoices and documents are the project's. A production starts on a new project or turns an existing one into one.
 
-- **Stages** run brief → script → storyboard → assets → preview → approval → final render → delivered. They move forwards and back freely, except that the final render and delivery wait for an approved preview (below).
+- **Stages** run brief → script → storyboard → assets → preview → approval → ready for delivery → delivered. Ready for delivery and delivered require an approved preview.
 - **Deliverables** are the variants a production makes: a name, an aspect ratio, a resolution and a file name pattern with `{project}`, `{variant}`, `{date}` and `{version}`. A new production starts with a 9:16 reel and a 4:5 feed post.
 - **Brand kits** belong to a company, not a production: colours, fonts, a logo in the file store, and do and don't rules. Every production for the company shows its kit, and `production.get` carries it, so an AI agent working on the production reads the rules as data.
 
@@ -18,19 +18,21 @@ A production is a project with a `production` row: its format (reel, edit, promo
 - **The NDA flag is on the project.** An NDA project's assets are seen only by the people on it, whatever else they may see: an owner with every project in view sees none until added. Row-level security holds it (`asset_staff` reads `staff_on_project`), not just the API.
 - **Clients** see a production's assets marked as shared with them. Asking a client to approve an asset shares it, since they must see what they approve.
 
-## Render runs
+## Upgrade from the render runner
 
-Rendering stays outside Basewyse. An external runner rents a machine, renders and gives it back; it signs in as a member holding `render.run` (with a session token, or with `ee/` a per-agent token) and sends the `Basewyse-Agent` header. It reports each run: the deliverable, preview or final, the provider, machine type, GPU or not, when it started and ended, the minutes billed, the cost, whether the cost is passed through to the client, a log link, and its outputs as links or uploaded files (which become assets of the production). Its cloud credentials, container image and reaper never come into Basewyse, which keeps them out of every self-hosted instance and out of the AGPL core's attack surface.
+Stop any external runner before updating. After applying migration 0047, remove integrations that called the render routes and revoke sessions or per-agent tokens dedicated to the runner. Team members upload previews and deliverables through the production's Assets and request preview approval from a named client or teammate.
 
-When a run ends with a cost, the cost posts once, as the server's own work once `render.run` is checked: a journal entry debiting `Expenses:Production:Rendering` (or `Rendering billed on` for pass-through) against `Liabilities:Payable:Render providers`, and a `project_cost` row pointing at the run and the entry, unique per run. The provider's invoice later settles the payable like any vendor bill. After posting, a run's cost and minutes no longer change; a correction is made in the ledger. `production.margin` (`project.budget.view`) reads income from the project's invoices and takes off render costs, pass-through costs and approved expenses on the project, all in base, so margin includes compute.
+Migration 0047 maps the former Final render stage to Ready for delivery and removes `render.run` from preset and custom roles. It moves the original reports to `render_run_archive` with read-only app access and keeps the links between the reports, uploaded assets, approvals and project costs. Existing files keep their storage keys and access rules. A historic final run still points to the named preview decision used at the time.
+
+Journal entries, lines and balances stay intact. `production.margin` continues to include historical project costs and pass-through costs alongside approved expenses and invoice income in the base currency. Staff with project budget access can read each historical cost and its journal entry code. A historical approval still shows its named decision and attachments. Uploaded output files and external links from archived reports are available to staff who can see the approval and its production, subject to the production's NDA setting.
 
 ## Approvals
 
-An approval is a record: who asked, the one member who decides, what for (an asset, a run, a link), and its status (pending, approved, rejected, withdrawn). It is never inferred from chat.
+An approval is a record: who asked, the one member who decides, what for (an asset or a link), and its status (pending, approved, rejected, withdrawn). It is never inferred from chat.
 
 - A preview goes to a client member of the production's company who holds `portal.approvals`, who decides it in the portal, on the web or the phone; or to a team member with `approval.decide`, for an internal yes. Internal steps go to team members with `approval.decide`.
-- Only the member named decides, once. The database refuses a second decision and a change of approver, and refuses a request to approve one's own request. AI agents may ask, never decide (`refuseAgent`), so the render runner's token can report runs but cannot approve them.
-- **The final render waits for an approved preview.** `renderRun.report` refuses a final run without one and records the approval it went ahead on; `production.setStage` refuses the final render and delivery stages without one; and a trigger refuses a final run whose approval is not an approved preview of the same production, whoever writes.
+- A named member decides once. The database refuses repeat decisions, changed approvers and requests to approve one's own work. AI agents can request approvals, and `refuseAgent` requires a person to decide.
+- **Delivery waits for an approved preview.** `production.setStage` requires an approved preview on the same production before it can move to Ready for delivery or Delivered.
 - Pending approvals wait in the approver's Inbox, or on the portal's front page for a client.
 
 ## Tasks shown to clients
@@ -43,14 +45,13 @@ A message can carry a file (`message.sendFile`, up to 25 MB; `file.upload` for t
 
 ## Permissions
 
-`production.view.project` and `.all`, `production.manage` (format, deliverables, stages, NDA; a project's managers may too), `brandkit.manage`, `asset.upload`, `asset.library.manage`, `render.run`, `approval.request`, `approval.decide`, `task.client_visible`, and for clients `portal.tasks` and `portal.approvals`. Migration 0037 adds them to the presets in existing workspaces: the Project manager runs productions and asks for and gives approvals; the Editor uploads and reports renders; the Designer keeps brand kits and the library; the COO and CEO hold them all; the CTO reports renders and approves; every client preset sees shown tasks, and those that may talk approve.
+`production.view.project` and `production.view.all` govern access to productions. Project managers can manage deliverables and stages with `production.manage`, and project-level managers can manage their own production. Editors can upload assets and designers can manage brand kits and the shared library. `approval.request` and `approval.decide` govern team approvals. Client roles use `portal.approvals` to decide the approvals that name them and `portal.tasks` to see tasks shared with them.
 
 ## Considered
 
-- **Renting machines from Basewyse.** Rejected: cloud credentials, a box image and a reaper are infrastructure, not agency software, and every self-hosted instance would carry them.
 - **Approvals as a kind of document review.** Rejected: a review is a flag on a document before it goes out; an approval names one decider and gates work. They stay separate words.
 - **NDA as a separate bucket.** Not yet: one store with row-level security on who sees the rows is enough while the bytes are reached only through the API. A per-project bucket can come later behind the same interface.
 
 ## Not yet
 
-Versions of a delivered file, captions and share copy stored with deliverables, matching render costs to the provider's invoice, importing a studio repository's job specs, and per-project buckets.
+Versions of a delivered file, captions and share copy stored with deliverables, and per-project buckets.

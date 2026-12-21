@@ -10,6 +10,8 @@
 //
 // Mail must go to Mailpit (docker-compose.dev.yml, :58025); set MAILPIT_URL if it is elsewhere.
 // Set BASEWYSE_SMOKE_JOBS=1 with a running worker and its REDIS_URL to exercise the job queue.
+// On a dedicated Mailpit started with --enable-chaos, set BASEWYSE_SMOKE_INVOICE_FAILURE=1
+// to reject initial invoice delivery and retry it after restoring SMTP.
 //
 // It signs in as a new address on example.com each run, so it never emails anyone real.
 import { z } from "zod";
@@ -19,6 +21,8 @@ import { jobStoreFromEnv, openJobQueue } from "../src/jobs.ts";
 
 const BASE_URL = process.env.BASE_URL ?? "http://localhost:3000";
 const MAILPIT_URL = process.env.MAILPIT_URL ?? "http://localhost:58025";
+const TEST_JOBS = process.env.BASEWYSE_SMOKE_JOBS === "1";
+const TEST_INVOICE_FAILURE = process.env.BASEWYSE_SMOKE_INVOICE_FAILURE === "1";
 const email = `smoke-${Date.now()}@example.com`;
 
 function step(message: string) {
@@ -42,26 +46,54 @@ const MailpitSearch = z.object({
 const MailpitMessage = z.object({ Text: z.string() });
 const OpenApiDocument = z.object({ paths: z.record(z.string(), z.object({}).loose()) });
 
-/** The first link matching `pattern` in an email to `email` that arrived after `since`. */
+async function linksInMail(email: string, since: number, pattern: RegExp) {
+  const search = await fetch(
+    `${MAILPIT_URL}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`,
+  );
+  const { messages } = MailpitSearch.parse(await search.json());
+  const links: Array<string> = [];
+  for (const { ID, Created } of messages) {
+    if (Date.parse(Created) < since - 1000) {
+      continue;
+    }
+    const message = MailpitMessage.parse(
+      await (await fetch(`${MAILPIT_URL}/api/v1/message/${ID}`)).json(),
+    );
+    const link = pattern.exec(message.Text)?.[0];
+    if (link) {
+      links.push(link);
+    }
+  }
+  return links;
+}
+
+/** Polls for the first matching link in a fresh message to this address. */
 async function linkInMail(email: string, since: number, pattern: RegExp) {
   for (let attempt = 0; attempt < 40; attempt++) {
     await sleep(250);
-    const search = await fetch(
-      `${MAILPIT_URL}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`,
-    );
-    const { messages } = MailpitSearch.parse(await search.json());
-    const fresh = messages.filter((message) => Date.parse(message.Created) >= since - 1000);
-    for (const { ID } of fresh) {
-      const message = MailpitMessage.parse(
-        await (await fetch(`${MAILPIT_URL}/api/v1/message/${ID}`)).json(),
-      );
-      const link = pattern.exec(message.Text)?.[0];
-      if (link) {
-        return link;
-      }
+    const [link] = await linksInMail(email, since, pattern);
+    if (link) {
+      return link;
     }
   }
   return undefined;
+}
+
+async function rejectInvoiceMail() {
+  const endpoint = `${MAILPIT_URL}/api/v1/chaos`;
+  const response = await fetch(endpoint);
+  assert(response.ok, "invoice failure smoke requires a dedicated Mailpit with chaos enabled");
+  const original = await response.text();
+  async function replace(body: string) {
+    const updated = await fetch(endpoint, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body,
+    });
+    assert(updated.ok, `Mailpit accepted its SMTP settings (${updated.status})`);
+  }
+  await replace(JSON.stringify({ Recipient: { ErrorCode: 550, Probability: 100 } }));
+  return () => replace(original);
 }
 
 /** The session cookie a response set. */
@@ -94,12 +126,12 @@ async function acceptInvite(email: string, since: number): Promise<string> {
 }
 
 /** Asks for a magic link, reads it out of Mailpit, and follows it the way the landing page does. */
-async function signIn(email: string): Promise<string> {
+async function signIn(email: string, callbackURL = "/"): Promise<string> {
   const before = Date.now();
   const requested = await fetch(`${BASE_URL}/api/auth/sign-in/magic-link`, {
     method: "POST",
     headers: { "content-type": "application/json", origin: BASE_URL },
-    body: JSON.stringify({ email, callbackURL: "/" }),
+    body: JSON.stringify({ email, callbackURL }),
   });
   assert(
     requested.ok,
@@ -109,17 +141,27 @@ async function signIn(email: string): Promise<string> {
   const link = await linkInMail(email, before, /https?:\/\/\S+\/sign-in\/link\?\S+/);
   assert(link !== undefined, "the sign-in email reached Mailpit with a /sign-in/link URL");
 
-  const token = new URL(link).searchParams.get("token");
+  const { searchParams } = new URL(link);
+  const token = searchParams.get("token");
   assert(token !== null, "the link carries a token");
-  const verified = await fetch(
-    `${BASE_URL}/api/auth/magic-link/verify?token=${encodeURIComponent(token)}`,
-    {
-      redirect: "manual",
-    },
-  );
+  const verify = new URL("/api/auth/magic-link/verify", BASE_URL);
+  verify.searchParams.set("token", token);
+  if (callbackURL !== "/") {
+    assert(
+      searchParams.get("callbackURL") === callbackURL,
+      "sign-in mail preserves the invoice URL",
+    );
+    verify.searchParams.set("callbackURL", callbackURL);
+  }
+  const verified = await fetch(verify, { redirect: "manual" });
   const cookie = sessionCookie(verified);
+  const location = verified.headers.get("location");
   assert(
-    verified.ok && cookie.includes("session_token"),
+    cookie.includes("session_token") &&
+      (callbackURL === "/"
+        ? verified.ok
+        : location !== null &&
+          new URL(location, BASE_URL).href === new URL(callbackURL, BASE_URL).href),
     `verifying the link set a session cookie (${verified.status})`,
   );
   return cookie;
@@ -288,7 +330,7 @@ assert(
 );
 step("started a project for a company; its task shows in My work and on the project page");
 
-if (process.env.BASEWYSE_SMOKE_JOBS === "1") {
+if (TEST_JOBS) {
   const { membershipId } = await api.inbox.list();
   const store = openJobQueue(jobStoreFromEnv());
   try {
@@ -307,8 +349,13 @@ if (process.env.BASEWYSE_SMOKE_JOBS === "1") {
       const state = await job?.getState();
       assert(state !== "failed", `project check job ${id} failed (${job?.failedReason})`);
       if (state === "completed") {
-        assert(job?.returnvalue.projectId === project.id, "worker checked the smoke test project");
-        assert(job.attemptsStarted === 1, "worker processed the duplicate enqueue once");
+        // The worker may have completed the job while getState was reading Valkey.
+        const result = await store.queue.getJob(id);
+        assert(
+          result?.returnvalue?.projectId === project.id,
+          "worker checked the smoke test project",
+        );
+        assert(result.attemptsStarted === 1, "worker processed the duplicate enqueue once");
         completed = true;
         break;
       }
@@ -450,6 +497,21 @@ assert(
 );
 step("a private channel's message reached its member's socket and not the teammate's");
 
+const clientEmail = `smoke-client-${Date.now()}@example.com`;
+const clientInvite = await api.invitation.create({
+  email: clientEmail,
+  roleIds: [roleId("client_contributor")],
+  companyId: oro.id,
+});
+const clientCookie = await acceptAfterSignIn(clientEmail, clientInvite.id, workspace, "/portal");
+const client = apiFor(clientCookie);
+const clientMe = await client.me();
+assert(
+  clientMe.membership?.client === true && clientMe.membership.companyId === oro.id,
+  "the client is a client member of Oro Coffee",
+);
+step("invited a client of Oro Coffee and accepted after ordinary sign-in");
+
 // Money: an invoice for the company, sent and partly paid, with the figures following live.
 const amountFor = (list: Array<{ currency: string; minor: number }>) =>
   list.find((one) => one.currency === "USD")?.minor ?? 0;
@@ -464,8 +526,56 @@ const draft = await api.invoice.create({
   ],
 });
 assert(draft.state === "draft" && draft.totalMinor === 270_000, "the draft adds up its lines");
-const issued = await api.invoice.send({ id: draft.id });
+const portalPath = `/portal/invoices/${draft.id}?workspaceId=${workspace.id}`;
+const invoicePreview = await api.invoice.deliveryPreview({ id: draft.id });
+assert(
+  invoicePreview.recipients.join() === clientEmail && invoicePreview.portalPath === portalPath,
+  "the draft names its client recipient and portal URL",
+);
+const review = {
+  id: draft.id,
+  reviewed: {
+    companyId: oro.id,
+    currency: draft.currency,
+    totalMinor: draft.totalMinor,
+    recipients: invoicePreview.recipients,
+  },
+};
+async function waitForDelivery(status: "failed" | "sent") {
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const page = await api.invoice.get({ id: draft.id });
+    if (page.delivery?.status === status) {
+      return page.delivery;
+    }
+    await sleep(250);
+  }
+  throw new Error(`Failed: invoice delivery did not reach ${status}`);
+}
+
+const invoiceSentAt = Date.now();
+const invoiceLinkPattern = new RegExp(`https?://[^\\s]+/portal/invoices/${draft.id}\\?[^\\s]+`);
+const restoreMail = TEST_JOBS && TEST_INVOICE_FAILURE ? await rejectInvoiceMail() : undefined;
+const issued = await (async () => {
+  try {
+    const issued = await api.invoice.send(review);
+    if (restoreMail) {
+      const failed = await waitForDelivery("failed");
+      assert(failed.canRetry, "the SMTP rejection can be retried");
+      assert(
+        (await linksInMail(clientEmail, invoiceSentAt, invoiceLinkPattern)).length === 0,
+        "SMTP rejection kept the invoice email out of Mailpit",
+      );
+    }
+    return issued;
+  } finally {
+    await restoreMail?.();
+  }
+})();
 assert(issued.number !== null && issued.state === "sent", "sending gave the invoice a number");
+if (restoreMail) {
+  await api.invoice.retryDelivery({ id: draft.id });
+  step("SMTP rejected the delivery, and the agency retried the published invoice");
+}
 assert(
   await waitFor(live.messages, draft.id),
   "the owner's other session got invoice.changed for it",
@@ -564,21 +674,6 @@ const oroDraft = await api.invoice.create({
   currency: "USD",
   lines: [{ description: "Still a draft", quantity: 1, unitPriceMinor: 1000 }],
 });
-const clientEmail = `smoke-client-${Date.now()}@example.com`;
-const clientInvite = await api.invitation.create({
-  email: clientEmail,
-  roleIds: [roleId("client_contributor")],
-  companyId: oro.id,
-});
-const clientCookie = await acceptAfterSignIn(clientEmail, clientInvite.id, workspace, "/portal");
-const client = apiFor(clientCookie);
-const clientMe = await client.me();
-assert(
-  clientMe.membership?.client === true && clientMe.membership.companyId === oro.id,
-  "the client is a client member of Oro Coffee",
-);
-step("invited a client of Oro Coffee and accepted after ordinary sign-in");
-
 const portal = await client.portal.home();
 assert(portal.company?.id === oro.id, "the portal is Oro Coffee's");
 assert(
@@ -592,6 +687,65 @@ assert(
     !portal.projects.some((one) => one.id === otherProject.id),
   "the portal shows Oro's projects with their client channels, not Other Co's",
 );
+assert(
+  (await api.invoice.get({ id: draft.id })).firstViewedAt === null,
+  "the portal home and agency views leave the first client view unset",
+);
+if (TEST_JOBS) {
+  const delivered = await waitForDelivery("sent");
+  assert(delivered.sentAt !== null, "the worker recorded the email delivery time");
+  const emailLink = await linkInMail(clientEmail, invoiceSentAt, invoiceLinkPattern);
+  assert(emailLink === new URL(portalPath, BASE_URL).href, "Mailpit got the reviewed portal URL");
+
+  const anonymousInvoice = await fetch(emailLink, { redirect: "manual" });
+  const handoff = new URL(anonymousInvoice.headers.get("location") ?? "/", BASE_URL);
+  assert(
+    anonymousInvoice.status >= 300 &&
+      anonymousInvoice.status < 400 &&
+      handoff.pathname === "/sign-in" &&
+      handoff.searchParams.get("returnTo") === portalPath,
+    "the emailed invoice takes a signed-out reader to sign-in with the invoice destination",
+  );
+
+  const outsiderEmail = `smoke-other-client-${Date.now()}@example.com`;
+  const outsiderInvite = await api.invitation.create({
+    email: outsiderEmail,
+    roleIds: [roleId("client_viewer")],
+    companyId: other.id,
+  });
+  const outsiderCookie = await acceptAfterSignIn(
+    outsiderEmail,
+    outsiderInvite.id,
+    workspace,
+    "/portal",
+  );
+  const refusedInvoice = await fetch(emailLink, { headers: { cookie: outsiderCookie } });
+  assert(
+    (await refusedInvoice.text()).includes("This invoice is not here"),
+    "a client of another company sees the missing invoice state at the emailed URL",
+  );
+  assert(
+    (await api.invoice.get({ id: draft.id })).firstViewedAt === null,
+    "delivery, anonymous entry and another company do not record a first view",
+  );
+
+  const readerCookie = await signIn(clientEmail, handoff.searchParams.get("returnTo")!);
+  const shownInvoice = await fetch(emailLink, { headers: { cookie: readerCookie } });
+  assert(
+    shownInvoice.ok && (await shownInvoice.text()).includes("Homepage design"),
+    "the authorized client lands on the invoice after signing in",
+  );
+  const firstViewedAt = (await api.invoice.get({ id: draft.id })).firstViewedAt;
+  assert(firstViewedAt !== null, "the authorized invoice page records the first view");
+  await (await fetch(emailLink, { headers: { cookie: readerCookie } })).text();
+  const viewedAgain = (await api.invoice.get({ id: draft.id })).firstViewedAt;
+  assert(viewedAgain?.getTime() === firstViewedAt.getTime(), "reopening keeps the first view time");
+  assert(
+    (await linksInMail(clientEmail, invoiceSentAt, invoiceLinkPattern)).length === 1,
+    "one invoice email reached Mailpit",
+  );
+  step("Mailpit received one invoice link, which led through sign-in to an authorized first view");
+}
 const printable = await client.portal.invoice({ id: draft.id });
 assert(printable.lines.length === 2 && !("entries" in printable), "the client reads the invoice");
 for (const [what, attempt] of [
@@ -629,7 +783,7 @@ assert(await clientLive.opened, "the client's socket opened");
 assert(await waitFor(clientLive.messages, '"ready"'), "the client's socket said ready");
 const fromClient = await client.message.send({
   channelId: clientChannel.id,
-  body: "Hello from Oro! The homepage looks great.",
+  body: "Could you send a copy of the homepage artwork?",
 });
 assert(
   await waitFor(live.messages, fromClient.id),
@@ -648,6 +802,33 @@ assert(
   "the client's socket never heard about the task",
 );
 step("the client wrote in the client channel; the agency heard it live, and the client the reply");
+
+await api.message.flagAsk({ id: fromClient.id });
+assert(
+  await waitFor(live.messages, '"message.askChanged"'),
+  "the agency's socket hears that a client ask was flagged",
+);
+const openAsks = (await otherDevice.inbox.list()).clientAsks;
+assert(
+  openAsks.some((ask) => ask.messageId === fromClient.id),
+  "the client ask is in the Inbox",
+);
+const taskFromAsk = await api.inbox.convertClientAsk({
+  messageId: fromClient.id,
+  title: "Send homepage artwork",
+});
+const converted = await otherDevice.task.get({ id: taskFromAsk.id });
+assert(
+  converted.sourceMessage?.id === fromClient.id &&
+    converted.sourceMessage.channelId === clientChannel.id,
+  "the task links back to the readable client message",
+);
+assert(
+  !(await otherDevice.inbox.list()).clientAsks.some((ask) => ask.messageId === fromClient.id) &&
+    !clientLive.messages.some((message) => message.includes('"message.askChanged"')),
+  "conversion clears the ask from the Inbox and keeps staff events off the client socket",
+);
+step("the agency flagged a client ask live and converted it to a task linked to the message");
 
 // Documents: an NDA drafted from a starter template, rendered by Typst on the server, sent, signed
 // by the agency and by a client admin in the portal, then executed and locked.
@@ -736,35 +917,19 @@ assert(
 );
 step("finance: statements balance, the overview reads the ledger, the journal and a PDF export");
 
-// Production: a production for Oro, a preview the client approves in the portal, and render runs
-// the runner reports as an agent, whose cost posts to the ledger.
+// A named preview approval in the portal gates delivery of the video project.
 const reel = await api.production.create({ name: "Oro launch reel", companyId: oro.id });
 const reelPreview = await api.asset.upload({
   projectId: reel.projectId,
   file: new File([new Uint8Array([0, 0, 0, 24])], "preview.mp4", { type: "video/mp4" }),
 });
-const runner = createApiClient({
-  url: `${BASE_URL}/api/rpc`,
-  headers: () => ({ cookie: first, "basewyse-agent": "render-runner" }),
-});
-const previewRun = await runner.renderRun.report({
-  projectId: reel.projectId,
-  kind: "preview",
-  status: "succeeded",
-  provider: "hetzner",
-  machineType: "cpx51",
-  minutes: 60,
-  currency: "USD",
-  costMinor: 150,
-});
-assert(previewRun.costPosted, "the preview run's cost posted to the ledger");
-const refusedFinal = await runner.renderRun
-  .report({ projectId: reel.projectId, kind: "final" })
+const refusedDelivery = await api.production
+  .setStage({ projectId: reel.projectId, stage: "delivered" })
   .then(
     () => "no error",
     (error: unknown) => (error instanceof Error ? error.message : String(error)),
   );
-assert(refusedFinal.includes("approved preview"), "the final render waits for an approval");
+assert(refusedDelivery.includes("approved preview"), "delivery waits for preview approval");
 const asked = await api.approval.request({
   projectId: reel.projectId,
   kind: "preview",
@@ -772,18 +937,22 @@ const asked = await api.approval.request({
   assetId: reelPreview.id,
   approverId: clientMe.membership?.id ?? "",
 });
-const agentDecides = await runner.approval.decide({ id: asked.id, decision: "approved" }).then(
-  () => "no error",
-  () => "refused",
+const approvalFile = await client.portal.approvals.file({ id: asked.id });
+assert(approvalFile.size === 4, "the named approver can open the preview file");
+const approved = await client.portal.approvals.decide({
+  id: asked.id,
+  decision: "approved",
+  note: "Go ahead",
+});
+assert(approved.status === "approved" && approved.note === "Go ahead", "the approval is recorded");
+await api.production.setStage({ projectId: reel.projectId, stage: "ready_for_delivery" });
+await api.production.setStage({ projectId: reel.projectId, stage: "delivered" });
+assert(
+  (await api.production.get({ projectId: reel.projectId })).stage === "delivered",
+  "the video project is delivered",
 );
-assert(agentDecides === "refused", "the runner's agent cannot approve");
-await client.portal.approvals.decide({ id: asked.id, decision: "approved", note: "Go ahead" });
-const finalRun = await runner.renderRun.report({ projectId: reel.projectId, kind: "final" });
-assert(finalRun.approvalId === asked.id, "the final render went ahead on the client's approval");
-const margin = await api.production.margin({ projectId: reel.projectId });
-assert(margin.renderMinor === 150, "the production's margin counts the render's cost");
 step(
-  "production: the client approved a preview in the portal, and render costs reached the ledger",
+  "production: the client opened and approved a preview in the portal, then the team delivered it",
 );
 
 clientLive.socket.close();

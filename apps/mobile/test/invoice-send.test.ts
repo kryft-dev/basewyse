@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
   createInvoiceAction,
   invoiceRecipientAndAmount,
+  invoiceSendPrompt,
   sendReviewedInvoice,
 } from "../src/lib/invoice-send";
 
@@ -11,6 +12,7 @@ const review = {
   companyName: "Oro Coffee",
   currency: "USD",
   totalMinor: 12_500,
+  recipients: ["billing@oro.example", "client@oro.example"],
 };
 const draft = {
   company: { id: review.companyId, name: review.companyName },
@@ -24,6 +26,15 @@ const cancel = async () => false;
 describe("mobile invoice sending", () => {
   it("shows the client, amount and currency for the review", () => {
     expect(invoiceRecipientAndAmount(review)).toMatch(/Oro Coffee\n.*125.*\(USD\)/);
+  });
+
+  it("lists the email addresses in the confirmation and offers a shareable link if none qualify", () => {
+    expect(invoiceSendPrompt(review)).toContain(
+      "The portal link will be emailed to these recipients.\nbilling@oro.example\nclient@oro.example",
+    );
+    expect(invoiceSendPrompt({ ...review, recipients: [] })).toContain(
+      "There are no eligible email recipients. Share the portal link",
+    );
   });
 
   it("cancels new and existing invoice sends before touching either draft", async () => {
@@ -71,7 +82,12 @@ describe("mobile invoice sending", () => {
     await expect(run(perform, confirm)).rejects.toBe(error);
     await run(perform, confirm);
     expect(confirm).toHaveBeenCalledTimes(2);
-    const confirmed = { companyId: "company", currency: "USD", totalMinor: 12_500 };
+    const confirmed = {
+      companyId: "company",
+      currency: "USD",
+      totalMinor: 12_500,
+      recipients: review.recipients,
+    };
     expect(invoice.send.mock.calls).toEqual([
       [{ id: "the-draft", reviewed: confirmed }],
       [{ id: "the-draft", reviewed: confirmed }],

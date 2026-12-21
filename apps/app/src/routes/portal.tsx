@@ -1,30 +1,49 @@
 import { useQuery } from "@tanstack/react-query";
-import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import { createFileRoute, notFound, Outlet, redirect } from "@tanstack/react-router";
 
 import { PortalShell } from "#/components/portal-shell.tsx";
-import { orpc } from "#/lib/orpc.ts";
+import { client, orpc } from "#/lib/orpc.ts";
+import { portalInvoiceDestination } from "#/lib/portal-invoice-path.ts";
 import { getMe } from "#/lib/session.ts";
-
-/** A client member in their active workspace, or a redirect to where they belong. */
-async function requireClient() {
-  const me = await getMe();
-  if (!me) {
-    throw redirect({ to: "/sign-in" });
-  }
-  if (!me.membership) {
-    throw redirect({ to: "/" });
-  }
-  // Everyone who does the work has the agency's side instead.
-  if (!me.membership.client) {
-    throw redirect({ to: "/inbox" });
-  }
-  return { me, membershipId: me.membership.id };
-}
 
 // The portal (CONTEXT.md, Portal): a client member's side of the workspace, at the same
 // instance, in its own simpler frame with the workspace's name, logo and accent colour.
 export const Route = createFileRoute("/portal")({
-  beforeLoad: () => requireClient(),
+  beforeLoad: async ({ context, location, preload }) => {
+    let me = await getMe();
+    const invoice = portalInvoiceDestination(location.href);
+    if (!me) {
+      throw redirect({ to: "/sign-in", search: { returnTo: invoice?.href } });
+    }
+    // A fresh session has no active workspace. An emailed link can identify a workspace the
+    // caller already belongs to as a client. The invoice lookup still checks their company.
+    if (
+      invoice &&
+      !preload &&
+      (!me.membership || (invoice.workspaceId && invoice.workspaceId !== me.activeWorkspaceId))
+    ) {
+      const workspaces = (await client.workspace.list()).filter((workspace) => workspace.client);
+      const target = invoice.workspaceId
+        ? workspaces.find((workspace) => workspace.id === invoice.workspaceId)
+        : workspaces.length === 1
+          ? workspaces[0]
+          : undefined;
+      if (target) {
+        await client.workspace.setActive({ workspaceId: target.id });
+        context.queryClient.clear();
+        me = await getMe();
+      } else if (invoice.workspaceId) {
+        throw notFound();
+      }
+    }
+    if (!me?.membership) {
+      throw redirect({ to: "/" });
+    }
+    if (!me.membership.client) {
+      throw redirect({ to: "/inbox" });
+    }
+    return { me, membershipId: me.membership.id };
+  },
   loader: async ({ context }) => {
     const [brand] = await Promise.all([
       context.queryClient.ensureQueryData(orpc.workspace.brand.queryOptions()),

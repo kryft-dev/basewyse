@@ -247,8 +247,8 @@ describe("what each preset allows", () => {
       ["project.view.project", "task.manage.project", "channel.create"],
       ["project.view.all", "deal.view.own", "invoice.view.project", "people.view"],
     ],
-    ["designer", ["brandkit.manage", "task.manage.project"], ["render.run"]],
-    ["editor", ["render.run", "production.view.project"], ["brandkit.manage"]],
+    ["designer", ["brandkit.manage", "task.manage.project"], ["production.manage"]],
+    ["editor", ["asset.upload", "production.view.project"], ["brandkit.manage"]],
     [
       "contractor",
       ["task.manage.project", "time.log.own"],
@@ -710,6 +710,7 @@ describe("role migrations", () => {
       crypto.randomUUID(),
     );
     const legacyCacheKey = `access:${ws}`;
+    const preRetirementCacheKey = `access:v2:${ws}`;
     try {
       // Every migration before 0014, then the data the old roles made.
       cpSync(folder, before, { recursive: true });
@@ -768,6 +769,11 @@ describe("role migrations", () => {
         .where(and(eq(role.workspaceId, ws), eq(role.preset, "ceo")));
       expect(oldCeo.permissions).not.toContain("document.sign_on_behalf");
       await redis.hset(legacyCacheKey, m.owner, JSON.stringify(oldCeo.permissions));
+      await redis.hset(
+        preRetirementCacheKey,
+        m.owner,
+        JSON.stringify([...oldCeo.permissions, "document.sign_on_behalf"]),
+      );
       const variants = [
         {
           slug: "limited-ceo",
@@ -812,10 +818,14 @@ describe("role migrations", () => {
       expect(await redis.hexists(legacyCacheKey, m.owner)).toBe(1);
       const permissions = await rolePermissions({ database: scratch, accessCache }, ws, m.owner);
       expect(permissions).toContain("document.sign_on_behalf");
+      expect(permissions).not.toContain("render.run");
       expect(await accessCache.get(ws, m.owner)).toEqual(permissions);
       for (const original of customized) {
         const [current] = await scratch.db.select().from(role).where(eq(role.id, original.id));
-        expect(current).toEqual(original);
+        expect(current).toEqual({
+          ...original,
+          permissions: original.permissions.filter((permission) => permission !== "render.run"),
+        });
       }
 
       const flags = await scratch.db
@@ -865,7 +875,7 @@ describe("role migrations", () => {
       rmSync(before, { recursive: true, force: true });
       await database.db.execute(sql.raw(`drop database if exists ${name}`));
       await accessCache.forget(ws);
-      await redis.del(legacyCacheKey);
+      await redis.del(legacyCacheKey, preRetirementCacheKey);
     }
   });
 });

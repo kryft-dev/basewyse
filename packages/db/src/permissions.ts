@@ -249,10 +249,6 @@ const DEFINITIONS = {
     area: "production",
     label: "Keep the shared asset library and its licences",
   },
-  "render.run": {
-    area: "production",
-    label: "Report render runs, with their machines, minutes and costs",
-  },
   "approval.request": { area: "production", label: "Ask someone for an approval" },
   "approval.decide": {
     area: "production",
@@ -648,7 +644,6 @@ const DRAFT_PRESETS: ReadonlyArray<PresetRole> = [
       "channel.manage",
       "expense.approve",
       "production.view.all",
-      "render.run",
       "approval.decide",
     ],
   },
@@ -853,7 +848,7 @@ const DRAFT_PRESETS: ReadonlyArray<PresetRole> = [
     name: "Editor",
     description: "Works on the productions and projects they are on, and starts renders.",
     client: false,
-    permissions: [...DELIVERY, "production.view.project", "asset.upload", "render.run"],
+    permissions: [...DELIVERY, "production.view.project", "asset.upload"],
   },
   {
     key: "contractor",

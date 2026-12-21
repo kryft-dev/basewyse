@@ -2,7 +2,7 @@
 // 420 px) and the open item to its right, which is the object itself with its decision on top.
 // Sections Needs you and Waiting on others; capsules filter by kind. E done, H snooze, U unread,
 // J and K move (the right pane follows), Enter opens the item's own page, C adds a task.
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   createFileRoute,
   Link,
@@ -56,6 +56,7 @@ const VIEWS = [
   "approve",
   "sign",
   "review",
+  "clientAsk",
   "mention",
   "task",
   "money",
@@ -112,6 +113,8 @@ function hrefOf(entry: InboxEntry): string {
       return `/documents/${entry.document.id}`;
     case "mention":
       return `/channels/${entry.mention.channel.id}`;
+    case "clientAsk":
+      return `/channels/${entry.ask.channel.id}?messageId=${entry.ask.messageId}`;
     case "invoice":
       return `/money/${entry.invoice.id}`;
     case "deal":
@@ -263,6 +266,21 @@ function InboxPage() {
     const chosen = nav.targets();
     return chosen.length > 0 ? chosen : opened ? [opened] : [];
   };
+  const refreshAsks = () => {
+    void queryClient.invalidateQueries({ queryKey: orpc.inbox.key() });
+    void queryClient.invalidateQueries({ queryKey: orpc.message.key() });
+  };
+  const convertAsk = useMutation({
+    mutationFn: (messageId: string) => client.inbox.convertClientAsk({ messageId }),
+    onSuccess: ({ id }) => {
+      toast("Task created from client ask");
+      void router.navigate({ to: "/tasks/$taskId", params: { taskId: id } });
+    },
+    onError: () => toast({ message: "Couldn't convert the client ask.", tone: "bad" }),
+    onSettled: refreshAsks,
+  });
+  const [chosen] = targets();
+  const chosenAsk = targets().length === 1 && chosen?.source === "clientAsk" ? chosen.ask : null;
   const done = (entries: ReadonlyArray<InboxEntry>) => {
     nextAfter(entries);
     const tasks = entries.flatMap((entry) =>
@@ -277,6 +295,17 @@ function InboxPage() {
         () => void queryClient.invalidateQueries({ queryKey: orpc.inbox.key() }),
         () => toast({ message: "Couldn't mark the channel read.", tone: "bad" }),
       );
+    }
+    for (const entry of entries) {
+      if (entry.source === "clientAsk") {
+        void client.inbox
+          .dismissClientAsk({ messageId: entry.ask.messageId })
+          .then(
+            () => toast("Client ask dismissed"),
+            () => toast({ message: "Couldn't dismiss the client ask.", tone: "bad" }),
+          )
+          .finally(refreshAsks);
+      }
     }
     const briefs = entries.flatMap((entry) => (entry.source === "brief" ? [entry] : []));
     for (const entry of briefs) {
@@ -452,11 +481,27 @@ function InboxPage() {
       run: () => setDeclining(true),
     },
     {
+      id: "inbox.convert-ask",
+      keys: "c",
+      title: "Convert client ask to task",
+      group: "Inbox",
+      scope: "list",
+      subject: true,
+      icon: <Glyph name="plus" size={14} />,
+      enabled: Boolean(chosenAsk?.canConvert),
+      run: () => {
+        if (chosenAsk && !convertAsk.isPending) {
+          convertAsk.mutate(chosenAsk.messageId);
+        }
+      },
+    },
+    {
       id: "inbox.new",
       keys: "c",
       title: "New task for yourself",
       group: "Create",
       icon: <Glyph name="plus" size={14} />,
+      enabled: !chosenAsk?.canConvert,
       run: () => quickAdd.current?.focus(),
     },
     {
@@ -487,11 +532,22 @@ function InboxPage() {
       { kind: "separator", id: "s0" },
       {
         id: "done",
-        label: "Done",
+        label: these.every((one) => one.source === "clientAsk") ? "Dismiss" : "Done",
         icon: <Status status="done" label="" />,
         keys: "e",
         onSelect: () => done(these),
       },
+      ...(entry.source === "clientAsk" && entry.ask.canConvert && these.length === 1
+        ? [
+            {
+              id: "convert-ask",
+              label: "Convert to task",
+              icon: <Glyph name="plus" size={14} />,
+              keys: "c",
+              onSelect: () => convertAsk.mutate(entry.ask.messageId),
+            } satisfies MenuEntry,
+          ]
+        : []),
       {
         id: "snooze",
         label: "Snooze until…",
@@ -693,6 +749,12 @@ function InboxPage() {
               onDone={() => done([opened])}
               onSnooze={(anchor) => snooze([opened], anchor)}
               onOpenPage={() => goTo(opened)}
+              onConvert={
+                opened.source === "clientAsk" && opened.ask.canConvert
+                  ? () => convertAsk.mutate(opened.ask.messageId)
+                  : undefined
+              }
+              converting={convertAsk.isPending}
               mayDecide={mayDecide}
               onDecide={decide}
               declining={declining}
@@ -762,6 +824,8 @@ function OpenItem({
   onDone,
   onSnooze,
   onOpenPage,
+  onConvert,
+  converting,
   mayDecide,
   onDecide,
   declining,
@@ -771,6 +835,8 @@ function OpenItem({
   onDone: () => void;
   onSnooze: (anchor: Element) => void;
   onOpenPage: () => void;
+  onConvert?: () => void;
+  converting: boolean;
   mayDecide: boolean;
   onDecide: (decision: "approved" | "rejected", note?: string) => void;
   declining: boolean;
@@ -779,7 +845,7 @@ function OpenItem({
   const settle = (
     <>
       <Button icon="check" keys="e" onClick={onDone}>
-        Done
+        {entry.source === "clientAsk" ? "Dismiss" : "Done"}
       </Button>
       <Button tone="quiet" icon="clock" keys="h" onClick={(event) => onSnooze(event.currentTarget)}>
         Snooze
@@ -805,7 +871,14 @@ function OpenItem({
 
   return (
     <div className="h-full overflow-auto pb-28">
-      <Decision entry={entry}>{entry.source !== "approval" && settle}</Decision>
+      <Decision entry={entry}>
+        {onConvert && (
+          <Button icon="plus" keys="c" onClick={onConvert} disabled={converting}>
+            Convert to task
+          </Button>
+        )}
+        {entry.source !== "approval" && settle}
+      </Decision>
       <article className="mx-auto max-w-[720px] px-8 pt-4 max-md:px-4">
         <ItemBody
           entry={entry}
@@ -963,6 +1036,22 @@ function ItemBody({
               <PropRow label="Expires">{dueDay(document.expiresOn).label}</PropRow>
             )}
           </Facts>
+        </>
+      );
+    }
+    case "clientAsk": {
+      const { ask } = entry;
+      return (
+        <>
+          <Title>{ask.channel.name} · Client channel</Title>
+          <blockquote className="my-4 rounded-[14px] bg-glass-hover px-4 py-3 text-md leading-[1.55] whitespace-pre-wrap text-ink shadow-[inset_0_0_0_1px_var(--color-line)]">
+            <span className="mb-1.5 flex items-center gap-2 text-sm text-muted">
+              <Avatar name={ask.author.name} size="sm" title={false} />
+              {ask.author.name}
+            </span>
+            {ask.excerpt || "Client attachment"}
+          </blockquote>
+          {openButton("Open source message")}
         </>
       );
     }

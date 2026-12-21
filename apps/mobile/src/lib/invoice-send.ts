@@ -8,6 +8,8 @@ export interface InvoiceReview {
   totalMinor: number;
 }
 
+type ReviewedDelivery = InvoiceReview & { recipients: ReadonlyArray<string> };
+
 export function invoiceReview(invoice: InvoicePage): InvoiceReview {
   return {
     companyId: invoice.company.id,
@@ -19,6 +21,13 @@ export function invoiceReview(invoice: InvoicePage): InvoiceReview {
 
 export function invoiceRecipientAndAmount({ companyName, currency, totalMinor }: InvoiceReview) {
   return `${companyName}\n${formatAmount(totalMinor, currency)} (${currency})`;
+}
+
+export function invoiceSendPrompt(review: ReviewedDelivery) {
+  const delivery = review.recipients.length
+    ? `The portal link will be emailed to these recipients.\n${review.recipients.join("\n")}`
+    : "There are no eligible email recipients. Share the portal link from the invoice once it’s published.";
+  return `${invoiceRecipientAndAmount(review)}\n\nThis assigns the next invoice number and publishes it in the client portal.\n\n${delivery}`;
 }
 
 /** Covers the native prompt and request, even before a disabled button has finished rendering. */
@@ -48,15 +57,18 @@ export async function sendReviewedInvoice(
   invoice: {
     send: (input: {
       id: string;
-      reviewed: Omit<InvoiceReview, "companyName">;
+      reviewed: Omit<InvoiceReview, "companyName"> & { recipients: Array<string> };
     }) => Promise<Delivery>;
     get: (input: { id: string }) => Promise<Delivery>;
   },
   id: string,
-  { companyId, currency, totalMinor }: InvoiceReview,
+  { companyId, currency, totalMinor, recipients }: ReviewedDelivery,
 ) {
   try {
-    await invoice.send({ id, reviewed: { companyId, currency, totalMinor } });
+    await invoice.send({
+      id,
+      reviewed: { companyId, currency, totalMinor, recipients: [...recipients] },
+    });
   } catch (error) {
     const current = await invoice.get({ id }).catch(() => null);
     if (

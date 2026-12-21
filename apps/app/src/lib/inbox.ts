@@ -20,6 +20,7 @@ export const INBOX_KINDS = [
   "approve",
   "sign",
   "review",
+  "clientAsk",
   "mention",
   "task",
   "money",
@@ -31,6 +32,7 @@ export const KIND_WORDS: Record<InboxKind, string> = {
   approve: "Approve",
   sign: "Sign",
   review: "Review",
+  clientAsk: "Client asks",
   mention: "Mentions",
   task: "Tasks",
   money: "Money",
@@ -42,6 +44,7 @@ export type InboxEntry = { key: string; kind: InboxKind; at: Date } & (
   | { source: "approval"; approval: InboxData["approvals"][number] }
   | { source: "signature"; document: InboxData["signatures"][number] }
   | { source: "mention"; mention: InboxData["mentions"][number] }
+  | { source: "clientAsk"; ask: InboxData["clientAsks"][number] }
   | { source: "invoice"; invoice: InboxData["invoices"][number] }
   | { source: "deal"; deal: InboxData["deals"][number] }
   | { source: "brief"; brief: InboxData["briefs"][number] }
@@ -118,6 +121,13 @@ export function inboxEntries(data: InboxData | undefined): InboxSections {
       at: mention.createdAt,
       source: "mention",
       mention,
+    })),
+    ...data.clientAsks.map((ask): InboxEntry => ({
+      key: `clientAsk:${ask.messageId}`,
+      kind: "clientAsk",
+      at: ask.createdAt,
+      source: "clientAsk",
+      ask,
     })),
     ...data.items.map((task): InboxEntry => ({
       key: `task:${task.id}`,
@@ -253,6 +263,15 @@ export function entryWords(entry: InboxEntry): EntryWords {
         verb: "Sign",
         reason: `${document.signers.signed} of ${document.signers.total} signed; your signature for the agency`,
         age: age(entry.at),
+      };
+    }
+    case "clientAsk": {
+      const { ask } = entry;
+      return {
+        title: ask.excerpt || "Client attachment",
+        verb: "Client ask",
+        reason: `${ask.author.name} · ${ask.channel.name}`,
+        age: age(ask.createdAt),
       };
     }
     case "mention": {

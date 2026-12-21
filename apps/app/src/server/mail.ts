@@ -1,24 +1,28 @@
 import type { InvitationMail, InvoiceReminderMail } from "@basewyse/api";
+import { invoicePortalPath } from "@basewyse/api";
+import type { InvoiceDeliveryMail } from "@basewyse/api";
 import type { MagicLinkMail } from "@basewyse/auth";
 import nodemailer from "nodemailer";
 import type { Transporter } from "nodemailer";
+import { z } from "zod";
 
 let transport: Transporter | undefined;
+let invoiceTransport: Transporter | undefined;
 
 // Email goes out over plain SMTP so self-hosters bring their own server (ADR 0005).
-function getTransport() {
-  if (!transport) {
-    const port = Number(process.env.SMTP_PORT ?? 587);
-    const user = process.env.SMTP_USER;
-    transport = nodemailer.createTransport({
-      host: process.env.SMTP_HOST ?? "localhost",
-      port,
-      secure: process.env.SMTP_SECURE ? process.env.SMTP_SECURE === "true" : port === 465,
-      auth: user ? { user, pass: process.env.SMTP_PASS ?? "" } : undefined,
-    });
-  }
-  return transport;
+function createTransport(timeouts?: { connectionTimeout: number; socketTimeout: number }) {
+  const port = Number(process.env.SMTP_PORT ?? 587);
+  const user = process.env.SMTP_USER;
+  return nodemailer.createTransport({
+    host: process.env.SMTP_HOST ?? "localhost",
+    port,
+    secure: process.env.SMTP_SECURE ? process.env.SMTP_SECURE === "true" : port === 465,
+    auth: user ? { user, pass: process.env.SMTP_PASS ?? "" } : undefined,
+    ...timeouts,
+  });
 }
+
+const getTransport = () => (transport ??= createTransport());
 
 /**
  * The link in the email opens our own sign-in page rather than Better Auth's verify endpoint,
@@ -128,4 +132,46 @@ export async function sendInvoiceReminderEmail(mail: InvoiceReminderMail, instan
 <p style="margin:24px 0 0;font-size:13px;line-height:1.5;color:rgba(20,20,22,.58)">If you have already paid, thank you, and please ignore this email. ${escapeHtml(mail.sentByName)}, ${escapeHtml(mail.workspaceName)}</p>
 </div></body></html>`,
   });
+}
+
+const smtpError = z.object({
+  responseCode: z.number().optional(),
+  code: z.string().optional(),
+  originalCode: z.string().optional(),
+  syscall: z.string().optional(),
+  timeoutType: z.string().optional(),
+});
+
+export async function sendInvoiceDeliveryEmail(
+  mail: InvoiceDeliveryMail,
+  instance: string,
+): Promise<void | "unconfirmed"> {
+  const link = new URL(invoicePortalPath(mail.invoiceId, mail.workspaceId), instance).toString();
+  const line = `${mail.workspaceName} issued invoice ${mail.label}. Sign in to the client portal to see it.`;
+  invoiceTransport ??= createTransport({ connectionTimeout: 10_000, socketTimeout: 20_000 });
+  try {
+    await invoiceTransport.sendMail({
+      from: process.env.SMTP_FROM ?? "Basewyse <basewyse@localhost>",
+      to: mail.to,
+      messageId: `<invoice-${mail.deliveryId}@basewyse.invalid>`,
+      subject: `Invoice ${mail.label} from ${mail.workspaceName}`,
+      text: `${line}\n\nOpen invoice:\n\n${link}`,
+      html: `<!doctype html><html><body style="margin:32px;font-family:Geist,Helvetica,Arial,sans-serif;color:#141416">
+<p>${escapeHtml(line)}</p>
+<p><a href="${escapeHtml(link)}">Open invoice</a></p>
+</body></html>`,
+    });
+  } catch (error) {
+    const { data: smtp } = smtpError.safeParse(error);
+    const refused =
+      (smtp?.responseCode !== undefined && smtp.responseCode >= 400 && smtp.responseCode < 600) ||
+      ["EAUTH", "EDNS", "EENVELOPE", "ETLS"].includes(smtp?.code ?? "") ||
+      smtp?.originalCode === "ECONNREFUSED" ||
+      smtp?.syscall === "connect" ||
+      ["CONNECT_TIMEOUT", "GREETING_TIMEOUT", "UPGRADE_TIMEOUT"].includes(smtp?.timeoutType ?? "");
+    if (refused) {
+      throw error;
+    }
+    return "unconfirmed";
+  }
 }

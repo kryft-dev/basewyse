@@ -16,6 +16,7 @@ import {
 
 import { membership, workspace } from "./auth.ts";
 import { project } from "./project.ts";
+import { task } from "./task.ts";
 import {
   currentMembershipId,
   forClients,
@@ -192,6 +193,41 @@ export const message = pgTable(
     forStaff(
       "message_staff",
       sql`exists (select 1 from "channel" c where c."id" = ${t.channelId})`,
+    ),
+  ],
+);
+
+/** A client-channel message the team flagged for follow-up, resolved once for the team. */
+export const clientAsk = pgTable(
+  "client_ask",
+  {
+    workspaceId: workspaceId(),
+    messageId: uuid("message_id").primaryKey(),
+    createdAt: createdAt(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    taskId: uuid("task_id"),
+  },
+  (t) => [
+    unique("client_ask_task_key").on(t.taskId),
+    index("client_ask_workspace_open_idx")
+      .on(t.workspaceId, t.createdAt)
+      .where(sql`${t.resolvedAt} is null`),
+    check("client_ask_resolved_check", sql`${t.taskId} is null or ${t.resolvedAt} is not null`),
+    foreignKey({
+      name: "client_ask_message_fk",
+      columns: [t.workspaceId, t.messageId],
+      foreignColumns: [message.workspaceId, message.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "client_ask_task_fk",
+      columns: [t.workspaceId, t.taskId],
+      foreignColumns: [task.workspaceId, task.id],
+    }).onDelete("cascade"),
+    inWorkspace("client_ask_in_workspace", t.workspaceId),
+    notForClients("client_ask_client"),
+    forStaff(
+      "client_ask_staff",
+      sql`exists (select 1 from "message" m join "channel" c on c."id" = m."channel_id" where m."id" = ${t.messageId} and c."kind" = 'client')`,
     ),
   ],
 );

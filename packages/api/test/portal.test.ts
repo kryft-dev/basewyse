@@ -440,6 +440,7 @@ const CLIENT_MAY = new Set([
   "channel.list",
   "channel.get",
   "channel.markRead",
+  "message.get",
   "message.list",
   "message.send",
   "message.edit",
@@ -513,6 +514,14 @@ describe("the access matrix for client members", () => {
       ["workspace.brand", () => errorCode(api.workspace.brand())],
       ["workspace.update", () => errorCode(api.workspace.update({ name: "Taken over" }))],
       ["inbox.list", () => errorCode(api.inbox.list())],
+      [
+        "inbox.dismissClientAsk",
+        () => errorCode(api.inbox.dismissClientAsk({ messageId: mine.id })),
+      ],
+      [
+        "inbox.convertClientAsk",
+        () => errorCode(api.inbox.convertClientAsk({ messageId: mine.id })),
+      ],
       ["myWork.list", () => errorCode(api.myWork.list())],
       ["myWork.done", () => errorCode(api.myWork.done())],
       ["week.get", () => errorCode(api.week.get())],
@@ -588,13 +597,20 @@ describe("the access matrix for client members", () => {
         () => errorCode(api.channel.addMember({ id: general, membershipId: a.id })),
       ],
       ["channel.markRead", () => errorCode(api.channel.markRead({ id: f.xClient }))],
+      ["message.get", () => errorCode(api.message.get({ channelId: f.xClient, id: mine.id }))],
       ["message.list", () => errorCode(api.message.list({ channelId: f.xClient }))],
+      ["message.flagAsk", () => errorCode(api.message.flagAsk({ id: mine.id }))],
       ["message.send", () => errorCode(api.message.send({ channelId: f.xClient, body: "Hello" }))],
       ["message.edit", () => errorCode(api.message.edit({ id: mine.id, body: "Edited" }))],
       ["message.delete", () => errorCode(api.message.delete({ id: mine.id }))],
       ["money.summary", () => errorCode(api.money.summary())],
       ["invoice.list", () => errorCode(api.invoice.list({}))],
       ["invoice.get", () => errorCode(api.invoice.get({ id: f.xInvoice.id }))],
+      [
+        "invoice.deliveryPreview",
+        () => errorCode(api.invoice.deliveryPreview({ id: f.xDraft.id })),
+      ],
+      ["invoice.retryDelivery", () => errorCode(api.invoice.retryDelivery({ id: f.xInvoice.id }))],
       ["invoice.printLink", () => errorCode(api.invoice.printLink({ id: f.xInvoice.id }))],
       ["portal.printLink", () => errorCode(api.portal.printLink({ id: f.xInvoice.id }))],
       [
@@ -1021,22 +1037,6 @@ describe("the access matrix for client members", () => {
       ["asset.update", () => errorCode(api.asset.update({ id: preview.id, name: "Mine" }))],
       ["asset.archive", () => errorCode(api.asset.archive({ id: preview.id }))],
       ["asset.file", () => errorCode(api.asset.file({ id: preview.id }))],
-      ["renderRun.list", () => errorCode(api.renderRun.list({ projectId: production }))],
-      [
-        "renderRun.report",
-        () => errorCode(api.renderRun.report({ projectId: production, kind: "preview" })),
-      ],
-      ["renderRun.update", () => errorCode(api.renderRun.update({ id: preview.id }))],
-      [
-        "renderRun.uploadOutput",
-        () =>
-          errorCode(
-            api.renderRun.uploadOutput({
-              id: preview.id,
-              file: new File([new Uint8Array([1])], "x.mp4", { type: "video/mp4" }),
-            }),
-          ),
-      ],
       ["approval.list", () => errorCode(api.approval.list({}))],
       [
         "approval.request",

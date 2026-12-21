@@ -43,6 +43,10 @@ Statements (profit and loss, balance sheet, direct cash flow, trial balance), re
 - **One entry per leg of a payment route.** Rejected: one entry per payment keeps the receivable settled once and the FX difference in one place; the legs table keeps the detail.
 - **Closing months by refusing posts in the API only.** Rejected for the same reason as the ledger's balance check: the database is the last line, whoever posts.
 
+## Invoice delivery and client views
+
+Issuing an invoice posts its receivable and commits the initial email jobs together. The background worker emails a link to the invoice in the client portal, which requires sign-in and the same authorization check used when opening an invoice from the portal itself. Staff can see the delivery result, retry confirmed failures and see when a client first opened the detail. Reminders remain a separate action for invoices still owed.
+
 ## Not yet
 
-Bank statement import and reconciliation, emailing invoices on send, clients paying online, contractor pay rules other than commission (commission from net receipts came with sales, [ADR 0017](0017-sales-and-outreach.md)), payouts, scheduled report snapshots, budgets and funds, and per-workspace tax packs.
+Bank statement import and reconciliation, clients paying online, contractor pay rules other than commission (commission from net receipts came with sales, [ADR 0017](0017-sales-and-outreach.md)), payouts, scheduled report snapshots, budgets and funds, and per-workspace tax packs.

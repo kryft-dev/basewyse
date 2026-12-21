@@ -1,4 +1,6 @@
 export type { ApiContext, InvitationMail, InvoiceReminderMail } from "./context.ts";
+export { invoicePortalPath } from "./invoice-delivery.ts";
+export type { InvoiceDeliveryMail } from "./invoice-delivery-worker.ts";
 export { openApiHandler, rpcHandler } from "./handlers.ts";
 export { clientAddress, fromAllowedOrigin, refuseForeignWrite, trustedProxyCount } from "./http.ts";
 export { createHub, type Hub, type HubPeer } from "./hub.ts";

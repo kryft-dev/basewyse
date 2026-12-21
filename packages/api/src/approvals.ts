@@ -5,13 +5,20 @@
 //   portal.approvals approves a preview in the portal, or a team member who holds approval.decide
 //   approves an internal step. Nobody is asked to approve their own request.
 // - Only the approver named decides, once (the database holds that too, migration 0037).
-// - A final render, and moving a production to its final render or delivery, wait for an approved
-//   preview (`requireApprovedPreview` in production.ts); render runs check it as they are reported.
+// - Delivery waits for an approved preview (`requireApprovedPreview` in production.ts).
 import type { Transaction } from "@basewyse/db";
-import { APPROVAL_STATES, approval, asset, membership, project, user } from "@basewyse/db/schema";
+import {
+  APPROVAL_STATES,
+  approval,
+  asset,
+  membership,
+  project,
+  renderRunArchive,
+  user,
+} from "@basewyse/db/schema";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { ORPCError } from "@orpc/server";
-import { and, desc, eq, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 
@@ -32,6 +39,10 @@ const fileStore = (context: Pick<ApiContext, "files">) => context.files ?? defau
 
 const ApprovalKind = z.enum(["preview", "step", "other"]);
 const ApprovalStatus = z.enum(APPROVAL_STATES);
+const ArchivedOutputLink = z.object({
+  name: z.string(),
+  url: z.url({ protocol: /^https?$/ }),
+});
 
 export const Approval = z.object({
   id: z.uuid(),
@@ -40,7 +51,11 @@ export const Approval = z.object({
   title: z.string(),
   details: z.string(),
   asset: Asset.nullable(),
+  /** A historical reference for approvals originally tied to a runner report. */
   renderRunId: z.uuid().nullable(),
+  /** External output evidence from an archived report, available to authorized staff. */
+  archivedOutputLinks: z.array(ArchivedOutputLink),
+  archivedOutputAssets: z.array(Asset),
   linkUrl: z.string(),
   approver: z.object({ id: z.uuid(), name: z.string(), client: z.boolean() }),
   requestedBy: z.object({ id: z.uuid(), name: z.string() }),
@@ -64,30 +79,68 @@ export async function loadApprovals(tx: Transaction, where?: SQL): Promise<Array
       approverName: nameOf(approval.approverId),
       approverClient: sql<boolean>`(select m.client from ${membership} m where m.id = ${approval.approverId})`,
       requesterName: nameOf(approval.requestedById),
+      archivedRunId: renderRunArchive.id,
+      archivedOutputs: renderRunArchive.outputs,
     })
     .from(approval)
     .leftJoin(project, eq(project.id, approval.projectId))
+    .leftJoin(
+      renderRunArchive,
+      and(
+        eq(renderRunArchive.id, approval.renderRunId),
+        eq(renderRunArchive.workspaceId, approval.workspaceId),
+        eq(renderRunArchive.projectId, project.id),
+        sql`(not ${project.nda} or staff_on_project(${project.id}))`,
+      ),
+    )
     .where(where)
     .orderBy(sql`(${approval.status} <> 'pending')`, desc(approval.createdAt))
     .limit(200);
   const assetIds = rows.flatMap((one) => (one.row.assetId ? [one.row.assetId] : []));
-  const assets = assetIds.length > 0 ? await loadAssets(tx, sql`${asset.id} in ${assetIds}`) : [];
-  return rows.map(({ row, projectName, approverName, approverClient, requesterName }) => ({
-    id: row.id,
-    project: row.projectId && projectName ? { id: row.projectId, name: projectName } : null,
-    kind: row.kind,
-    title: row.title,
-    details: row.details,
-    asset: assets.find((one) => one.id === row.assetId) ?? null,
-    renderRunId: row.renderRunId,
-    linkUrl: row.linkUrl,
-    approver: { id: row.approverId, name: approverName, client: approverClient },
-    requestedBy: { id: row.requestedById, name: requesterName },
-    status: row.status,
-    note: row.note,
-    decidedAt: row.decidedAt,
-    createdAt: row.createdAt,
-  }));
+  const assets = assetIds.length > 0 ? await loadAssets(tx, inArray(asset.id, assetIds)) : [];
+  const archivedRunIds = rows.flatMap((row) => (row.archivedRunId ? [row.archivedRunId] : []));
+  const archivedAssets =
+    archivedRunIds.length > 0
+      ? await loadAssets(tx, inArray(asset.renderRunId, archivedRunIds))
+      : [];
+  return rows.map(
+    ({
+      row,
+      projectName,
+      approverName,
+      approverClient,
+      requesterName,
+      archivedRunId,
+      archivedOutputs,
+    }) => ({
+      id: row.id,
+      project: row.projectId && projectName ? { id: row.projectId, name: projectName } : null,
+      kind: row.kind,
+      title: row.title,
+      details: row.details,
+      asset: assets.find((one) => one.id === row.assetId) ?? null,
+      renderRunId: row.renderRunId,
+      archivedOutputLinks: (archivedOutputs ?? []).flatMap((output) => {
+        const link = ArchivedOutputLink.safeParse(output);
+        return link.success ? [link.data] : [];
+      }),
+      archivedOutputAssets: archivedRunId
+        ? archivedAssets.filter(
+            (one) =>
+              one.renderRunId === archivedRunId &&
+              one.projectId === row.projectId &&
+              one.id !== row.assetId,
+          )
+        : [],
+      linkUrl: row.linkUrl,
+      approver: { id: row.approverId, name: approverName, client: approverClient },
+      requestedBy: { id: row.requestedById, name: requesterName },
+      status: row.status,
+      note: row.note,
+      decidedAt: row.decidedAt,
+      createdAt: row.createdAt,
+    }),
+  );
 }
 
 /** Pending approvals waiting on a member: their Inbox, or the portal's front page. */
@@ -220,13 +273,12 @@ export const approvalProcedures = {
   request: teamProcedure
     .route({ method: "POST", path: "/approvals", summary: "Ask for an approval" })
     .input(
-      z.object({
+      z.strictObject({
         projectId: z.uuid().nullable().optional(),
         kind: ApprovalKind.default("step"),
         title: z.string().trim().min(1).max(200),
         details: z.string().max(5000).optional(),
         assetId: z.uuid().nullable().optional(),
-        renderRunId: z.uuid().nullable().optional(),
         linkUrl: z.union([z.url().max(1000), z.literal("")]).optional(),
         approverId: z.uuid(),
       }),
@@ -274,7 +326,6 @@ export const approvalProcedures = {
             title: input.title,
             details: input.details,
             assetId: input.assetId ?? null,
-            renderRunId: input.renderRunId ?? null,
             linkUrl: input.linkUrl,
             approverId: input.approverId,
             requestedById: context.membership.id,

@@ -106,6 +106,17 @@ function TaskBody({
           )}
           <TitleField key={task.title} task={task} actions={actions} titleRef={titleRef} />
           <InlineProps task={task} actions={actions} onMore={() => setSheet(true)} />
+          {task.sourceMessage && (
+            <Link
+              to="/channels/$channelId"
+              params={{ channelId: task.sourceMessage.channelId }}
+              search={{ messageId: task.sourceMessage.id }}
+              className="my-2 inline-flex items-center gap-1.5 text-sm font-semibold text-muted hover:text-ink"
+            >
+              <Glyph name="chat" size={14} />
+              Open source message
+            </Link>
+          )}
           <NotesField task={task} />
           {!task.parent && <Subtasks task={task} actions={actions} subtaskKey={subtaskKey} />}
           <Activity task={task} />

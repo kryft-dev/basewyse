@@ -39,3 +39,9 @@ Inspect a failed job before retrying it. Address the recorded failure and enqueu
 Use `docker compose stop worker` or send `SIGTERM` to a standalone worker. It stops claiming jobs, waits for active attempts, and then closes Valkey and Postgres connections. Compose allows 60 seconds before force-stopping the process. If a worker dies while running a job, a replacement can pick it up once its lock expires and BullMQ detects the stall. Waiting and scheduled jobs remain in Valkey when the worker is stopped.
 
 The bundled Valkey uses a persistent volume, disables key eviction, and takes a snapshot after a minute with writes. Abrupt Valkey or disk failure can lose writes since the last successful snapshot. Preserve the volume during upgrades. For external Valkey or Redis, use a persistent deployment with `maxmemory-policy noeviction` and choose a persistence and replication configuration that meets your recovery requirements.
+
+## Initial invoice delivery
+
+The same worker processes invoice email from a Postgres outbox. Issuing an invoice saves the posting and one job per reviewed recipient in the same transaction. The worker claims only committed jobs and rechecks whether each address is still eligible. Run the worker with the same `SMTP_*` and `BETTER_AUTH_URL` as the app so it can email links to the right instance. Both Compose files configure the worker alongside the app.
+
+The invoice shows delivery status. When SMTP rejects a message or cannot connect, staff can retry the failed delivery from the invoice. A worker that loses its connection after sending data might have missed the server's acknowledgment. The job stays failed without an automated resend or a retry button when acceptance is uncertain. Staff can check their mail server or share the portal link. Addresses already accepted by SMTP are left as sent. Postgres retains the outbox across worker or Valkey restarts.

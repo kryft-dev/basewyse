@@ -18,7 +18,7 @@ export const stageWords = {
   assets: "Assets",
   preview: "Preview",
   approval: "Approval",
-  final_render: "Final render",
+  ready_for_delivery: "Ready for delivery",
   delivered: "Delivered",
 } as const;
 
@@ -30,6 +30,6 @@ export const STAGES = [
   "assets",
   "preview",
   "approval",
-  "final_render",
+  "ready_for_delivery",
   "delivered",
 ] as const satisfies ReadonlyArray<keyof typeof stageWords>;

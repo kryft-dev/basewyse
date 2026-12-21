@@ -83,6 +83,13 @@ services:
       DATABASE_URL: ${DATABASE_URL:-postgres://basewyse_server:${APP_DATABASE_PASSWORD:-}@postgres:5432/basewyse}
       REDIS_URL: ${REDIS_URL:-redis://valkey:6379}
       JOBS_PREFIX: ${JOBS_PREFIX:-basewyse:jobs}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3000}
+      SMTP_HOST: ${SMTP_HOST:-localhost}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-Basewyse <basewyse@localhost>}
     depends_on:
       migrate:
         condition: service_completed_successfully

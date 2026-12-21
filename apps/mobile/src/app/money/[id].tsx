@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from "expo-router";
-import { useCallback, useState } from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { useCallback, useRef, useState } from "react";
+import { ActivityIndicator, Share, StyleSheet, Text, View } from "react-native";
 
 import { Button } from "@/components/button";
 import { Glass } from "@/components/glass";
@@ -58,7 +58,6 @@ function Details({
   sendFailed: boolean;
 }) {
   const styles = useStyles();
-  const colors = usePalette();
   const { api, can } = useSession();
   const money = (minor: number) => formatAmount(minor, invoice.currency);
   const open = invoice.state === "sent" || invoice.state === "partly_paid";
@@ -97,6 +96,9 @@ function Details({
       {invoice.state === "draft" && can("invoice.send") ? (
         <SendDraft key={invoice.id} invoice={invoice} reload={reload} sendFailed={sendFailed} />
       ) : null}
+      {invoice.number !== null && invoice.state !== "void" ? (
+        <DeliveryActions key={invoice.id} invoice={invoice} reload={reload} />
+      ) : null}
       {invoice.voidReason ? <Text style={styles.meta}>Voided: {invoice.voidReason}</Text> : null}
 
       <View style={styles.group}>
@@ -116,30 +118,7 @@ function Details({
         </Glass>
       </View>
 
-      {invoice.payments.length > 0 ? (
-        <View style={styles.group}>
-          <Text style={styles.groupTitle}>Payments · {invoice.payments.length}</Text>
-          <Glass radius={26} style={styles.list}>
-            {invoice.payments.map((one, index) => (
-              <View key={one.id} style={[styles.line, index > 0 ? styles.rule : null]}>
-                <View style={styles.paid}>
-                  <Icon name="check" size={15} strokeWidth={2.4} color={colors.good} />
-                </View>
-                <View style={styles.lineText}>
-                  <Text style={styles.lineTitle}>
-                    {money(one.amountMinor)} · {methodWords[one.method]}
-                  </Text>
-                  <Text style={styles.lineSub} numberOfLines={2}>
-                    {formatDay(one.receivedOn)}
-                    {one.reference ? ` · ${one.reference}` : ""} · {one.recordedBy.name},{" "}
-                    {when(one.createdAt)}
-                  </Text>
-                </View>
-              </View>
-            ))}
-          </Glass>
-        </View>
-      ) : null}
+      <InvoiceHistory invoice={invoice} />
       {invoice.notes ? <Text style={styles.notes}>{invoice.notes}</Text> : null}
       {api ? <PrintButton ask={() => api.invoice.printLink({ id: invoice.id })} /> : null}
     </>
@@ -167,15 +146,24 @@ function SendDraft({
       return;
     }
     const review = invoiceReview(invoice);
+    let recipients: ReadonlyArray<string> = [];
     try {
       await run(
         async () => {
-          setBusy(true);
-          setError(null);
-          await sendReviewedInvoice(api.invoice, invoice.id, review);
+          await sendReviewedInvoice(api.invoice, invoice.id, { ...review, recipients });
           reload();
         },
-        () => confirmInvoiceSend(review),
+        async () => {
+          setBusy(true);
+          setError(null);
+          const preview = await api.invoice.deliveryPreview({ id: invoice.id });
+          recipients = preview.recipients;
+          const confirmed = await confirmInvoiceSend(review, recipients);
+          if (!confirmed) {
+            setBusy(false);
+          }
+          return confirmed;
+        },
       );
     } catch (error_) {
       reload();
@@ -198,6 +186,145 @@ function SendDraft({
         </Text>
       ) : null}
     </>
+  );
+}
+
+function DeliveryActions({ invoice, reload }: { invoice: InvoicePage; reload: () => void }) {
+  const styles = useStyles();
+  const { api, can, instance, workspace } = useSession();
+  const running = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function retry() {
+    if (!api || running.current) {
+      return;
+    }
+    running.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.invoice.retryDelivery({ id: invoice.id });
+    } catch (error_) {
+      setError(describeError(error_));
+    } finally {
+      reload();
+      running.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function share() {
+    if (!instance || !workspace) {
+      return;
+    }
+    setError(null);
+    try {
+      await Share.share({
+        message: `${instance}/portal/invoices/${invoice.id}?workspaceId=${workspace.id}`,
+      });
+    } catch (error_) {
+      setError(describeError(error_));
+    }
+  }
+
+  return (
+    <>
+      {invoice.delivery?.canRetry && invoice.delivery.status !== "queued" && can("invoice.send") ? (
+        <Button
+          variant="glass"
+          label="Retry invoice email"
+          busy={busy}
+          onPress={() => void retry()}
+        />
+      ) : null}
+      <Button variant="glass" label="Share portal link" onPress={() => void share()} />
+      {error ? (
+        <Text style={styles.error} accessibilityLiveRegion="polite">
+          {error}
+        </Text>
+      ) : null}
+    </>
+  );
+}
+
+function InvoiceHistory({ invoice }: { invoice: InvoicePage }) {
+  const styles = useStyles();
+  const events = [
+    {
+      key: "draft",
+      label: `Drafted by ${invoice.createdBy.name}`,
+      at: invoice.createdAt,
+      detail: when(invoice.createdAt),
+    },
+    ...invoice.reminders.map((reminder, index) => ({
+      key: `reminder-${index}`,
+      label: `Reminder sent by ${reminder.by.name}`,
+      at: reminder.sentAt,
+      detail: [reminder.sentTo.join(", "), when(reminder.sentAt)].filter(Boolean).join(" · "),
+    })),
+    ...invoice.payments.map((payment) => ({
+      key: payment.id,
+      label: `Paid ${formatAmount(payment.amountMinor, invoice.currency)} · ${methodWords[payment.method]}`,
+      at: new Date(`${payment.receivedOn}T12:00:00Z`),
+      detail: [
+        formatDay(payment.receivedOn),
+        payment.reference,
+        `Recorded by ${payment.recordedBy.name}`,
+        when(payment.createdAt),
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    })),
+  ];
+  if (invoice.sentAt) {
+    events.push({
+      key: "issued",
+      label: "Issued in the client portal",
+      at: invoice.sentAt,
+      detail: when(invoice.sentAt),
+    });
+  }
+  if (invoice.delivery) {
+    const delivery = invoice.delivery;
+    const labels: Record<typeof delivery.status, string> = {
+      queued: "Invoice email queued",
+      sent: "Invoice link emailed",
+      failed: delivery.sentAt ? "Some invoice emails failed" : "Invoice email failed",
+      no_recipients: "No eligible email recipients. Share the portal link manually.",
+    };
+    events.push({
+      key: "email",
+      label: labels[delivery.status],
+      at: delivery.sentAt ?? invoice.sentAt ?? invoice.createdAt,
+      detail: [delivery.recipients.join(", "), delivery.sentAt && when(delivery.sentAt)]
+        .filter(Boolean)
+        .join(" · "),
+    });
+  }
+  if (invoice.firstViewedAt) {
+    events.push({
+      key: "viewed",
+      label: "First viewed by the client",
+      at: invoice.firstViewedAt,
+      detail: when(invoice.firstViewedAt),
+    });
+  }
+  events.sort((left, right) => left.at.getTime() - right.at.getTime());
+  return (
+    <View style={styles.group}>
+      <Text style={styles.groupTitle}>History</Text>
+      <Glass radius={26} style={styles.list}>
+        {events.map((event, index) => (
+          <View key={event.key} style={[styles.line, index > 0 ? styles.rule : null]}>
+            <View style={styles.lineText}>
+              <Text style={styles.lineTitle}>{event.label}</Text>
+              {event.detail ? <Text style={styles.lineSub}>{event.detail}</Text> : null}
+            </View>
+          </View>
+        ))}
+      </Glass>
+    </View>
   );
 }
 
@@ -253,14 +380,6 @@ const useStyles = themed((colors) =>
       fontWeight: "700",
       color: colors.ink,
       fontVariant: ["tabular-nums"],
-    },
-    paid: {
-      width: 30,
-      height: 30,
-      borderRadius: 15,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: colors.goodTint(0.16),
     },
     notes: { fontSize: 14, lineHeight: 20, color: colors.muted, paddingHorizontal: 6 },
   }),

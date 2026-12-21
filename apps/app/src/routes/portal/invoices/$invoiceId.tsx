@@ -8,10 +8,13 @@ import { invoiceLabel, methodWords, StatePill } from "#/components/money.tsx";
 import { orpc } from "#/lib/orpc.ts";
 
 export const Route = createFileRoute("/portal/invoices/$invoiceId")({
-  loader: ({ context, params }) =>
-    context.queryClient.ensureQueryData(
-      orpc.portal.invoice.queryOptions({ input: { id: params.invoiceId } }),
-    ),
+  // Opening the invoice records a client view. A preloaded link must not fetch it.
+  loader: ({ context, params, preload }) =>
+    preload
+      ? undefined
+      : context.queryClient.ensureQueryData(
+          orpc.portal.invoice.queryOptions({ input: { id: params.invoiceId } }),
+        ),
   head: ({ loaderData }) => ({
     meta: [{ title: loaderData ? invoiceLabel(loaderData) : "Invoice" }],
   }),

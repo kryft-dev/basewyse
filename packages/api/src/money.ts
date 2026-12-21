@@ -24,6 +24,8 @@ import {
   company,
   deal,
   invoice,
+  invoiceDelivery,
+  invoiceFirstView,
   invoiceLine,
   invoiceReminder,
   invoiceSequence,
@@ -47,6 +49,12 @@ import type { Permission } from "@basewyse/db/permissions";
 import { z } from "zod";
 
 import type { ApiContext } from "./context.ts";
+import {
+  deliveryOf,
+  InvoiceDelivery,
+  invoicePortalPath,
+  invoiceRecipients,
+} from "./invoice-delivery.ts";
 import { Currency, Day, ValueMinor } from "./pipeline.ts";
 import { holds, membersHolding } from "./access.ts";
 import { proportion } from "@basewyse/db/currencies";
@@ -174,6 +182,10 @@ const InvoicePage = InvoiceSummary.extend({
   from: z.string(),
   /** Reminders emailed to the client, oldest first (staff only; none for a client). */
   reminders: z.array(z.object({ sentAt: z.date(), sentTo: z.array(z.string()), by: Person })),
+  /** Initial portal link delivery. Null for drafts and invoices issued before delivery tracking. */
+  delivery: InvoiceDelivery.nullable(),
+  /** The first time an authorized client member opened the invoice in the portal. */
+  firstViewedAt: z.date().nullable(),
 });
 export type InvoicePage = z.infer<typeof InvoicePage>;
 
@@ -467,6 +479,10 @@ export async function loadPage(tx: Transaction, invoiceId: string): Promise<Invo
     .innerJoin(user, eq(user.id, membership.userId))
     .where(eq(invoiceReminder.invoiceId, invoiceId))
     .orderBy(asc(invoiceReminder.sentAt));
+  const [firstView] = await tx
+    .select({ viewedAt: invoiceFirstView.viewedAt })
+    .from(invoiceFirstView)
+    .where(eq(invoiceFirstView.invoiceId, invoiceId));
   return {
     ...summary,
     notes: row.notes,
@@ -496,6 +512,8 @@ export async function loadPage(tx: Transaction, invoiceId: string): Promise<Invo
       ...one,
       by: { id: byId, name: displayName(byName, byEmail) },
     })),
+    delivery: await deliveryOf(tx, invoiceId),
+    firstViewedAt: firstView?.viewedAt ?? null,
   };
 }
 
@@ -747,7 +765,7 @@ async function checkDeal(context: ApiContext & Caller, companyId: string, dealId
   }
 }
 
-async function moneyReaders(tx: Transaction, projectId: string | null) {
+export async function moneyReaders(tx: Transaction, projectId: string | null) {
   const everyone = await membersHolding(tx, "invoice.view.all");
   const onProject = projectId
     ? await tx
@@ -763,7 +781,11 @@ async function moneyReaders(tx: Transaction, projectId: string | null) {
   return [...new Set([...everyone, ...onProject.map((one) => one.id)])];
 }
 
-async function announceInvoice(context: ApiContext & Caller, invoiceId: string, to: Array<string>) {
+export async function announceInvoice(
+  context: Pick<ApiContext, "realtime"> & { workspaceId: string },
+  invoiceId: string,
+  to: Array<string>,
+) {
   await announce(context, {
     type: "invoice.changed",
     workspaceId: context.workspaceId,
@@ -999,12 +1021,50 @@ export const invoiceProcedures = {
       }),
     ),
 
+  /** The recipients to review before issuing an invoice. */
+  deliveryPreview: moneyStep("invoice.send")
+    .route({
+      method: "GET",
+      path: "/invoice-delivery/preview",
+      summary: "Preview invoice email recipients",
+    })
+    .input(
+      z.union([
+        z.object({ id: z.uuid() }),
+        z.object({ companyId: z.uuid(), projectId: z.uuid().nullable().optional() }),
+      ]),
+    )
+    .output(z.object({ recipients: z.array(z.email()), portalPath: z.string().nullable() }))
+    .handler(({ input, context }) =>
+      context.inWorkspace(async (tx) => {
+        if ("companyId" in input) {
+          await checkCompanyAndProject(tx, context, input.companyId, input.projectId ?? null);
+          return { recipients: await invoiceRecipients(tx, input.companyId), portalPath: null };
+        }
+        const [row] = await tx
+          .select({ companyId: invoice.companyId })
+          .from(invoice)
+          .where(eq(invoice.id, input.id));
+        if (!row) {
+          throw new ORPCError("NOT_FOUND", { message: "No such invoice in this workspace." });
+        }
+        return {
+          recipients: await invoiceRecipients(tx, row.companyId),
+          portalPath: invoicePortalPath(input.id, context.workspaceId),
+        };
+      }),
+    ),
+
   /**
-   * Sends a draft: it takes the workspace's next number and posts its receivable. `issuedOn`
-   * defaults to the draft's or today, `dueOn` to the draft's or fourteen days after issue.
+   * Numbers and posts a draft and queues initial portal link delivery with the same commit.
+   * `issuedOn` defaults to the draft's or today, `dueOn` to the draft's or fourteen days after issue.
    */
   send: moneyStep("invoice.send")
-    .route({ method: "POST", path: "/invoices/{id}/send", summary: "Send an invoice" })
+    .route({
+      method: "POST",
+      path: "/invoices/{id}/send",
+      summary: "Issue an invoice and queue its portal link",
+    })
     .input(
       z.object({
         id: z.uuid(),
@@ -1012,7 +1072,12 @@ export const invoiceProcedures = {
         dueOn: Day.optional(),
         /** The details that the caller reviewed before confirming the send. */
         reviewed: z
-          .object({ companyId: z.uuid(), currency: Currency, totalMinor: z.number().int().min(0) })
+          .object({
+            companyId: z.uuid(),
+            currency: Currency,
+            totalMinor: z.number().int().min(0),
+            recipients: z.array(z.email()).optional(),
+          })
           .optional(),
       }),
     )
@@ -1038,6 +1103,18 @@ export const invoiceProcedures = {
           throw new ORPCError("BAD_REQUEST", {
             message: "Add a line with an amount before sending it.",
           });
+        }
+        const recipients = await invoiceRecipients(tx, row.companyId);
+        if (reviewed?.recipients) {
+          const reviewedRecipients = [...reviewed.recipients].sort();
+          if (
+            reviewedRecipients.length !== recipients.length ||
+            reviewedRecipients.some((address, index) => address !== recipients[index])
+          ) {
+            throw new ORPCError("CONFLICT", {
+              message: "The invoice email recipients changed. Review the new list before sending.",
+            });
+          }
         }
         const issuedOn = input.issuedOn ?? row.issuedOn ?? (await today(tx));
         const due = input.dueOn ?? row.dueOn ?? addDays(issuedOn, 14);
@@ -1095,6 +1172,45 @@ export const invoiceProcedures = {
             },
           ],
         });
+        await tx.insert(invoiceDelivery).values(
+          recipients.length
+            ? recipients.map((recipient) => ({
+                workspaceId: context.workspaceId,
+                invoiceId: row.id,
+                recipient,
+                status: "queued" as const,
+              }))
+            : [{ workspaceId: context.workspaceId, invoiceId: row.id, status: "no_recipients" }],
+        );
+        return row.id;
+      }),
+    ),
+
+  /** Attempts only failed initial deliveries, leaving the invoice and its ledger entry as issued. */
+  retryDelivery: moneyStep("invoice.send")
+    .route({
+      method: "POST",
+      path: "/invoices/{id}/retry-delivery",
+      summary: "Retry failed invoice email delivery",
+    })
+    .input(z.object({ id: z.uuid() }))
+    .output(InvoicePage)
+    .handler(({ input, context }) =>
+      changeInvoice(context, async (tx) => {
+        const row = await lockInvoice(tx, input.id);
+        if (row.status !== "sent") {
+          throw new ORPCError("CONFLICT", { message: "Only an issued invoice can be emailed." });
+        }
+        const [queued] = await tx
+          .update(invoiceDelivery)
+          .set({ status: "queued", nextAttemptAt: new Date() })
+          .where(and(eq(invoiceDelivery.invoiceId, row.id), eq(invoiceDelivery.status, "failed")))
+          .returning({ id: invoiceDelivery.id });
+        if (!queued) {
+          throw new ORPCError("CONFLICT", {
+            message: "There is no failed invoice email to retry.",
+          });
+        }
         return row.id;
       }),
     ),

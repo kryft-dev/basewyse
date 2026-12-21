@@ -49,7 +49,10 @@ export type PortalEvent =
  * delivers the event to those people's sockets alone, without `to`.
  */
 export type ChannelEvent = { workspaceId: string; channelId: string; to: Array<string> } & (
-  | { type: "message.created" | "message.updated" | "message.deleted"; messageId: string }
+  | {
+      type: "message.created" | "message.updated" | "message.deleted" | "message.askChanged";
+      messageId: string;
+    }
   | { type: "channel.changed" }
   | { type: "channel.read" }
   | { type: "typing"; membershipId: string }

@@ -107,6 +107,16 @@ export function useLive(): LiveState {
             void queryClient.invalidateQueries({
               queryKey: orpc.message.list.key({ input: { channelId: event.channelId } }),
             });
+            if (event.messageId) {
+              void queryClient.invalidateQueries({
+                queryKey: orpc.message.get.key({
+                  input: { channelId: event.channelId, id: event.messageId },
+                }),
+              });
+            }
+          }
+          if (event.type === "message.deleted") {
+            void queryClient.invalidateQueries({ queryKey: orpc.task.get.key() });
           }
         }
       });

@@ -7,7 +7,15 @@ import { z } from "zod";
 import { contactProcedures } from "./contacts.ts";
 import { clientPageProcedures } from "./clients.ts";
 import { createGeneralChannel } from "./channels.ts";
-import { channelProcedures, MentionItem, mentionsFor, messageProcedures } from "./chat.ts";
+import {
+  channelProcedures,
+  ClientAskItem,
+  clientAskProcedures,
+  clientAsksFor,
+  MentionItem,
+  mentionsFor,
+  messageProcedures,
+} from "./chat.ts";
 import { brandProcedures } from "./brand.ts";
 import {
   Approval,
@@ -18,7 +26,6 @@ import {
 } from "./approvals.ts";
 import { assetProcedures } from "./assets.ts";
 import { brandKitProcedures } from "./brand-kits.ts";
-import { projectCostProcedures, renderRunProcedures } from "./render-runs.ts";
 import { financeProcedures, fxProcedures } from "./finance.ts";
 import { ledgerProcedures, periodProcedures } from "./books.ts";
 import { taxProcedures } from "./tax.ts";
@@ -29,6 +36,7 @@ import { invitationProcedures, listPeople } from "./invitations.ts";
 import { removeMember } from "./members.ts";
 import { portalProcedures } from "./portal.ts";
 import { productionCoreProcedures } from "./production.ts";
+import { projectCostProcedures } from "./project-costs.ts";
 import { invoicePrintLink, portalPrintLink, printProcedures } from "./print.ts";
 import {
   InvoiceSummary,
@@ -255,6 +263,7 @@ export const router = {
   },
 
   inbox: {
+    ...clientAskProcedures,
     /**
      * The caller's inbox in the active workspace. Needs you is `items`, open tasks on the caller,
      * overdue first, then by due day, then newest; `reviews`, tasks in review they check; `deals`, the caller's open deals past their expected close date, and
@@ -273,6 +282,7 @@ export const router = {
           /** Tasks in review that the caller reviews. */
           reviews: z.array(TaskItem),
           mentions: z.array(MentionItem),
+          clientAsks: z.array(ClientAskItem),
           /** AI lead briefs for the caller, not yet marked done. */
           briefs: z.array(Brief),
           /** Approvals that name the caller and wait on their decision. */
@@ -291,6 +301,7 @@ export const router = {
           // Overdue invoices wait on the people who see every invoice.
           invoices: can(context, "invoice.view.all") ? await overdueInvoices(tx) : [],
           mentions: await mentionsFor(tx, context),
+          clientAsks: await clientAsksFor(tx, context),
           briefs: can(context, "lead.view.own")
             ? await loadBriefs(tx, openBriefsFor(context.membership.id))
             : [],
@@ -319,7 +330,6 @@ export const router = {
   contact: contactProcedures,
   project: projectProcedures,
   production: { ...productionCoreProcedures, ...projectCostProcedures },
-  renderRun: renderRunProcedures,
   approval: approvalProcedures,
   brandKit: brandKitProcedures,
   asset: assetProcedures,

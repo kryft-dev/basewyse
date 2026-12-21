@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { CenteredCard } from "#/components/centered-card.tsx";
 import { authClient } from "#/lib/auth-client.ts";
+import { portalInvoiceDestination } from "#/lib/portal-invoice-path.ts";
 
 /**
  * Where the emailed link lands. The page, not the link itself, spends the one-time token, so
@@ -34,7 +35,7 @@ function MagicLinkLanding() {
   const { token, callbackURL, error, app } = Route.useSearch();
   const handoff = linkHandoff(token, callbackURL);
   if (error || handoff.kind === "none") {
-    return <Expired />;
+    return <Expired returnTo={portalInvoiceDestination(callbackURL)?.href} />;
   }
   if (handoff.kind === "phone") {
     return <OpenInApp handoff={handoff} missing={app === "missing"} />;
@@ -59,9 +60,18 @@ function VerifyForm({
   label: string;
   className: string;
 }) {
+  const returnTo = portalInvoiceDestination(handoff.callbackURL)?.href;
+  const fields = returnTo
+    ? {
+        ...handoff.fields,
+        errorCallbackURL: `${handoff.fields.errorCallbackURL}?${new URLSearchParams({
+          callbackURL: returnTo,
+        })}`,
+      }
+    : handoff.fields;
   return (
     <form method="get" action={handoff.action} className="m-0">
-      {Object.entries(handoff.fields).map(([name, value]) => (
+      {Object.entries(fields).map(([name, value]) => (
         <input key={name} type="hidden" name={name} value={value} />
       ))}
       <button type="submit" className={className}>
@@ -170,7 +180,7 @@ function WebSignIn({ handoff }: { handoff: Extract<LinkHandoff, { kind: "web" }>
   }, [handoff, navigate]);
 
   if (failed) {
-    return <Expired />;
+    return <Expired returnTo={portalInvoiceDestination(handoff.callbackURL)?.href} />;
   }
 
   return (
@@ -187,12 +197,12 @@ function WebSignIn({ handoff }: { handoff: Extract<LinkHandoff, { kind: "web" }>
   );
 }
 
-function Expired() {
+function Expired({ returnTo }: { returnTo?: string }) {
   return (
     <CenteredCard>
       <h1 className={heading}>This link has expired</h1>
       <p className={lead}>Sign-in links work once, for 15 minutes. Ask for a new one.</p>
-      <Link to="/sign-in" className="btn btn-accent w-full no-underline">
+      <Link to="/sign-in" search={{ returnTo }} className="btn btn-accent w-full no-underline">
         Get a new link
       </Link>
     </CenteredCard>

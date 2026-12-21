@@ -1,7 +1,7 @@
 // Production (docs/adr/0018-production.md): productions, deliverables and stages; brand kits;
-// assets and the NDA flag; render runs and their costs; approvals; tasks shown to clients.
+// assets and the NDA flag; preview approvals and delivery; tasks shown to clients.
 import { SEES_EVERYTHING } from "@basewyse/db/permissions";
-import { asset, renderRun, task } from "@basewyse/db/schema";
+import { asset, task } from "@basewyse/db/schema";
 import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
@@ -212,130 +212,22 @@ describe("assets", () => {
   });
 });
 
-/** The member's API as the external render runner: an agent, by its header. */
-function asRunner(headers: Headers) {
-  const runner = new Headers(headers);
-  runner.set(AGENT_HEADER, "render-runner");
-  return clientFor(runner);
-}
-
-describe("render runs", () => {
-  it("are reported by the runner, and their cost posts to the project and the ledger", async () => {
-    const { owner, pm, editor, acme } = await studio();
-    const { projectId } = await pm.api.production.create({ name: "Launch", companyId: acme.id });
-    await pm.api.project.addMember({ projectId, membershipId: editor.id, role: "contributor" });
-    const runner = asRunner(editor.headers);
-    const { deliverables } = await pm.api.production.get({ projectId });
-    // The runner starts a preview, then reports how it ended.
-    const started = await runner.renderRun.report({
-      projectId,
-      kind: "preview",
-      deliverableId: deliverables[0].id,
-      provider: "hetzner",
-      machineType: "cpx51",
-      startedAt: new Date(Date.now() - 7 * 60_000),
-    });
-    expect(started).toMatchObject({ status: "running", agent: "render-runner", costPosted: false });
-    const done = await runner.renderRun.update({
-      id: started.id,
-      status: "succeeded",
-      minutes: 60,
-      currency: "USD",
-      costMinor: 120,
-      outputs: [{ name: "launch-reel-preview.mp4", url: "https://files.example.com/p.mp4" }],
-    });
-    expect(done).toMatchObject({
-      status: "succeeded",
-      minutes: 60,
-      costMinor: 120,
-      costPosted: true,
-    });
-    expect(done.finishedAt).not.toBeNull();
-    // Posted once: the cost no longer changes, and a second update posts nothing more.
-    expect(
-      await errorCode(runner.renderRun.update({ id: started.id, costMinor: 999, currency: "USD" })),
-    ).toBe("CONFLICT");
-    await runner.renderRun.update({ id: started.id, notes: "Looks right" });
-    // A pass-through GPU run, reported once at the end.
-    await runner.renderRun.report({
-      projectId,
-      kind: "preview",
-      status: "succeeded",
-      provider: "vast.ai",
-      machineType: "RTX 4090",
-      gpu: true,
-      minutes: 12,
-      currency: "USD",
-      costMinor: 45,
-      passThrough: true,
-    });
-    // An output uploaded into Basewyse becomes an asset of the production.
-    const output = await runner.renderRun.uploadOutput({
-      id: started.id,
-      file: new File([new Uint8Array([1, 2, 3])], "frame.png", { type: "image/png" }),
-    });
-    expect(output.renderRunId).toBe(started.id);
-    const runs = await pm.api.renderRun.list({ projectId });
-    expect(runs.map((one) => [one.provider, one.costMinor, one.passThrough])).toEqual([
-      ["vast.ai", 45, true],
-      ["hetzner", 120, false],
-    ]);
-    expect(runs[1].outputAssets.map((one) => one.name)).toEqual(["frame.png"]);
-    // The ledger has both, against the render providers.
-    const entries = await owner.ledger.entries.list({ source: "render" });
-    expect(entries.length).toBe(2);
-    // An invoice for the project gives it revenue; the margin takes the runs off.
-    const draft = await owner.invoice.create({
-      companyId: acme.id,
-      projectId,
-      currency: "USD",
-      lines: [{ description: "Launch reel", quantity: 1, unitPriceMinor: 10_000 }],
-    });
-    await owner.invoice.send({ id: draft.id });
-    const margin = await owner.production.margin({ projectId });
-    expect(margin).toMatchObject({
-      currency: "USD",
-      revenueMinor: 10_000,
-      renderMinor: 120,
-      passThroughMinor: 45,
-      expensesMinor: 0,
-      marginMinor: 10_000 - 165,
-    });
-    expect(margin.costs.every((one) => one.entryCode?.startsWith("JE-"))).toBe(true);
-    // The editor runs renders but does not see budgets.
-    expect(await errorCode(editor.api.production.margin({ projectId }))).toBe("FORBIDDEN");
-    // Someone without render.run cannot report one.
-    expect(await errorCode(pm.api.renderRun.report({ projectId, kind: "preview" }))).toBe(
-      "FORBIDDEN",
-    );
-  });
-});
-
 describe("approvals", () => {
-  it("hold the final render until the client approves a preview in the portal", async () => {
-    const { pm, editor, acme, client, join, ws } = await studio();
+  it("hold delivery until the named client approves a preview in the portal", async () => {
+    const { pm, editor, acme, client, join } = await studio();
     const { projectId } = await pm.api.production.create({ name: "Launch", companyId: acme.id });
     await pm.api.project.addMember({ projectId, membershipId: editor.id, role: "contributor" });
-    const runner = asRunner(editor.headers);
-    // Refused before any approval: by the API, the stage move, and the database itself.
-    expect(await errorCode(runner.renderRun.report({ projectId, kind: "final" }))).toBe("CONFLICT");
-    expect(await errorCode(pm.api.production.setStage({ projectId, stage: "final_render" }))).toBe(
-      "CONFLICT",
-    );
-    const refused = await database
-      .withWorkspace(ws.id, (tx) =>
-        tx.insert(renderRun).values({
-          workspaceId: ws.id,
-          projectId,
-          kind: "final",
-          reportedById: editor.id,
-        }),
-      )
-      .then(
-        () => "no error",
-        (error: unknown) => String(error instanceof Error && error.cause ? error.cause : error),
-      );
-    expect(refused).toContain("a final render needs an approved preview");
+    for (const stage of ["ready_for_delivery", "delivered"] as const) {
+      expect(await errorCode(pm.api.production.setStage({ projectId, stage }))).toBe("CONFLICT");
+    }
+    const retiredRequest = {
+      projectId,
+      kind: "preview" as const,
+      title: "Approve a runner report",
+      renderRunId: crypto.randomUUID(),
+      approverId: client.id,
+    };
+    expect(await errorCode(pm.api.approval.request(retiredRequest))).toBe("BAD_REQUEST");
     // The editor uploads the preview; the PM asks the client to approve it.
     const preview = await editor.api.asset.upload({ projectId, file: file("preview.mp4") });
     const asked = await pm.api.approval.request({
@@ -377,14 +269,14 @@ describe("approvals", () => {
     expect(
       await errorCode(client.api.portal.approvals.decide({ id: asked.id, decision: "rejected" })),
     ).toBe("CONFLICT");
-    // Now the final render goes ahead, on that approval.
-    const final = await runner.renderRun.report({ projectId, kind: "final" });
-    expect(final.approvalId).toBe(asked.id);
+    await pm.api.production.setStage({ projectId, stage: "ready_for_delivery" });
     await pm.api.production.setStage({ projectId, stage: "delivered" });
+    expect((await pm.api.production.get({ projectId })).stage).toBe("delivered");
   });
 
   it("are decided only by the member named, never by an agent, and never one's own", async () => {
-    const { owner, ownerId, pm, editor, developer, acme, client, join } = await studio();
+    const { owner, ownerId, ownerHeaders, pm, editor, developer, acme, client, join } =
+      await studio();
     const { projectId } = await pm.api.production.create({ name: "Edit", companyId: acme.id });
     expect(
       await errorCode(pm.api.approval.request({ projectId, title: "Self", approverId: pm.id })),
@@ -420,18 +312,21 @@ describe("approvals", () => {
     expect((await owner.inbox.list()).approvals.map((one) => one.title)).toEqual([
       "Storyboard signed off",
     ]);
-    // The runner's agent token reports runs but cannot approve.
-    const runnerAgent = asRunner(editor.headers);
+    // An agent acting for the named member cannot approve.
+    const approverAgent = new Headers(ownerHeaders);
+    approverAgent.set(AGENT_HEADER, "inbox-helper");
     expect(
-      await errorCode(runnerAgent.approval.decide({ id: asked.id, decision: "approved" })),
+      await errorCode(
+        clientFor(approverAgent).approval.decide({ id: asked.id, decision: "approved" }),
+      ),
     ).toBe("FORBIDDEN");
     // Someone else, even the PM who asked, cannot decide it.
     expect(await errorCode(pm.api.approval.decide({ id: asked.id, decision: "approved" }))).toBe(
       "FORBIDDEN",
     );
-    // An internal step approval is not a client's preview: the final render still waits.
+    // An internal step approval leaves delivery blocked.
     await owner.approval.decide({ id: asked.id, decision: "approved" });
-    expect(await errorCode(pm.api.production.setStage({ projectId, stage: "final_render" }))).toBe(
+    expect(await errorCode(pm.api.production.setStage({ projectId, stage: "delivered" }))).toBe(
       "CONFLICT",
     );
     // The client is not shown approvals asked of others.
