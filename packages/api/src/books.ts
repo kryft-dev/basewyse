@@ -31,6 +31,11 @@ import { z } from "zod";
 
 import type { ApiContext } from "./context.ts";
 import { post, settingsOf, today } from "./ledger.ts";
+import {
+  assertActiveTeamMember,
+  auditMemberMapping,
+  memberLiabilityProcedures,
+} from "./member-liabilities.ts";
 import { audit } from "./parties.ts";
 import { monthOf, periodHash } from "./periods.ts";
 import { Currency, Day } from "./pipeline.ts";
@@ -572,6 +577,7 @@ const AccountInput = z.object({
 
 export const ledgerProcedures = {
   accounts: {
+    ...memberLiabilityProcedures,
     /** The chart of accounts with balances on `asOf` (today unless given), in base and each currency. */
     list: teamProcedure
       .route({ method: "GET", path: "/ledger/accounts", summary: "The chart of accounts" })
@@ -619,6 +625,14 @@ export const ledgerProcedures = {
         requirePermission(context, "ledger.accounts.manage");
         return context.inWorkspace(async (tx) => {
           const kind = kindOfPath(input.path) ?? "expense";
+          if (input.memberId) {
+            if (kind !== "liability" || input.sensitive) {
+              throw new ORPCError("BAD_REQUEST", {
+                message: "Only a nonsensitive liability account can be mapped to a member.",
+              });
+            }
+            await assertActiveTeamMember(tx, input.memberId);
+          }
           const name = input.name ?? input.path.split(":").at(-1) ?? input.path;
           const [taken] = await tx
             .select({ id: ledgerAccount.id })
@@ -655,6 +669,13 @@ export const ledgerProcedures = {
               path: input.path,
             },
           );
+          if (input.memberId) {
+            await auditMemberMapping(tx, context, row.id, {
+              previousMemberId: null,
+              memberId: input.memberId,
+              reason: "Mapped when the account was created.",
+            });
+          }
           const [made] = await loadAccounts(tx, { ids: [row.id], includeArchived: true });
           return made;
         });

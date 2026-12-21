@@ -1,58 +1,71 @@
-// The file store's contract (src/storage.ts): the local folder and an S3-compatible bucket behave
-// the same. The bucket is a mock that checks each request is signed with Signature Version 4.
-import { createHash } from "node:crypto";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
+
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import { describe, expect, it } from "vite-plus/test";
 
 import { fileStoreFromEnv, localFileStore, newKey, s3FileStore } from "../src/storage.ts";
 import type { FileStore } from "../src/storage.ts";
+import { testS3Options } from "./s3.ts";
 
 const WORKSPACE = "6f1c1e8e-3f53-4a52-9a43-2a0f6c1b9d10";
+const bytes = new Uint8Array([0, 42, 255]);
+const contentType = "application/octet-stream";
+const options = {
+  bucket: "media",
+  region: "auto",
+  accessKeyId: "key-id",
+  secretAccessKey: "test-secret",
+};
 
-/** An in-memory S3 bucket behind `fetch`, refusing requests that are not signed. */
-function mockBucket() {
-  const objects = new Map<string, { bytes: Uint8Array; type: string | null }>();
-  const requests: Array<{ method: string; url: string; headers: Headers }> = [];
-  const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
-    const url = String(input);
-    const headers = new Headers(init?.headers);
-    const method = init?.method ?? "GET";
-    requests.push({ method, url, headers });
-    const auth = headers.get("authorization") ?? "";
-    if (
-      !/^AWS4-HMAC-SHA256 Credential=key-id\/\d{8}\/auto\/s3\/aws4_request, SignedHeaders=[a-z0-9;-]+, Signature=[0-9a-f]{64}$/.test(
-        auth,
-      )
-    ) {
-      return new Response("unsigned", { status: 403 });
-    }
-    const path = new URL(url).pathname;
-    if (method === "PUT") {
-      const bytes = new Uint8Array(await new Response(init?.body).arrayBuffer());
-      const hash = createHash("sha256").update(bytes).digest("hex");
-      if (headers.get("x-amz-content-sha256") !== hash) {
-        return new Response("bad hash", { status: 400 });
-      }
-      objects.set(path, { bytes, type: headers.get("content-type") });
-      return new Response(null, { status: 200 });
-    }
-    const found = objects.get(path);
-    return found ? new Response(found.bytes) : new Response("NoSuchKey", { status: 404 });
-  }) as typeof fetch;
-  return { objects, requests, fetcher };
+interface Request {
+  method: string;
+  path: string;
+  hostname: string;
+  port?: number;
+  headers: Record<string, string>;
+  body?: Uint8Array;
 }
 
-const clock = () => new Date("2026-12-04T10:00:00Z");
+function mockTransport(getStatus = 404, putStatus = 200) {
+  const objects = new Map<string, Uint8Array>();
+  const requests: Array<Request> = [];
+  return {
+    requests,
+    handler: {
+      async handle(request: Request) {
+        requests.push(request);
+        let statusCode: number;
+        let bytes: Uint8Array | undefined;
+        if (request.method === "PUT") {
+          statusCode = putStatus;
+          if (statusCode === 200 && request.body) {
+            objects.set(request.path, request.body);
+          }
+        } else {
+          bytes = objects.get(request.path);
+          statusCode = bytes ? 200 : getStatus;
+        }
+        const error = statusCode === 404 ? "NoSuchKey" : "AccessDenied";
+        const body =
+          bytes ?? Buffer.from(statusCode === 200 ? "" : `<Error><Code>${error}</Code></Error>`);
+        return { response: { statusCode, headers: {}, body: Readable.from([body]) } };
+      },
+    },
+  };
+}
 
 async function contract(store: FileStore) {
   const key = newKey(WORKSPACE, "assets");
-  const bytes = new TextEncoder().encode("a frame of video");
-  await store.put(key, bytes, "video/mp4");
-  expect(new TextDecoder().decode((await store.get(key)) ?? new Uint8Array())).toBe(
-    "a frame of video",
-  );
+  await store.put(key, bytes, contentType);
+  expect(await store.get(key)).toEqual(bytes);
   expect(await store.get(newKey(WORKSPACE, "assets"))).toBeNull();
   // A key the store did not make is refused before anything is read or written.
   await expect(store.put("../../etc/passwd", bytes)).rejects.toThrow("Not a file key");
@@ -61,51 +74,74 @@ async function contract(store: FileStore) {
 
 describe("file stores", () => {
   it("keeps and returns bytes in a local folder", async () => {
-    await contract(localFileStore(await mkdtemp(join(tmpdir(), "basewyse-store-"))));
+    const folder = await mkdtemp(join(tmpdir(), "basewyse-store-"));
+    try {
+      await contract(localFileStore(folder));
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
   });
 
-  it("keeps and returns bytes in an S3-compatible bucket, signing every request", async () => {
-    const bucket = mockBucket();
+  it("sends bytes and content type using the configured endpoint path and object prefix", async () => {
+    const { handler, requests } = mockTransport();
     const store = s3FileStore(
-      {
-        bucket: "media",
-        region: "auto",
-        accessKeyId: "key-id",
-        secretAccessKey: "secret",
-        endpoint: "http://localhost:59000",
-        prefix: "basewyse/",
-      },
-      bucket.fetcher,
+      { ...options, endpoint: "http://localhost:59000/s3///", prefix: "/basewyse + files/" },
+      handler,
     );
     await contract(store);
-    const [put] = bucket.requests;
-    // Path style, under the prefix, with the content type and date signed.
-    expect(put.url).toMatch(/^http:\/\/localhost:59000\/media\/basewyse\/[0-9a-f-]{36}\/assets\//);
-    expect(put.headers.get("authorization")).toContain(
-      "SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date",
-    );
-    expect([...bucket.objects.values()][0].type).toBe("video/mp4");
+    const [put] = requests;
+    expect(put.hostname).toBe("localhost");
+    expect(put.path).toMatch(/^\/s3\/media\/basewyse%20%2B%20files\/[0-9a-f-]{36}\/assets\//);
+    expect(put.headers["content-type"]).toBe(contentType);
+    expect(put.headers.authorization).toContain(`/auto/s3/aws4_request`);
+    expect(put.headers["x-amz-checksum-crc32"]).toBeUndefined();
+    expect(requests).toHaveLength(3);
   });
 
-  it("signs the same request the same way, and differently for another secret", async () => {
-    const signatureWith = async (secret: string) => {
-      const bucket = mockBucket();
-      const store = s3FileStore(
-        { bucket: "media", region: "auto", accessKeyId: "key-id", secretAccessKey: secret },
-        bucket.fetcher,
-        clock,
-      );
-      await store.get(`${WORKSPACE}/assets/${WORKSPACE}`);
-      return bucket.requests[0];
+  it("uses virtual-host style on AWS by default and on a custom endpoint when requested", async () => {
+    const key = newKey(WORKSPACE, "assets");
+    const { handler, requests } = mockTransport();
+    await s3FileStore({ ...options, region: "eu-west-1" }, handler).get(key);
+    await s3FileStore(
+      { ...options, endpoint: "https://s3.example.com", pathStyle: false },
+      handler,
+    ).get(key);
+    expect(requests[0]).toMatchObject({
+      hostname: "media.s3.eu-west-1.amazonaws.com",
+      path: `/${key}`,
+    });
+    expect(requests[1]).toMatchObject({ hostname: "media.s3.example.com", path: `/${key}` });
+  });
+
+  it("keeps an explicitly virtual-hosted dotted bucket on its custom HTTPS host", async () => {
+    const key = newKey(WORKSPACE, "assets");
+    const { handler, requests } = mockTransport();
+    const store = s3FileStore(
+      {
+        ...options,
+        bucket: "archive.media",
+        endpoint: "https://s3.example.com:9443/storage/",
+        pathStyle: false,
+        prefix: "files/",
+      },
+      handler,
+    );
+    await store.put(key, bytes);
+    expect(await store.get(key)).toEqual(bytes);
+    const destination = {
+      hostname: "archive.media.s3.example.com",
+      port: 9443,
+      path: `/storage/files/${key}`,
     };
-    const first = await signatureWith("one");
-    const again = await signatureWith("one");
-    const other = await signatureWith("two");
-    // Virtual-host style on AWS when no endpoint is given.
-    expect(first.url).toBe(`https://media.s3.auto.amazonaws.com/${WORKSPACE}/assets/${WORKSPACE}`);
-    expect(first.headers.get("x-amz-date")).toBe("20261204T100000Z");
-    expect(first.headers.get("authorization")).toBe(again.headers.get("authorization"));
-    expect(first.headers.get("authorization")).not.toBe(other.headers.get("authorization"));
+    expect(requests).toMatchObject([destination, destination]);
+  });
+
+  it("surfaces rejected operations instead of treating denied access as a missing object", async () => {
+    const { handler } = mockTransport(403, 403);
+    const store = s3FileStore(options, handler);
+    const key = newKey(WORKSPACE, "assets");
+    await expect(store.put(key, bytes)).rejects.toThrow("The file store refused the upload (403)");
+    await expect(store.get(key)).rejects.toThrow("The file store refused the download (403)");
   });
 
   it("is chosen by the environment, and names missing S3 settings", () => {
@@ -122,4 +158,43 @@ describe("file stores", () => {
     ).toBeTruthy();
     expect(fileStoreFromEnv({})).toBeTruthy();
   });
+
+  it.skipIf(!testS3Options)(
+    "reads existing keys and round-trips and deletes objects on Versity",
+    async () => {
+      if (!testS3Options) {
+        throw new Error("The Versity fixture is disabled.");
+      }
+      const { endpoint, region, accessKeyId, secretAccessKey, bucket, prefix } = testS3Options;
+      const store = s3FileStore(testS3Options);
+      const sdk = new S3Client({
+        endpoint,
+        region,
+        credentials: { accessKeyId, secretAccessKey },
+        forcePathStyle: true,
+        requestChecksumCalculation: "WHEN_REQUIRED",
+        responseChecksumValidation: "WHEN_REQUIRED",
+      });
+      const existingKey = newKey(WORKSPACE, "assets");
+      const uploadedKey = newKey(WORKSPACE, "assets");
+      const existing = { Bucket: bucket, Key: `${prefix}${existingKey}` };
+      const uploaded = { Bucket: bucket, Key: `${prefix}${uploadedKey}` };
+      try {
+        await sdk.send(new PutObjectCommand({ ...existing, Body: bytes }));
+        expect(await store.get(existingKey)).toEqual(bytes);
+        await store.put(uploadedKey, bytes, contentType);
+        const read = await sdk.send(new GetObjectCommand(uploaded));
+        expect(await read.Body?.transformToByteArray()).toEqual(bytes);
+        expect(await store.get(newKey(WORKSPACE, "assets"))).toBeNull();
+        await sdk.send(new DeleteObjectCommand(uploaded));
+        expect(await store.get(uploadedKey)).toBeNull();
+      } finally {
+        await Promise.allSettled([
+          sdk.send(new DeleteObjectCommand(existing)),
+          sdk.send(new DeleteObjectCommand(uploaded)),
+        ]);
+        sdk.destroy();
+      }
+    },
+  );
 });

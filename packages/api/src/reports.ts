@@ -18,12 +18,13 @@ import {
   revenueTarget,
 } from "@basewyse/db/schema";
 import { ORPCError } from "@orpc/server";
-import { and, asc, eq, gte, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lte, notExists, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import type { ApiContext } from "./context.ts";
 import { loadAccounts } from "./books.ts";
 import { settingsOf, today } from "./ledger.ts";
+import { mappedMemberBalances, memberLiabilityMembers } from "./member-liabilities.ts";
 import { loadInvoices, remindersOf } from "./money.ts";
 import { Day } from "./pipeline.ts";
 import { can, requirePermission, teamProcedure } from "./procedures.ts";
@@ -593,28 +594,15 @@ const PeopleShape = z.object({
 
 async function people(tx: Transaction, context: Context, year: string) {
   const accounts = await loadAccounts(tx);
-  const owed = accounts
-    .filter((one) => one.code.startsWith("due_to:"))
-    .map((one) => ({
-      memberId: one.memberId,
-      name: one.path.split(":").at(-1) ?? one.name,
-      minor: -one.baseMinor,
-    }))
-    .filter((one) => one.minor !== 0);
+  const members = new Map((await memberLiabilityMembers(tx)).map((one) => [one.id, one.name]));
+  const owed = Array.from(await mappedMemberBalances(tx, await today(tx)), ([memberId, minor]) => ({
+    memberId,
+    name: members.get(memberId) ?? "Former team member",
+    minor,
+  }))
+    .filter(({ minor }) => minor !== 0)
+    .sort((a, b) => a.name.localeCompare(b.name) || a.memberId.localeCompare(b.memberId));
   const ytd = await movements(tx, `${year}-01-01`, `${year}-12-31`);
-  const payouts = await tx
-    .select({
-      on: journalEntry.postedOn,
-      payee: journalEntry.payee,
-      memo: journalEntry.memo,
-      minor:
-        sql<number>`(select coalesce(sum(l.base_minor), 0) from ${journalLine} l where l.entry_id = ${journalEntry.id} and l.base_minor > 0)::bigint`.mapWith(
-          Number,
-        ),
-    })
-    .from(journalEntry)
-    .where(and(eq(journalEntry.source, "payout"), gte(journalEntry.postedOn, `${year}-01-01`)))
-    .orderBy(asc(journalEntry.postedOn));
   return {
     owedToMembers: owed,
     commissionThisYearMinor: ytd
@@ -623,13 +611,60 @@ async function people(tx: Transaction, context: Context, year: string) {
     commissionPayableMinor: -accounts
       .filter((one) => one.code === "commission_payable")
       .reduce((sum, one) => sum + one.baseMinor, 0),
-    payouts,
     partners: can(context, "ledger.view.equity")
       ? accounts
           .filter((one) => one.kind === "equity")
           .map((one) => ({ path: one.path, minor: -one.baseMinor }))
       : null,
   };
+}
+
+/** Checks the whole payout before exposing its memo, payee, or amount. */
+function peoplePayouts(context: Context, year: string) {
+  const includeEquity = can(context, "ledger.view.equity");
+  // A caller's ordinary RLS scope would hide the private leg and leave its counterpart visible.
+  // Read narrowly here so a withheld leg suppresses the entire payout for that caller.
+  return context.database.withWorkspace(
+    context.workspaceId,
+    (tx) => {
+      const restrictedLeg = tx
+        .select({ id: journalLine.id })
+        .from(journalLine)
+        .innerJoin(ledgerAccount, eq(ledgerAccount.id, journalLine.accountId))
+        .where(
+          and(
+            eq(journalLine.entryId, journalEntry.id),
+            or(eq(ledgerAccount.sensitive, true), eq(ledgerAccount.kind, "equity")),
+          ),
+        );
+      return tx
+        .select({
+          on: journalEntry.postedOn,
+          payee: journalEntry.payee,
+          memo: journalEntry.memo,
+          minor:
+            sql<number>`coalesce(sum(${journalLine.baseMinor}) filter (where ${journalLine.baseMinor} > 0), 0)::bigint`.mapWith(
+              Number,
+            ),
+        })
+        .from(journalEntry)
+        .innerJoin(journalLine, eq(journalLine.entryId, journalEntry.id))
+        .where(
+          and(
+            eq(journalEntry.source, "payout"),
+            gte(journalEntry.postedOn, `${year}-01-01`),
+            lte(journalEntry.postedOn, `${year}-12-31`),
+            includeEquity ? undefined : notExists(restrictedLeg),
+          ),
+        )
+        .groupBy(journalEntry.id)
+        .orderBy(asc(journalEntry.postedOn));
+    },
+    {
+      membershipId: context.membership.id,
+      visibility: { ...visibilityOf(context.access), ledger: "all", equity: "all" },
+    },
+  );
 }
 
 const OverviewShape = z.object({
@@ -668,12 +703,13 @@ async function overview(tx: Transaction, caller: Caller, asOf: string) {
   const accounts = await loadAccounts(tx, { asOf });
   const cash = accounts.filter((one) => one.cash && one.kind === "asset");
   const byCode = (test: (code: string) => boolean) => accounts.filter((one) => test(one.code));
-  const credit = (list: typeof accounts) => -list.reduce((sum, one) => sum + one.baseMinor, 0);
+  const credit = (list: typeof accounts) => list.reduce((sum, one) => sum - one.baseMinor, 0);
   const owedToUs = byCode((code) => code === "receivable").reduce(
     (sum, one) => sum + one.baseMinor,
     0,
   );
   const due = await aging(tx, caller, asOf);
+  const owedToMembers = await mappedMemberBalances(tx, asOf);
   const lines = await tx.execute<{ month: string; kind: string; base: string }>(sql`
     select to_char(date_trunc('month', e.posted_on), 'YYYY-MM') as month, a.kind::text as kind, sum(l.base_minor)::text as base
     from ${journalLine} l join ${journalEntry} e on e.id = l.entry_id join ${ledgerAccount} a on a.id = l.account_id
@@ -710,7 +746,7 @@ async function overview(tx: Transaction, caller: Caller, asOf: string) {
     owedByUsMinor: credit(
       byCode((code) => code.startsWith("payable") || code === "commission_payable"),
     ),
-    owedToMembersMinor: credit(byCode((code) => code.startsWith("due_to:"))),
+    owedToMembersMinor: [...owedToMembers.values()].reduce((sum, minor) => sum + minor, 0),
     taxPayableMinor: credit(byCode((code) => code === "withholding_payable")),
     months,
     target: await targetFor(tx, caller, Number(asOf.slice(0, 4))),
@@ -787,11 +823,13 @@ export const reportProcedures = {
     .route({ method: "GET", path: "/reports/people", summary: "People costs" })
     .input(z.object({ year: z.number().int().min(2000).max(2200).optional() }).optional())
     .output(PeopleShape)
-    .handler(({ input, context }) =>
-      asReport(context, async (tx) =>
-        people(tx, context, String(input?.year ?? (await today(tx)).slice(0, 4))),
-      ),
-    ),
+    .handler(async ({ input, context }) => {
+      const { year, summary } = await asReport(context, async (tx) => {
+        const year = String(input?.year ?? (await today(tx)).slice(0, 4));
+        return { year, summary: await people(tx, context, year) };
+      });
+      return { ...summary, payouts: await peoplePayouts(context, year) };
+    }),
 
   /** The year's revenue target against gross revenue, month by month, in the reporting currency. */
   target: teamProcedure

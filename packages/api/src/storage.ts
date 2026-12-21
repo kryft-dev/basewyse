@@ -5,12 +5,18 @@
 // Two stores, one interface, chosen by environment (README, "Files"):
 // - a folder on this machine, FILES_DIR (a Docker volume in docker-compose.yml): the default;
 // - any S3-compatible bucket (AWS S3, Cloudflare R2, MinIO, Backblaze B2…) with FILES_STORE=s3
-//   and the S3_* settings. Requests are signed here with AWS Signature Version 4 over `fetch`, so
-//   the core needs no cloud SDK.
+//   and the S3_* settings, through the AWS SDK for JavaScript.
 // The code that stores files never knows which it has.
-import { createHash, createHmac } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
+
+import {
+  GetObjectCommand,
+  PutObjectCommand,
+  S3Client,
+  S3ServiceException,
+} from "@aws-sdk/client-s3";
+import type { S3ClientConfig } from "@aws-sdk/client-s3";
 
 export interface FileStore {
   /** Stores bytes under a key; the key is the store's, made by `newKey`. */
@@ -79,101 +85,70 @@ export interface S3Options {
   prefix?: string;
 }
 
-const hex = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).digest("hex");
-const hmac = (key: Uint8Array | string, text: string) =>
-  new Uint8Array(createHmac("sha256", key).update(text).digest());
-
-/** RFC 3986 encoding of one path segment, as Signature Version 4 wants it. */
-const encodeSegment = (segment: string) =>
-  encodeURIComponent(segment).replaceAll(
-    /[!'()*]/g,
-    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
-
-/**
- * Files in an S3-compatible bucket. `fetcher` is the HTTP client, `fetch` unless a test hands in
- * its own; `now` the clock the signature is dated by.
- */
+/** Files in an S3-compatible bucket. The SDK signs every request. */
 export function s3FileStore(
   options: S3Options,
-  fetcher: typeof fetch = fetch,
-  now: () => Date = () => new Date(),
+  requestHandler?: S3ClientConfig["requestHandler"],
 ): FileStore {
-  const endpoint = new URL(options.endpoint ?? `https://s3.${options.region}.amazonaws.com`);
-  const pathStyle = options.pathStyle ?? Boolean(options.endpoint);
+  const endpoint = options.endpoint ? new URL(options.endpoint) : undefined;
+  const basePath = endpoint?.pathname.replace(/\/+$/, "") ?? "";
+  // The SDK infers path style for dotted HTTPS bucket names. Use the complete bucket endpoint
+  // when a custom S3 endpoint explicitly configures virtual-host style.
+  const virtualBucketUrl =
+    endpoint && options.pathStyle === false
+      ? `${endpoint.protocol}//${options.bucket}.${endpoint.host}${basePath}`
+      : undefined;
+  const bucket = virtualBucketUrl ?? options.bucket;
+  const client = new S3Client({
+    credentials: { accessKeyId: options.accessKeyId, secretAccessKey: options.secretAccessKey },
+    region: options.region,
+    endpoint: endpoint ? `${endpoint.origin}${basePath}` : undefined,
+    bucketEndpoint: virtualBucketUrl !== undefined,
+    ignoreConfiguredEndpointUrls: true,
+    forcePathStyle: options.pathStyle ?? Boolean(endpoint),
+    // Some S3-compatible stores do not support the SDK's optional automatic checksums.
+    requestChecksumCalculation: "WHEN_REQUIRED",
+    responseChecksumValidation: "WHEN_REQUIRED",
+    requestHandler,
+  });
   const prefix = (options.prefix ?? "").replace(/^\/+/, "");
-
-  /** A signed request for one object (Signature Version 4, no query, payload hash signed). */
-  function request(method: "GET" | "PUT", key: string, body?: Uint8Array, contentType?: string) {
-    const objectPath = `${prefix}${checkKey(key)}`.split("/").map(encodeSegment).join("/");
-    const basePath = endpoint.pathname.replace(/\/+$/, "");
-    const host = pathStyle ? endpoint.host : `${options.bucket}.${endpoint.host}`;
-    const path = pathStyle
-      ? `${basePath}/${encodeSegment(options.bucket)}/${objectPath}`
-      : `${basePath}/${objectPath}`;
-    const stamp = now()
-      .toISOString()
-      .replaceAll(/[-:]/g, "")
-      .replace(/\.\d{3}/, "");
-    const day = stamp.slice(0, 8);
-    const payloadHash = hex(body ?? "");
-    const signed: Array<[string, string]> = [
-      ["host", host],
-      ["x-amz-content-sha256", payloadHash],
-      ["x-amz-date", stamp],
-    ];
-    if (contentType) {
-      signed.push(["content-type", contentType]);
-    }
-    signed.sort(([a], [b]) => a.localeCompare(b));
-    const names = signed.map(([name]) => name);
-    const canonical = [
-      method,
-      path,
-      "",
-      ...signed.map(([name, value]) => `${name}:${value.trim()}`),
-      "",
-      names.join(";"),
-      payloadHash,
-    ].join("\n");
-    const scope = `${day}/${options.region}/s3/aws4_request`;
-    const toSign = ["AWS4-HMAC-SHA256", stamp, scope, hex(canonical)].join("\n");
-    const signingKey = hmac(
-      hmac(hmac(hmac(`AWS4${options.secretAccessKey}`, day), options.region), "s3"),
-      "aws4_request",
-    );
-    const signature = Buffer.from(hmac(signingKey, toSign)).toString("hex");
-    return fetcher(`${endpoint.protocol}//${host}${path}`, {
-      method,
-      headers: [
-        ...signed.filter(([name]) => name !== "host"),
-        [
-          "authorization",
-          `AWS4-HMAC-SHA256 Credential=${options.accessKeyId}/${scope}, SignedHeaders=${names.join(";")}, Signature=${signature}`,
-        ],
-      ],
-      body: body ? new Uint8Array(body) : undefined,
-    });
-  }
+  const objectKey = (key: string) => `${prefix}${checkKey(key)}`;
 
   return {
     put: async (key, bytes, contentType) => {
-      const response = await request("PUT", key, bytes, contentType);
-      if (!response.ok) {
-        throw new Error(`The file store refused the upload (${response.status}).`);
+      const input = {
+        Bucket: bucket,
+        Key: objectKey(key),
+        Body: bytes,
+        ContentType: contentType,
+      };
+      try {
+        await client.send(new PutObjectCommand(input));
+      } catch (error) {
+        throw storeError("upload", error);
       }
     },
     get: async (key) => {
-      const response = await request("GET", key);
-      if (response.status === 404) {
-        return null;
+      const input = { Bucket: bucket, Key: objectKey(key) };
+      try {
+        const { Body } = await client.send(new GetObjectCommand(input));
+        return Body ? await Body.transformToByteArray() : new Uint8Array();
+      } catch (error) {
+        if (error instanceof S3ServiceException && error.$metadata.httpStatusCode === 404) {
+          return null;
+        }
+        throw storeError("download", error);
       }
-      if (!response.ok) {
-        throw new Error(`The file store refused the download (${response.status}).`);
-      }
-      return new Uint8Array(await response.arrayBuffer());
     },
   };
+}
+
+function storeError(operation: "upload" | "download", cause: unknown) {
+  const status = cause instanceof S3ServiceException ? cause.$metadata.httpStatusCode : undefined;
+  const message = status
+    ? `The file store refused the ${operation} (${status}).`
+    : `The file store could not complete the ${operation}.`;
+  return new Error(message, { cause });
 }
 
 /**

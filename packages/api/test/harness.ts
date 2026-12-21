@@ -6,7 +6,14 @@ import { createRouterClient, ORPCError } from "@orpc/server";
 import { Redis } from "ioredis";
 
 import type { InvitationMail, InvoiceReminderMail, RealtimeEvent } from "../src/index.ts";
-import { localFileStore, router, valkeyAccessCache, valkeyLimiter } from "../src/index.ts";
+import {
+  localFileStore,
+  router,
+  s3FileStore,
+  valkeyAccessCache,
+  valkeyLimiter,
+} from "../src/index.ts";
+import { testS3Options } from "./s3.ts";
 
 const databaseUrl = process.env.DATABASE_URL;
 const redisUrl = process.env.REDIS_URL;
@@ -23,8 +30,10 @@ export const redis = new Redis(redisUrl);
 export const limiter = valkeyLimiter(redis);
 export const accessCache = valkeyAccessCache(redis);
 export const events: Array<RealtimeEvent> = [];
-/** Uploaded files land in a folder of their own for the tests. */
-export const files = localFileStore(`${process.env.TMPDIR ?? "/tmp"}/basewyse-test-files`);
+/** Tests use their own local folder or the development S3 gateway. */
+export const files = testS3Options
+  ? s3FileStore(testS3Options)
+  : localFileStore(`${process.env.TMPDIR ?? "/tmp"}/basewyse-test-files`);
 /** Every invite the API emailed, newest last. */
 export const invites: Array<InvitationMail> = [];
 /** Every invoice reminder the API emailed, newest last. */

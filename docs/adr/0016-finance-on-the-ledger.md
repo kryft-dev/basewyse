@@ -21,6 +21,14 @@ A payment keeps the gross the client paid against the invoice, then each leg in 
 
 An expense is claimed with its receipt and says who paid: one of the workspace's accounts, or a member's own money, which the workspace then owes them (`Liabilities:Due to:<them>`) until it is reimbursed. Someone else approves it, never the claimant or whoever paid (`refuseOwnClaim`), and approving posts it, split across accounts if needed, with the receipt going to the entry. Approving and reimbursing post as the server's own work once the permission is checked, so an approver need not read the whole ledger. Vendor bills are owed until paid, with tax withheld from the vendor. Subscriptions are kept for the forecast and are not posted on their own. Expenses have their own visibility area (`app.scope.expenses`).
 
+Staff with `ledger.accounts.manage` can map an eligible custom or imported liability account to a team member. The mapping attributes the account's balance, including older postings, to that member in People and Overview. The audit log keeps the previous and new member, actor, time, and reason. Expense claim accounts retain their original member, and reimbursement settles the account credited by the claim.
+
+### Link existing member liabilities
+
+Open **Finance → Ledger → Member liabilities** with the **Set up the books and change the chart of accounts** permission. Start with **Unmatched** to review the current balances on eligible accounts. Choose **Link**, find the active team member by name or email, review the effect on their balance, and enter a reason before saving. Use **Linked → Change** to correct the member or set the account to **Unmatched**. **Mapping history** records who changed the link, when, and why.
+
+Compare **Finance → Overview → People** with **Owed to members** on the Summary view. Both show the net ledger balance of linked member accounts in base currency as of today. Unmatched balances stay visible in Ledger while you review them. Expense claims use their automatically linked accounts. Paying a claim back in **Expenses & bills** reduces that balance through the reimbursement entry. A link only changes who the balance is reported for. Use the journal reversal workflow to correct a posted amount.
+
 ## Tax as data
 
 A country pack (`packages/db/src/tax.ts`) holds withholding rates by what is paid for and the payee's filer status, taxes on fees, a cash-payment limit, the deposit day and the tax calendar; Pakistan's ships first. It is marked everywhere as not tax advice, is dated, and never stops anyone entering what was actually withheld. Filer status is public and lives on the company. The cash limit is a warning, not a block. The calendar's duties can go on the task list, once each, due on their day.

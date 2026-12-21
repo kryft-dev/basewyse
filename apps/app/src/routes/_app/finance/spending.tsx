@@ -62,9 +62,13 @@ type Account = Awaited<ReturnType<typeof client.ledger.accounts.list>>[number];
 
 const refreshSpending = (queryClient: ReturnType<typeof useQueryClient>) =>
   Promise.all(
-    [orpc.expense.key(), orpc.bill.key(), orpc.subscription.key(), orpc.ledger.key()].map(
-      (queryKey) => queryClient.invalidateQueries({ queryKey }),
-    ),
+    [
+      orpc.expense.key(),
+      orpc.bill.key(),
+      orpc.subscription.key(),
+      orpc.ledger.key(),
+      orpc.report.key(),
+    ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
   );
 
 function SpendingPage() {

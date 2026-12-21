@@ -93,6 +93,8 @@ Uploaded files (receipts, statutory records, production assets and render output
 
 The app refuses to start with `FILES_STORE=s3` and a setting missing. Files already in the folder are not copied over: copy the folder's contents into the bucket (under `S3_PREFIX`) with any S3 tool, keeping their paths. To try it locally, `docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile s3 up -d s3` starts a small S3 gateway on port 59000 (settings in `docker-compose.dev.yml`).
 
+Run `BASEWYSE_TEST_S3=1 vp run @basewyse/api#test` with the development gateway running to test the S3 adapter and API file access against it. The SDK uses the existing bucket keys and `S3_PREFIX` settings, so buckets already in use need no migration.
+
 ### Get the phone app
 
 There is no store build yet. On Android, make a development build from this repo, as [apps/mobile/README.md](apps/mobile/README.md) describes, and type your instance's address (your `BETTER_AUTH_URL`) on its sign-in screen. It will come to the Play Store as `com.basewyse.app`. iOS comes later.

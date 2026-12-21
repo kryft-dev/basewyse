@@ -34,6 +34,7 @@ import {
   CURRENCIES,
 } from "#/components/finance/common.tsx";
 import type { Period } from "#/components/finance/common.tsx";
+import { MemberLiabilities } from "#/components/finance/member-liabilities.tsx";
 import { count } from "#/lib/format.ts";
 import { useKeys, useListNav } from "#/lib/keys/index.ts";
 import { client, orpc } from "#/lib/orpc.ts";
@@ -48,12 +49,13 @@ import type { MenuAction, MenuEntry } from "#/ui/menu.tsx";
 import { Dock, PageHeader, Peek, Sheet } from "#/ui/pane.tsx";
 import { toast } from "#/ui/toast.tsx";
 
-const VIEWS = ["journal", "accounts", "trial"] as const;
+const VIEWS = ["journal", "accounts", "trial", "member-liabilities"] as const;
 type View = (typeof VIEWS)[number];
 const VIEW_WORDS: Record<View, string> = {
   journal: "Journal",
   accounts: "Accounts",
   trial: "Trial balance",
+  "member-liabilities": "Member liabilities",
 };
 
 export const Route = createFileRoute("/_app/finance/ledger")({
@@ -86,6 +88,12 @@ const KINDS: ReadonlyArray<{ kind: Kind; label: string }> = [
 ];
 /** Debits are positive in the ledger: liabilities, equity and income read the other way round. */
 const signOf = (kind: Kind) => (kind === "asset" || kind === "expense" ? 1 : -1);
+
+const refreshLedgerBalances = (queryClient: ReturnType<typeof useQueryClient>) =>
+  Promise.all([
+    queryClient.invalidateQueries({ queryKey: orpc.ledger.key() }),
+    queryClient.invalidateQueries({ queryKey: orpc.report.key() }),
+  ]);
 
 /** The last day of a `YYYY-MM` month. */
 function monthEnd(month: string) {
@@ -130,8 +138,11 @@ function cashOf(entry: Entry, cash: ReadonlySet<string>) {
 function LedgerPage() {
   const navigate = useNavigate({ from: "/finance/ledger" });
   const search = Route.useSearch();
-  const view: View = search.view ?? "journal";
   const { may } = useMay();
+  const views = VIEWS.filter(
+    (one) => one !== "member-liabilities" || may("ledger.accounts.manage"),
+  );
+  const view = views.find((one) => one === search.view) ?? "journal";
   const { base } = useBooks();
   const accounts = useQuery(orpc.ledger.accounts.list.queryOptions());
   const periods = useQuery(orpc.period.list.queryOptions());
@@ -201,7 +212,7 @@ function LedgerPage() {
       enabled: may("ledger.post"),
       run: newEntry,
     },
-    ...VIEWS.map((one, index) => ({
+    ...views.map((one, index) => ({
       id: `ledger.view-${one}`,
       keys: `alt+${index + 1}`,
       title: `Ledger: ${VIEW_WORDS[one]}`,
@@ -222,6 +233,7 @@ function LedgerPage() {
       keys: "mod+.",
       title: "Show the ledger’s figures",
       group: "View",
+      enabled: view !== "member-liabilities",
       run: () => setSheet(true),
     },
     ...moreEntries().map((one) => ({
@@ -246,7 +258,7 @@ function LedgerPage() {
             label="Ledger"
             value={view}
             onChange={setView}
-            items={VIEWS.map((one) => ({ value: one, label: VIEW_WORDS[one] }))}
+            items={views.map((one) => ({ value: one, label: VIEW_WORDS[one] }))}
           />
         }
         actions={
@@ -272,7 +284,9 @@ function LedgerPage() {
       />
       <div className="@container flex h-full min-h-0">
         <div className="@container min-w-0 flex-1 overflow-auto">
-          {accounts.isPending || periods.isPending ? (
+          {view === "member-liabilities" ? (
+            <MemberLiabilities />
+          ) : accounts.isPending || periods.isPending ? (
             <TableSkeleton rows={12} />
           ) : accounts.isError || periods.isError ? (
             <EmptyState
@@ -311,9 +325,9 @@ function LedgerPage() {
             <Trial />
           )}
         </div>
-        <div className="hidden @[1100px]:flex">{rail}</div>
+        {view !== "member-liabilities" && <div className="hidden @[1100px]:flex">{rail}</div>}
       </div>
-      {sheet && (
+      {sheet && view !== "member-liabilities" && (
         <Sheet label="The ledger’s figures" onClose={() => setSheet(false)}>
           <div className="max-h-[70vh] overflow-auto px-3 pb-4 [&_.bw-rail]:m-0 [&_.bw-rail]:w-full [&_.bw-rail]:bg-transparent [&_.bw-rail]:shadow-none">
             {rail}
@@ -394,7 +408,7 @@ function Journal({
     return () => observer.disconnect();
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
-  const refresh = () => void queryClient.invalidateQueries({ queryKey: orpc.ledger.key() });
+  const refresh = () => void refreshLedgerBalances(queryClient);
   const reverse = (entry: Entry) =>
     setDialog(<ReverseDialog entry={entry} onClose={() => setDialog(null)} onDone={refresh} />);
   const mayReverse = (entry: Entry) =>
@@ -1285,7 +1299,7 @@ function NewEntryDialog({
               amountMinor: minorOf(one),
             })),
           });
-          await queryClient.invalidateQueries({ queryKey: orpc.ledger.key() });
+          await refreshLedgerBalances(queryClient);
           await queryClient.invalidateQueries({ queryKey: orpc.period.key() });
           toast(`Posted ${entry.code ?? "the entry"}`);
           onClose();
@@ -1566,7 +1580,7 @@ function ImportDialog({ onClose }: { onClose: () => void }) {
           const main =
             read.find((one) => /(^|\/)main\.journal$/.test(one.name))?.name ?? read[0].name;
           const done = await client.ledger.import.journal({ files: read, main });
-          await queryClient.invalidateQueries({ queryKey: orpc.ledger.key() });
+          await refreshLedgerBalances(queryClient);
           await queryClient.invalidateQueries({ queryKey: orpc.period.key() });
           toast({
             message: `${done.posted} imported, ${done.alreadyThere} already there`,
