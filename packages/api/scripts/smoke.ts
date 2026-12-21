@@ -707,18 +707,14 @@ if (TEST_JOBS) {
     "the emailed invoice takes a signed-out reader to sign-in with the invoice destination",
   );
 
-  const outsiderEmail = `smoke-other-client-${Date.now()}@example.com`;
-  const outsiderInvite = await api.invitation.create({
+  const outsiderInvitedAt = Date.now();
+  const outsiderEmail = `smoke-other-client-${outsiderInvitedAt}@example.com`;
+  await api.invitation.create({
     email: outsiderEmail,
     roleIds: [roleId("client_viewer")],
     companyId: other.id,
   });
-  const outsiderCookie = await acceptAfterSignIn(
-    outsiderEmail,
-    outsiderInvite.id,
-    workspace,
-    "/portal",
-  );
+  const outsiderCookie = await acceptInvite(outsiderEmail, outsiderInvitedAt);
   const refusedInvoice = await fetch(emailLink, { headers: { cookie: outsiderCookie } });
   assert(
     (await refusedInvoice.text()).includes("This invoice is not here"),
