@@ -14,10 +14,11 @@ import type { PortalApproval } from "@/lib/production";
 import type { PortalHome } from "@/lib/portal";
 import { useBrand } from "@/lib/brand";
 import { useSession } from "@/lib/session";
-import { colors } from "@/lib/theme";
+import { themed, usePalette } from "@/lib/theme";
 
 /** The portal's Projects tab: the company's projects, their status, and their conversations. */
 export default function PortalProjects() {
+  const styles = useStyles();
   const { workspace } = useSession();
   const home = useLiveQuery(loadPortal);
   const approvals = useLiveQuery(loadApprovals);
@@ -78,6 +79,8 @@ const loadApprovals = (client: ApiClient) =>
   client.portal.approvals.list().catch((): Array<PortalApproval> => []);
 
 function WaitingOnYou({ approvals }: { approvals: ReadonlyArray<PortalApproval> }) {
+  const styles = useStyles();
+  const colors = usePalette();
   const { accent } = useBrand();
   return (
     <Glass radius={28} style={styles.waiting}>
@@ -109,6 +112,8 @@ function WaitingOnYou({ approvals }: { approvals: ReadonlyArray<PortalApproval> 
 }
 
 function ProjectCard({ project }: { project: PortalHome["projects"][number] }) {
+  const styles = useStyles();
+  const colors = usePalette();
   const unread = project.unreadCount > 0;
   const { accent } = useBrand();
   return (
@@ -172,60 +177,62 @@ function ProjectCard({ project }: { project: PortalHome["projects"][number] }) {
   );
 }
 
-const styles = StyleSheet.create({
-  error: { fontSize: 14, color: colors.accentText },
-  empty: { padding: 22, minHeight: 80, justifyContent: "center", gap: 6 },
-  emptyTitle: { fontSize: 17, fontWeight: "600", color: colors.ink },
-  emptyText: { fontSize: 15, lineHeight: 21, color: colors.muted },
-  owed: { paddingHorizontal: 20, paddingVertical: 16, gap: 2 },
-  owedLabel: { fontSize: 13, fontWeight: "600", color: colors.muted },
-  owedValue: { fontSize: 24, fontWeight: "700", color: colors.ink, letterSpacing: -0.3 },
-  pressed: { opacity: 0.85, transform: [{ scale: 0.99 }] },
-  waiting: { padding: 18, gap: 10 },
-  waitingTitle: { fontSize: 17, fontWeight: "700", color: colors.ink },
-  waitingRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 4 },
-  waitingDot: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  waitingName: { fontSize: 16, fontWeight: "600", color: colors.ink },
-  stages: { flexDirection: "row", alignItems: "center", gap: 3 },
-  stage: { width: 14, height: 6, borderRadius: 3, backgroundColor: colors.hairline },
-  stageText: { marginLeft: 6, fontSize: 13, fontWeight: "600", color: colors.muted },
-  card: { padding: 18, gap: 14 },
-  cardTop: { flexDirection: "row", alignItems: "center", gap: 14 },
-  initial: {
-    width: 46,
-    height: 46,
-    borderRadius: 16,
-    borderCurve: "continuous",
-    backgroundColor: "rgba(255,255,255,0.9)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  initialText: { fontSize: 18, fontWeight: "700", color: colors.ink },
-  cardText: { flex: 1, gap: 6 },
-  name: { fontSize: 18, fontWeight: "600", color: colors.ink },
-  pill: { flexDirection: "row" },
-  cardBottom: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingTop: 12,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.hairline,
-  },
-  talk: { flex: 1, fontSize: 15, color: colors.muted },
-  badge: {
-    minWidth: 26,
-    height: 26,
-    borderRadius: 13,
-    paddingHorizontal: 8,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  badgeText: { fontSize: 13, fontWeight: "700", color: colors.ink },
-});
+const useStyles = themed((colors) =>
+  StyleSheet.create({
+    error: { fontSize: 14, color: colors.bad },
+    empty: { padding: 22, minHeight: 80, justifyContent: "center", gap: 6 },
+    emptyTitle: { fontSize: 17, fontWeight: "600", color: colors.ink },
+    emptyText: { fontSize: 15, lineHeight: 21, color: colors.muted },
+    owed: { paddingHorizontal: 20, paddingVertical: 16, gap: 2 },
+    owedLabel: { fontSize: 13, fontWeight: "600", color: colors.muted },
+    owedValue: { fontSize: 24, fontWeight: "700", color: colors.ink, letterSpacing: -0.3 },
+    pressed: { opacity: 0.85, transform: [{ scale: 0.99 }] },
+    waiting: { padding: 18, gap: 10 },
+    waitingTitle: { fontSize: 17, fontWeight: "700", color: colors.ink },
+    waitingRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 4 },
+    waitingDot: {
+      width: 38,
+      height: 38,
+      borderRadius: 19,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    waitingName: { fontSize: 16, fontWeight: "600", color: colors.ink },
+    stages: { flexDirection: "row", alignItems: "center", gap: 3 },
+    stage: { width: 14, height: 6, borderRadius: 3, backgroundColor: colors.hairline },
+    stageText: { marginLeft: 6, fontSize: 13, fontWeight: "600", color: colors.muted },
+    card: { padding: 18, gap: 14 },
+    cardTop: { flexDirection: "row", alignItems: "center", gap: 14 },
+    initial: {
+      width: 46,
+      height: 46,
+      borderRadius: 16,
+      borderCurve: "continuous",
+      backgroundColor: colors.hi(0.9),
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    initialText: { fontSize: 18, fontWeight: "700", color: colors.ink },
+    cardText: { flex: 1, gap: 6 },
+    name: { fontSize: 18, fontWeight: "600", color: colors.ink },
+    pill: { flexDirection: "row" },
+    cardBottom: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      paddingTop: 12,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.hairline,
+    },
+    talk: { flex: 1, fontSize: 15, color: colors.muted },
+    badge: {
+      minWidth: 26,
+      height: 26,
+      borderRadius: 13,
+      paddingHorizontal: 8,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    badgeText: { fontSize: 13, fontWeight: "700", color: colors.ink },
+  }),
+);

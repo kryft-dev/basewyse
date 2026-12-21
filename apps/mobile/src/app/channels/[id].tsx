@@ -27,7 +27,7 @@ import { useLiveQuery } from "@/lib/live-query";
 import { onLiveEvent, sendTyping } from "@/lib/realtime";
 import { useBrand } from "@/lib/brand";
 import { useSession } from "@/lib/session";
-import { colors } from "@/lib/theme";
+import { themed, usePalette } from "@/lib/theme";
 
 const PAGE = 40;
 /** Messages from the same person within five minutes sit under one name. */
@@ -35,6 +35,8 @@ const SAME_RUN = 5 * 60_000;
 
 /** One channel: its messages, newest at the bottom, live over the socket, and a composer. */
 export default function ChannelScreen() {
+  const styles = useStyles();
+  const colors = usePalette();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { api, client } = useSession();
   const inbox = useInbox();
@@ -119,7 +121,7 @@ export default function ChannelScreen() {
 
         {channel?.kind === "client" && !client ? (
           <Glass radius={18} style={styles.clientNote}>
-            <Icon name="person" size={16} color={colors.accentText} />
+            <Icon name="person" size={16} color={colors.wait} />
             <Text style={styles.clientNoteText}>
               {channel.company?.name ?? "The client"}’s people read this channel in their portal.
             </Text>
@@ -341,6 +343,7 @@ function MessageRow({
   mine: boolean;
   onAct: () => void;
 }) {
+  const styles = useStyles();
   const deleted = message.deletedAt !== null;
   return (
     <Pressable
@@ -377,6 +380,7 @@ function MessageRow({
 
 /** A message's text, with each mention in the accent. */
 function Body({ message }: { message: Message }) {
+  const styles = useStyles();
   const names = message.mentions.map((one) => one.name).sort((a, b) => b.length - a.length);
   if (names.length === 0) {
     return <>{message.body}</>;
@@ -417,6 +421,8 @@ function Composer({
   onJoined: () => void;
   onError: (message: string | null) => void;
 }) {
+  const styles = useStyles();
+  const colors = usePalette();
   const { api } = useSession();
   const { accent, accentShadow } = useBrand();
   const [text, setText] = useState(editing?.body ?? "");
@@ -555,120 +561,122 @@ function Composer({
   );
 }
 
-const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    paddingHorizontal: 16,
-    paddingBottom: 10,
-  },
-  round: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
-  roundPress: { borderRadius: 22, overflow: "hidden" },
-  headerText: { flex: 1, gap: 1 },
-  title: { fontSize: 22, fontWeight: "700", color: colors.ink, letterSpacing: -0.2 },
-  kind: { fontSize: 13, color: colors.muted },
-  kindClient: { color: colors.accentText, fontWeight: "600" },
-  clientNote: {
-    marginHorizontal: 16,
-    marginBottom: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  clientNoteText: { flex: 1, fontSize: 13, lineHeight: 18, color: colors.accentText },
-  messages: { paddingHorizontal: 12, paddingVertical: 8 },
-  none: { paddingVertical: 40, alignItems: "center", gap: 6 },
-  older: { paddingVertical: 12 },
-  empty: { margin: 16, padding: 22, gap: 6 },
-  emptyTitle: { fontSize: 18, fontWeight: "700", color: colors.ink },
-  emptyText: { fontSize: 15, lineHeight: 22, color: colors.muted },
-  message: { flexDirection: "row", gap: 10, paddingHorizontal: 4, paddingVertical: 2 },
-  messageStart: { marginTop: 10 },
-  avatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: colors.ink,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  avatarSpace: { width: 36 },
-  avatarText: { fontSize: 12, fontWeight: "600", color: "#FFFFFF" },
-  avatarSmall: { width: 28, height: 28, borderRadius: 14 },
-  avatarSmallText: { fontSize: 11, fontWeight: "600", color: "#FFFFFF" },
-  messageText: { flex: 1, gap: 2 },
-  byline: { flexDirection: "row", alignItems: "baseline", gap: 8 },
-  author: { fontSize: 15, fontWeight: "600", color: colors.ink },
-  time: { fontSize: 12, color: colors.muted },
-  body: { fontSize: 16, lineHeight: 22, color: colors.ink },
-  mention: { color: colors.accentText, fontWeight: "600" },
-  edited: { fontSize: 12, color: colors.muted },
-  deleted: { fontSize: 15, fontStyle: "italic", color: colors.muted },
-  typing: { minHeight: 18, paddingHorizontal: 20, fontSize: 13, color: colors.muted },
-  error: { paddingHorizontal: 20, fontSize: 14, color: colors.accentText },
-  composerWrap: { paddingHorizontal: 12, gap: 8 },
-  suggestions: { overflow: "hidden" },
-  suggestion: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    minHeight: 48,
-    paddingHorizontal: 14,
-  },
-  suggestionName: { fontSize: 16, fontWeight: "500", color: colors.ink },
-  rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
-  pressed: { backgroundColor: "rgba(255,255,255,0.5)" },
-  editingBar: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    paddingHorizontal: 12,
-  },
-  editingText: { fontSize: 13, fontWeight: "600", color: colors.muted },
-  editingCancel: { fontSize: 13, fontWeight: "600", color: colors.accentText },
-  composer: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    gap: 8,
-    paddingLeft: 18,
-    paddingRight: 6,
-    paddingVertical: 6,
-  },
-  input: {
-    flex: 1,
-    minHeight: 40,
-    maxHeight: 140,
-    paddingTop: 10,
-    paddingBottom: 10,
-    fontSize: 16,
-    color: colors.ink,
-  },
-  send: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  sendDisabled: { opacity: 0.45, boxShadow: "none" },
-  joinBar: {
-    marginHorizontal: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    paddingLeft: 18,
-    paddingRight: 6,
-    paddingVertical: 6,
-  },
-  joinText: { flex: 1, fontSize: 14, color: colors.muted },
-  joinButton: {
-    height: 40,
-    paddingHorizontal: 18,
-    borderRadius: 20,
-    justifyContent: "center",
-  },
-  joinButtonText: { fontSize: 15, fontWeight: "600", color: colors.ink },
-});
+const useStyles = themed((colors) =>
+  StyleSheet.create({
+    flex: { flex: 1 },
+    header: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      paddingHorizontal: 16,
+      paddingBottom: 10,
+    },
+    round: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+    roundPress: { borderRadius: 22, overflow: "hidden" },
+    headerText: { flex: 1, gap: 1 },
+    title: { fontSize: 22, fontWeight: "700", color: colors.ink, letterSpacing: -0.2 },
+    kind: { fontSize: 13, color: colors.muted },
+    kindClient: { color: colors.wait, fontWeight: "600" },
+    clientNote: {
+      marginHorizontal: 16,
+      marginBottom: 6,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+    },
+    clientNoteText: { flex: 1, fontSize: 13, lineHeight: 18, color: colors.wait },
+    messages: { paddingHorizontal: 12, paddingVertical: 8 },
+    none: { paddingVertical: 40, alignItems: "center", gap: 6 },
+    older: { paddingVertical: 12 },
+    empty: { margin: 16, padding: 22, gap: 6 },
+    emptyTitle: { fontSize: 18, fontWeight: "700", color: colors.ink },
+    emptyText: { fontSize: 15, lineHeight: 22, color: colors.muted },
+    message: { flexDirection: "row", gap: 10, paddingHorizontal: 4, paddingVertical: 2 },
+    messageStart: { marginTop: 10 },
+    avatar: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      backgroundColor: colors.ink,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    avatarSpace: { width: 36 },
+    avatarText: { fontSize: 12, fontWeight: "600", color: colors.onInk },
+    avatarSmall: { width: 28, height: 28, borderRadius: 14 },
+    avatarSmallText: { fontSize: 11, fontWeight: "600", color: colors.onInk },
+    messageText: { flex: 1, gap: 2 },
+    byline: { flexDirection: "row", alignItems: "baseline", gap: 8 },
+    author: { fontSize: 15, fontWeight: "600", color: colors.ink },
+    time: { fontSize: 12, color: colors.muted },
+    body: { fontSize: 16, lineHeight: 22, color: colors.ink },
+    mention: { color: colors.ink, fontWeight: "600" },
+    edited: { fontSize: 12, color: colors.muted },
+    deleted: { fontSize: 15, fontStyle: "italic", color: colors.muted },
+    typing: { minHeight: 18, paddingHorizontal: 20, fontSize: 13, color: colors.muted },
+    error: { paddingHorizontal: 20, fontSize: 14, color: colors.bad },
+    composerWrap: { paddingHorizontal: 12, gap: 8 },
+    suggestions: { overflow: "hidden" },
+    suggestion: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      minHeight: 48,
+      paddingHorizontal: 14,
+    },
+    suggestionName: { fontSize: 16, fontWeight: "500", color: colors.ink },
+    rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
+    pressed: { backgroundColor: colors.hi(0.5) },
+    editingBar: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      paddingHorizontal: 12,
+    },
+    editingText: { fontSize: 13, fontWeight: "600", color: colors.muted },
+    editingCancel: { fontSize: 13, fontWeight: "600", color: colors.muted },
+    composer: {
+      flexDirection: "row",
+      alignItems: "flex-end",
+      gap: 8,
+      paddingLeft: 18,
+      paddingRight: 6,
+      paddingVertical: 6,
+    },
+    input: {
+      flex: 1,
+      minHeight: 40,
+      maxHeight: 140,
+      paddingTop: 10,
+      paddingBottom: 10,
+      fontSize: 16,
+      color: colors.ink,
+    },
+    send: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    sendDisabled: { opacity: 0.45, boxShadow: "none" },
+    joinBar: {
+      marginHorizontal: 12,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      paddingLeft: 18,
+      paddingRight: 6,
+      paddingVertical: 6,
+    },
+    joinText: { flex: 1, fontSize: 14, color: colors.muted },
+    joinButton: {
+      height: 40,
+      paddingHorizontal: 18,
+      borderRadius: 20,
+      justifyContent: "center",
+    },
+    joinButtonText: { fontSize: 15, fontWeight: "600", color: colors.ink },
+  }),
+);

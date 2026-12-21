@@ -6,10 +6,11 @@ import { Button } from "@/components/button";
 import { Icon } from "@/components/icon";
 import { Sheet } from "@/components/sheet";
 import { useSession } from "@/lib/session";
-import { colors } from "@/lib/theme";
+import { themed } from "@/lib/theme";
 
 /** Who is signed in, to which workspace on which instance, and the way out. */
 export default function Profile() {
+  const styles = useStyles();
   const { me, workspace, instance, signOut, client, can } = useSession();
   // What they are here: the owner flag and their roles, which say what they may do.
   const roles = [
@@ -76,6 +77,7 @@ export default function Profile() {
 }
 
 function Row({ label, value, last }: { label: string; value: string; last?: boolean }) {
+  const styles = useStyles();
   return (
     <View style={[styles.row, last ? null : styles.rule]}>
       <Text style={styles.label}>{label}</Text>
@@ -86,15 +88,17 @@ function Row({ label, value, last }: { label: string; value: string; last?: bool
   );
 }
 
-const styles = StyleSheet.create({
-  rows: {
-    borderRadius: 22,
-    borderCurve: "continuous",
-    backgroundColor: "rgba(20,20,22,0.04)",
-    paddingHorizontal: 16,
-  },
-  row: { paddingVertical: 12, gap: 2 },
-  rule: { borderBottomWidth: 1, borderBottomColor: colors.hairline },
-  label: { fontSize: 13, color: colors.muted },
-  value: { fontSize: 16, color: colors.ink },
-});
+const useStyles = themed((colors) =>
+  StyleSheet.create({
+    rows: {
+      borderRadius: 22,
+      borderCurve: "continuous",
+      backgroundColor: colors.fg(0.04),
+      paddingHorizontal: 16,
+    },
+    row: { paddingVertical: 12, gap: 2 },
+    rule: { borderBottomWidth: 1, borderBottomColor: colors.hairline },
+    label: { fontSize: 13, color: colors.muted },
+    value: { fontSize: 16, color: colors.ink },
+  }),
+);

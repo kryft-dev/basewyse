@@ -11,7 +11,7 @@ import { describeError } from "@/lib/api";
 import type { ApiClient } from "@/lib/api";
 import { useLiveQuery } from "@/lib/live-query";
 import { useSession } from "@/lib/session";
-import { colors } from "@/lib/theme";
+import { themed, usePalette } from "@/lib/theme";
 
 type LeadPage = Awaited<ReturnType<ApiClient["lead"]["get"]>>;
 type Channel = LeadPage["touches"][number]["channel"];
@@ -31,6 +31,8 @@ const channelWords = new Map<string, string>([...CHANNELS, ["other", "Other"]]);
  * with a quick way to log one. Nothing here sends anything: the rep writes from their own apps.
  */
 export default function LeadSheet() {
+  const styles = useStyles();
+  const colors = usePalette();
   const { id } = useLocalSearchParams<{ id: string }>();
   const page = useLiveQuery(useCallback((client: ApiClient) => client.lead.get({ id }), [id]));
   return (
@@ -47,6 +49,7 @@ export default function LeadSheet() {
 }
 
 function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
+  const styles = useStyles();
   return (
     <Pressable
       accessibilityRole="radio"
@@ -60,6 +63,8 @@ function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () 
 }
 
 function LeadBody({ lead, reload }: { lead: LeadPage; reload: () => void }) {
+  const styles = useStyles();
+  const colors = usePalette();
   const { api } = useSession();
   const [channel, setChannel] = useState<Channel>("email");
   const [direction, setDirection] = useState<"out" | "in">("out");
@@ -109,7 +114,9 @@ function LeadBody({ lead, reload }: { lead: LeadPage; reload: () => void }) {
             style={[styles.check, passed ? styles.checkOn : null]}
           >
             <View style={[styles.box, passed ? styles.boxOn : null]}>
-              {passed ? <Icon name="check" size={13} strokeWidth={2.6} color="#FFFFFF" /> : null}
+              {passed ? (
+                <Icon name="check" size={13} strokeWidth={2.6} color={colors.onInk} />
+              ) : null}
             </View>
             <Text style={styles.checkText}>{check.label}</Text>
           </Pressable>
@@ -196,49 +203,51 @@ function LeadBody({ lead, reload }: { lead: LeadPage; reload: () => void }) {
   );
 }
 
-const styles = StyleSheet.create({
-  meta: { fontSize: 14, color: colors.muted },
-  body: { fontSize: 15, lineHeight: 21, color: colors.ink },
-  error: { fontSize: 14, color: colors.accentText },
-  label: { fontSize: 15, fontWeight: "700", color: colors.ink, marginTop: 6 },
-  check: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 10,
-    padding: 12,
-    borderRadius: 16,
-    backgroundColor: "rgba(20,20,22,0.04)",
-  },
-  checkOn: { backgroundColor: "rgba(43,163,107,0.10)" },
-  box: {
-    width: 20,
-    height: 20,
-    borderRadius: 7,
-    borderWidth: 1.5,
-    borderColor: "rgba(20,20,22,0.3)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  boxOn: { backgroundColor: "#2BA36B", borderColor: "#2BA36B" },
-  checkText: { flex: 1, fontSize: 14, lineHeight: 20, color: colors.ink },
-  card: { gap: 6, padding: 14, borderRadius: 20, backgroundColor: "rgba(255,255,255,0.6)" },
-  cardTitle: { fontSize: 15, fontWeight: "600", color: colors.ink },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  chip: {
-    height: 36,
-    paddingHorizontal: 14,
-    borderRadius: 18,
-    justifyContent: "center",
-    backgroundColor: "rgba(20,20,22,0.05)",
-  },
-  chipOn: { backgroundColor: colors.ink },
-  chipText: { fontSize: 14, fontWeight: "600", color: colors.muted },
-  chipTextOn: { color: "#FFFFFF" },
-  touch: {
-    gap: 2,
-    paddingVertical: 8,
-    borderTopWidth: StyleSheet.hairlineWidth * 2,
-    borderTopColor: colors.hairline,
-  },
-  struck: { textDecorationLine: "line-through", color: colors.muted },
-});
+const useStyles = themed((colors) =>
+  StyleSheet.create({
+    meta: { fontSize: 14, color: colors.muted },
+    body: { fontSize: 15, lineHeight: 21, color: colors.ink },
+    error: { fontSize: 14, color: colors.bad },
+    label: { fontSize: 15, fontWeight: "700", color: colors.ink, marginTop: 6 },
+    check: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: 10,
+      padding: 12,
+      borderRadius: 16,
+      backgroundColor: colors.fg(0.04),
+    },
+    checkOn: { backgroundColor: colors.goodTint(0.1) },
+    box: {
+      width: 20,
+      height: 20,
+      borderRadius: 7,
+      borderWidth: 1.5,
+      borderColor: colors.fg(0.3),
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    boxOn: { backgroundColor: colors.ink, borderColor: colors.ink },
+    checkText: { flex: 1, fontSize: 14, lineHeight: 20, color: colors.ink },
+    card: { gap: 6, padding: 14, borderRadius: 20, backgroundColor: colors.hi(0.6) },
+    cardTitle: { fontSize: 15, fontWeight: "600", color: colors.ink },
+    chips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+    chip: {
+      height: 36,
+      paddingHorizontal: 14,
+      borderRadius: 18,
+      justifyContent: "center",
+      backgroundColor: colors.fg(0.05),
+    },
+    chipOn: { backgroundColor: colors.ink },
+    chipText: { fontSize: 14, fontWeight: "600", color: colors.muted },
+    chipTextOn: { color: colors.onInk },
+    touch: {
+      gap: 2,
+      paddingVertical: 8,
+      borderTopWidth: StyleSheet.hairlineWidth * 2,
+      borderTopColor: colors.hairline,
+    },
+    struck: { textDecorationLine: "line-through", color: colors.muted },
+  }),
+);

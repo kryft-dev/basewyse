@@ -11,12 +11,14 @@ import { channelTitle, kindWords } from "@/lib/chat";
 import { useLiveQuery } from "@/lib/live-query";
 import { useBrand } from "@/lib/brand";
 import { useSession } from "@/lib/session";
-import { colors } from "@/lib/theme";
+import { themed, usePalette } from "@/lib/theme";
 
 const loadChannels = (client: ApiClient) => client.channel.list();
 
 /** Chat: the channels the person is in, with unread counts, live over the socket. */
 export default function Chat() {
+  const styles = useStyles();
+  const colors = usePalette();
   const { api } = useSession();
   const list = useLiveQuery(loadChannels);
   const [joinError, setJoinError] = useState<string | null>(null);
@@ -80,6 +82,7 @@ export default function Chat() {
 }
 
 function Section({ title, channels }: { title: string; channels: ReadonlyArray<Channel> }) {
+  const styles = useStyles();
   if (channels.length === 0) {
     return null;
   }
@@ -96,6 +99,8 @@ function Section({ title, channels }: { title: string; channels: ReadonlyArray<C
 }
 
 function ChannelRow({ channel, first }: { channel: Channel; first: boolean }) {
+  const styles = useStyles();
+  const colors = usePalette();
   const unread = channel.unreadCount > 0;
   const { accent } = useBrand();
   const label = `${channelTitle(channel)}, ${kindWords(channel)}${unread ? `, ${channel.unreadCount} unread` : ""}${channel.mentionCount > 0 ? `, ${channel.mentionCount} mention you` : ""}`;
@@ -117,7 +122,7 @@ function ChannelRow({ channel, first }: { channel: Channel; first: boolean }) {
           <Icon
             name={channel.kind === "client" ? "person" : "chat"}
             size={18}
-            color={channel.kind === "client" ? colors.accentText : colors.ink}
+            color={channel.kind === "client" ? colors.wait : colors.ink}
           />
         )}
       </View>
@@ -146,53 +151,55 @@ function ChannelRow({ channel, first }: { channel: Channel; first: boolean }) {
   );
 }
 
-const styles = StyleSheet.create({
-  error: { fontSize: 14, color: colors.accentText },
-  empty: { padding: 22, minHeight: 80, justifyContent: "center" },
-  group: { gap: 8 },
-  groupTitle: { fontSize: 15, fontWeight: "600", color: colors.muted, paddingHorizontal: 8 },
-  list: { overflow: "hidden" },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    minHeight: 60,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-  },
-  rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
-  pressed: { backgroundColor: "rgba(255,255,255,0.5)" },
-  mark: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: "rgba(255,255,255,0.85)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  markClient: { backgroundColor: "rgba(242,84,45,0.14)" },
-  hash: { fontSize: 18, fontWeight: "700", color: colors.ink },
-  text: { flex: 1, gap: 2 },
-  name: { fontSize: 16, fontWeight: "500", color: colors.ink },
-  bold: { fontWeight: "700" },
-  muted: { flex: 1, color: colors.muted },
-  kind: { fontSize: 13, color: colors.muted },
-  kindClient: { color: colors.accentText, fontWeight: "600" },
-  badge: {
-    minWidth: 26,
-    height: 26,
-    borderRadius: 13,
-    paddingHorizontal: 8,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  badgeText: { fontSize: 13, fontWeight: "700", color: colors.ink },
-  join: {
-    height: 34,
-    paddingHorizontal: 16,
-    borderRadius: 17,
-    backgroundColor: colors.selected,
-    justifyContent: "center",
-  },
-  joinText: { fontSize: 14, fontWeight: "600", color: colors.ink },
-});
+const useStyles = themed((colors) =>
+  StyleSheet.create({
+    error: { fontSize: 14, color: colors.bad },
+    empty: { padding: 22, minHeight: 80, justifyContent: "center" },
+    group: { gap: 8 },
+    groupTitle: { fontSize: 15, fontWeight: "600", color: colors.muted, paddingHorizontal: 8 },
+    list: { overflow: "hidden" },
+    row: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      minHeight: 60,
+      paddingHorizontal: 16,
+      paddingVertical: 10,
+    },
+    rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
+    pressed: { backgroundColor: colors.hi(0.5) },
+    mark: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      backgroundColor: colors.hi(0.85),
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    markClient: { backgroundColor: colors.waitTint(0.16) },
+    hash: { fontSize: 18, fontWeight: "700", color: colors.ink },
+    text: { flex: 1, gap: 2 },
+    name: { fontSize: 16, fontWeight: "500", color: colors.ink },
+    bold: { fontWeight: "700" },
+    muted: { flex: 1, color: colors.muted },
+    kind: { fontSize: 13, color: colors.muted },
+    kindClient: { color: colors.wait, fontWeight: "600" },
+    badge: {
+      minWidth: 26,
+      height: 26,
+      borderRadius: 13,
+      paddingHorizontal: 8,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    badgeText: { fontSize: 13, fontWeight: "700", color: colors.ink },
+    join: {
+      height: 34,
+      paddingHorizontal: 16,
+      borderRadius: 17,
+      backgroundColor: colors.selected,
+      justifyContent: "center",
+    },
+    joinText: { fontSize: 14, fontWeight: "600", color: colors.ink },
+  }),
+);

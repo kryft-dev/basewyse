@@ -6,7 +6,8 @@ import { createContext, use, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useSession } from "./session";
-import { backgroundImage, colors, shadow } from "./theme";
+import { shadow, usePalette } from "./theme";
+import type { Palette } from "./theme";
 
 export interface Brand {
   name: string;
@@ -19,6 +20,8 @@ export interface BrandTheme {
   brand: Brand | null;
   /** The accent: buttons, badges, the selected tab, spinners. */
   accent: string;
+  /** Text and icons on the accent. */
+  onAccent: string;
   /** Text in the accent's hue, dark enough to read on light glass. */
   accentText: string;
   /** The glow under accent buttons. */
@@ -35,39 +38,46 @@ function rgb(hex: string): [number, number, number] {
 /** 45% accent, 55% ink: the web's `color-mix(in srgb, accent 45%, ink)`. */
 const mix = (accent: number, ink: number) => Math.round(accent * 0.45 + ink * 0.55);
 
-const BASEWYSE: BrandTheme = {
-  brand: null,
-  accent: colors.accent,
-  accentText: colors.accentText,
-  accentShadow: shadow.accent,
-  backgroundImage,
-};
-
-/** The theme for a workspace's branding, as the web portal's `accentStyle` makes it. */
-export function brandTheme(brand: Brand | null): BrandTheme {
-  const accent = brand?.accentColor;
-  if (!brand || !accent || !/^#[0-9a-f]{6}$/i.test(accent)) {
-    return { ...BASEWYSE, brand };
-  }
-  const [r, g, b] = rgb(accent);
-  const [ir, ig, ib] = rgb(colors.ink);
+/** Basewyse's own theme: ink and white, swapping in dark mode. */
+function basewyse(colors: Palette, brand: Brand | null = null): BrandTheme {
   return {
     brand,
-    accent,
-    accentText: `rgb(${mix(r, ir)},${mix(g, ig)},${mix(b, ib)})`,
-    accentShadow: `0px 10px 24px rgba(${r},${g},${b},0.35)`,
-    backgroundImage:
-      `radial-gradient(40% 50% at 12% 10%, rgba(${r},${g},${b},0.38), transparent 70%), ` +
-      `radial-gradient(45% 45% at 92% 18%, rgba(${r},${g},${b},0.22), transparent 70%), ` +
-      "radial-gradient(50% 50% at 70% 95%, rgba(120,170,230,0.35), transparent 70%)",
+    accent: colors.accent,
+    onAccent: colors.onAccent,
+    accentText: colors.ink,
+    accentShadow: shadow.accent,
+    backgroundImage: colors.backgroundImage,
   };
 }
 
-const BrandContext = createContext<BrandTheme>(BASEWYSE);
+/** The theme for a workspace's branding, as the web portal's `accentStyle` makes it. */
+export function brandTheme(brand: Brand | null, colors: Palette): BrandTheme {
+  const accent = brand?.accentColor;
+  if (!brand || !accent || !/^#[0-9a-f]{6}$/i.test(accent)) {
+    return basewyse(colors, brand);
+  }
+  const [r, g, b] = rgb(accent);
+  const [ir, ig, ib] = rgb("#141416");
+  return {
+    brand,
+    accent,
+    // The API only accepts accents that keep ink text readable on them.
+    onAccent: "#141416",
+    accentText:
+      colors.scheme === "dark" ? accent : `rgb(${mix(r, ir)},${mix(g, ig)},${mix(b, ib)})`,
+    accentShadow: `0px 10px 24px rgba(${r},${g},${b},0.35)`,
+    backgroundImage:
+      `radial-gradient(40% 50% at 12% 10%, rgba(${r},${g},${b},0.3), transparent 70%), ` +
+      colors.backgroundImage,
+  };
+}
+
+const BrandContext = createContext<BrandTheme | null>(null);
 
 /** The colours to draw with: the workspace's in the portal, Basewyse's everywhere else. */
-export function useBrand() {
-  return use(BrandContext);
+export function useBrand(): BrandTheme {
+  const colors = usePalette();
+  return use(BrandContext) ?? basewyse(colors);
 }
 
 /** Loads the active workspace's branding for a client member, and keeps Basewyse's otherwise. */
@@ -97,5 +107,10 @@ export function BrandProvider({ children }: { children: ReactNode }) {
     };
   }, [api, client, workspaceId]);
 
-  return <BrandContext value={client ? brandTheme(brand) : BASEWYSE}>{children}</BrandContext>;
+  const colors = usePalette();
+  return (
+    <BrandContext value={client ? brandTheme(brand, colors) : basewyse(colors)}>
+      {children}
+    </BrandContext>
+  );
 }

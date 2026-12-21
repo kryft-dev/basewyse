@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { describeError } from "@/lib/api";
-import { colors } from "@/lib/theme";
+import { themed } from "@/lib/theme";
 
 import { Button } from "./button";
 import { Field } from "./field";
@@ -14,6 +14,7 @@ import { Icon } from "./icon";
  * time, the address and the hash of the version signed (docs/adr/0015).
  */
 export function SignForm({ onSign }: { onSign: (typedName: string) => Promise<void> }) {
+  const styles = useStyles();
   const [name, setName] = useState("");
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -59,20 +60,22 @@ export function SignForm({ onSign }: { onSign: (typedName: string) => Promise<vo
   );
 }
 
-const styles = StyleSheet.create({
-  card: { padding: 20, gap: 14 },
-  title: { fontSize: 20, fontWeight: "700", color: colors.ink },
-  consent: { flexDirection: "row", gap: 12, alignItems: "flex-start" },
-  box: {
-    width: 24,
-    height: 24,
-    borderRadius: 8,
-    borderWidth: 1.5,
-    borderColor: colors.ink,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  boxOn: { backgroundColor: colors.ink },
-  consentText: { flex: 1, fontSize: 14, color: colors.ink, lineHeight: 20 },
-  error: { fontSize: 14, color: colors.accentText },
-});
+const useStyles = themed((colors) =>
+  StyleSheet.create({
+    card: { padding: 20, gap: 14 },
+    title: { fontSize: 20, fontWeight: "700", color: colors.ink },
+    consent: { flexDirection: "row", gap: 12, alignItems: "flex-start" },
+    box: {
+      width: 24,
+      height: 24,
+      borderRadius: 8,
+      borderWidth: 1.5,
+      borderColor: colors.ink,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    boxOn: { backgroundColor: colors.ink },
+    consentText: { flex: 1, fontSize: 14, color: colors.ink, lineHeight: 20 },
+    error: { fontSize: 14, color: colors.bad },
+  }),
+);

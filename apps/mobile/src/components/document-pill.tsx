@@ -1,23 +1,26 @@
 import { StyleSheet, Text, View } from "react-native";
 
+import { usePalette } from "@/lib/theme";
+import type { Palette } from "@/lib/theme";
+
 import { statusWords } from "@/lib/documents";
 import type { DocumentStatus } from "@/lib/documents";
-import { colors } from "@/lib/theme";
 
-const tones = {
-  draft: { backgroundColor: "rgba(20,20,22,0.07)", color: colors.ink },
-  in_review: { backgroundColor: "rgba(232,170,20,0.2)", color: "#7A5600" },
-  sent: { backgroundColor: "rgba(46,110,230,0.14)", color: "#1D4FB0" },
-  partly_signed: { backgroundColor: "rgba(46,110,230,0.14)", color: "#1D4FB0" },
-  executed: { backgroundColor: "rgba(43,163,107,0.14)", color: "#1E7A4F" },
-  superseded: { backgroundColor: "rgba(20,20,22,0.07)", color: colors.muted },
-  void: { backgroundColor: "rgba(20,20,22,0.07)", color: colors.muted },
-  expired: { backgroundColor: "rgba(20,20,22,0.07)", color: colors.muted },
-} as const satisfies Record<DocumentStatus, { backgroundColor: string; color: string }>;
+const tonesFor = (colors: Palette) =>
+  ({
+    draft: { backgroundColor: colors.fg(0.07), color: colors.ink },
+    in_review: { backgroundColor: colors.waitTint(0.2), color: colors.wait },
+    sent: { backgroundColor: colors.fg(0.07), color: colors.ink },
+    partly_signed: { backgroundColor: colors.fg(0.07), color: colors.ink },
+    executed: { backgroundColor: colors.goodTint(0.14), color: colors.good },
+    superseded: { backgroundColor: colors.fg(0.07), color: colors.muted },
+    void: { backgroundColor: colors.fg(0.07), color: colors.muted },
+    expired: { backgroundColor: colors.fg(0.07), color: colors.muted },
+  }) as const satisfies Record<DocumentStatus, { backgroundColor: string; color: string }>;
 
 /** A document's status (CONTEXT.md: Document status) as a small rounded pill. */
 export function DocumentPill({ status }: { status: DocumentStatus }) {
-  const tone = tones[status];
+  const tone = tonesFor(usePalette())[status];
   return (
     <View style={[styles.pill, { backgroundColor: tone.backgroundColor }]}>
       <Text style={[styles.text, { color: tone.color }]}>{statusWords[status]}</Text>

@@ -3,14 +3,15 @@ import { Platform } from "react-native";
 
 import { GlassTabs, staffTabs } from "@/components/glass-tabs";
 import { useSession } from "@/lib/session";
-import { colors } from "@/lib/theme";
+import { usePalette } from "@/lib/theme";
 
 /**
  * iOS: the system's native tabs, which float as Liquid Glass on iOS 26 (ADR 0013).
- * Android: our own floating glass bar with the orange New button, as in the approved mockup,
+ * Android: our own floating glass bar with the round New button,
  * because Android's native tabs are Material and ADR 0013 rejects Material.
  */
 export default function TabsLayout() {
+  const colors = usePalette();
   // Tabs follow the member's permissions: Finance for those who see every invoice, read the
   // reports, or claim expenses.
   const { can } = useSession();

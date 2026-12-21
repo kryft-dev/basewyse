@@ -15,22 +15,22 @@ Everything is in [final/](final/). Use the SVGs wherever you can; the PNGs are f
 | `svg/basewyse-by-kryft-{ink,white}.svg`                    | Marketing that names the maker                                      |
 | `svg/favicon.svg`, `png/favicon.ico`                       | Browser tabs. The SVG turns white in dark mode.                     |
 | `png/app-icon-{180,192,512,1024}.png`                      | Apple touch icon, web app manifest and store listings               |
-| `png/android-foreground.png`, `png/android-monochrome.png` | Android adaptive and themed icons, on an `#F2542D` background       |
+| `png/android-foreground.png`, `png/android-monochrome.png` | Android adaptive and themed icons, on an ink `#141416` background   |
 | `png/splash-icon.png`, `png/splash-icon-dark.png`          | Phone app splash screen, light and dark                             |
 
 The web apps carry copies in `apps/*/public`, and the phone app in `apps/mobile/assets/images`. Regenerate those copies from `final/` rather than editing them.
 
 ## Colour
 
-| Name   | Hex       | Use                                                                  |
-| ------ | --------- | -------------------------------------------------------------------- |
-| Ink    | `#141416` | The logo on light grounds                                            |
-| Paper  | `#F6F5F1` | The light ground the logo is designed on                             |
-| Accent | `#F2542D` | App icon field. Never the colour of the logo itself on a white page. |
-| White  | `#FFFFFF` | The logo on dark grounds                                             |
-| Black  | `#000000` | One-colour print, foil and etching                                   |
+| Name   | Hex       | Use                                                                                         |
+| ------ | --------- | ------------------------------------------------------------------------------------------- |
+| Ink    | `#141416` | The logo on light grounds                                                                   |
+| Paper  | `#F6F5F1` | The light ground the logo is designed on                                                    |
+| Accent | `#F2542D` | Retired from the app and its icon on 2026-12-05. Still on the marketing site until decided. |
+| White  | `#FFFFFF` | The logo on dark grounds                                                                    |
+| Black  | `#000000` | One-colour print, foil and etching                                                          |
 
-The logo is always one colour: ink, white or black. The accent appears as the field behind the symbol, never split across parts of it.
+The logo is always one colour: ink, white or black. The app icon is a white symbol on an ink field, in light and dark ([the decision](../../docs/decisions/2026-12-05-glass-mono-look.md)). A field is always one flat colour behind the whole symbol, never split across parts of it.
 
 ## Rules
 

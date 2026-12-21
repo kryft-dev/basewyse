@@ -111,6 +111,10 @@
 
 /* Dark: the same layers, lit from inside. Dashboard tints are brighter than the canvas's first
    guesses so each dashboard is still recognisable from the edge of the screen. */
+:root[data-theme="dark"] .bw-lockup {
+  content: url("/basewyse-lockup-white.svg");
+}
+
 :root[data-theme="dark"] {
   color-scheme: dark;
   --color-ground: #0e0e11;
