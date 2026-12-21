@@ -114,8 +114,8 @@ function InvitePage() {
       void invite.refetch();
       return;
     }
-    // Client members land in the portal, everyone else in their Inbox.
-    await navigate({ to: "/", replace: true });
+    const joined = z.object({ client: z.boolean() }).parse(await response.json());
+    window.location.replace(joined.client ? "/portal" : "/inbox");
   };
 
   return (

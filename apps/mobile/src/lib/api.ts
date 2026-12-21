@@ -7,6 +7,7 @@ import type { AuthClient } from "./auth";
 export type { ApiClient };
 export type Me = Awaited<ReturnType<ApiClient["me"]>>;
 export type Workspace = Awaited<ReturnType<ApiClient["workspace"]["list"]>>[number];
+export type PendingInvitation = Awaited<ReturnType<ApiClient["invitation"]["pending"]>>[number];
 export type InboxItem = Awaited<ReturnType<ApiClient["inbox"]["list"]>>["items"][number];
 export type MentionItem = Awaited<ReturnType<ApiClient["inbox"]["list"]>>["mentions"][number];
 export type ChannelList = Awaited<ReturnType<ApiClient["channel"]["list"]>>;

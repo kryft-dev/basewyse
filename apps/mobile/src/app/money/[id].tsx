@@ -6,12 +6,14 @@ import { Button } from "@/components/button";
 import { Glass } from "@/components/glass";
 import { Icon } from "@/components/icon";
 import { InvoicePill } from "@/components/invoice-pill";
+import { confirmInvoiceSend } from "@/components/invoice-send-confirmation";
 import { PrintButton } from "@/components/print-button";
 import { Screen } from "@/components/screen";
 import { when } from "@/components/task-row";
 import { describeError } from "@/lib/api";
 import type { ApiClient } from "@/lib/api";
 import { formatDay } from "@/lib/deals";
+import { createInvoiceAction, invoiceReview, sendReviewedInvoice } from "@/lib/invoice-send";
 import { useLiveQuery } from "@/lib/live-query";
 import { formatAmount, invoiceLabel, methodWords } from "@/lib/money";
 import type { InvoicePage } from "@/lib/money";
@@ -22,7 +24,7 @@ import { themed, usePalette } from "@/lib/theme";
 export default function InvoiceScreen() {
   const styles = useStyles();
   const colors = usePalette();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, sendFailed } = useLocalSearchParams<{ id: string; sendFailed?: string }>();
   const page = useLiveQuery(useCallback((api: ApiClient) => api.invoice.get({ id }), [id]));
   const invoice = page.data;
 
@@ -36,7 +38,7 @@ export default function InvoiceScreen() {
     >
       {page.error ? <Text style={styles.error}>{page.error}</Text> : null}
       {invoice ? (
-        <Details invoice={invoice} />
+        <Details invoice={invoice} reload={page.reload} sendFailed={sendFailed === "1"} />
       ) : (
         <Glass radius={28} style={styles.loading}>
           <ActivityIndicator color={colors.accent} />
@@ -46,7 +48,15 @@ export default function InvoiceScreen() {
   );
 }
 
-function Details({ invoice }: { invoice: InvoicePage }) {
+function Details({
+  invoice,
+  reload,
+  sendFailed,
+}: {
+  invoice: InvoicePage;
+  reload: () => void;
+  sendFailed: boolean;
+}) {
   const styles = useStyles();
   const colors = usePalette();
   const { api, can } = useSession();
@@ -84,7 +94,9 @@ function Details({ invoice }: { invoice: InvoicePage }) {
           onPress={() => router.push({ pathname: "/money/pay", params: { id: invoice.id } })}
         />
       ) : null}
-      {invoice.state === "draft" && can("invoice.send") ? <SendDraft invoice={invoice} /> : null}
+      {invoice.state === "draft" && can("invoice.send") ? (
+        <SendDraft key={invoice.id} invoice={invoice} reload={reload} sendFailed={sendFailed} />
+      ) : null}
       {invoice.voidReason ? <Text style={styles.meta}>Voided: {invoice.voidReason}</Text> : null}
 
       <View style={styles.group}>
@@ -134,23 +146,40 @@ function Details({ invoice }: { invoice: InvoicePage }) {
   );
 }
 
-/** Sends a draft as it is: it takes the next number and goes to the client's portal. No email yet. */
-function SendDraft({ invoice }: { invoice: InvoicePage }) {
+function SendDraft({
+  invoice,
+  reload,
+  sendFailed,
+}: {
+  invoice: InvoicePage;
+  reload: () => void;
+  sendFailed: boolean;
+}) {
   const styles = useStyles();
   const { api } = useSession();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(
+    sendFailed ? "The send could not be confirmed. Review the draft and try again." : null,
+  );
+  const [run] = useState(createInvoiceAction);
   const send = async () => {
     if (!api) {
       return;
     }
-    setBusy(true);
-    setError(null);
+    const review = invoiceReview(invoice);
     try {
-      await api.invoice.send({ id: invoice.id });
+      await run(
+        async () => {
+          setBusy(true);
+          setError(null);
+          await sendReviewedInvoice(api.invoice, invoice.id, review);
+          reload();
+        },
+        () => confirmInvoiceSend(review),
+      );
     } catch (error_) {
+      reload();
       setError(describeError(error_));
-    } finally {
       setBusy(false);
     }
   };
@@ -163,10 +192,11 @@ function SendDraft({ invoice }: { invoice: InvoicePage }) {
         icon={<Icon name="arrow" size={20} />}
         onPress={() => void send()}
       />
-      <Text style={styles.meta}>
-        {error ??
-          "A draft. Send it as it is, or change it on the web first. Sending gives it the next number and shows it in the client\u2019s portal. No email is sent yet."}
-      </Text>
+      {error ? (
+        <Text style={styles.error} accessibilityLiveRegion="polite">
+          {error}
+        </Text>
+      ) : null}
     </>
   );
 }

@@ -1,18 +1,24 @@
+import { ORPCError } from "@orpc/client";
 import { parse, useLinkingURL } from "expo-linking";
 import { createContext, use, useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { createApi, describeError, isUnauthorized } from "./api";
-import type { ApiClient, Me, Workspace } from "./api";
+import type { ApiClient, Me, PendingInvitation, Workspace } from "./api";
 import { createAuth, SIGN_IN_CALLBACK } from "./auth";
 import type { AuthClient } from "./auth";
 import { loadInstance, saveInstance } from "./instance";
 
 /**
- * Where the person is: still loading, signed out, signed in without a workspace, in a workspace,
- * or signed in but unable to reach the instance.
+ * Where the person is in sign-in, invitation review, or a workspace.
  */
-export type SessionStatus = "loading" | "signed-out" | "no-workspace" | "ready" | "unreachable";
+export type SessionStatus =
+  | "loading"
+  | "signed-out"
+  | "invitations"
+  | "no-workspace"
+  | "ready"
+  | "unreachable";
 
 interface Connection {
   instance: string;
@@ -25,6 +31,7 @@ interface SessionValue {
   instance: string | null;
   me: Me | null;
   workspace: Workspace | null;
+  invitations: Array<PendingInvitation>;
   /** A client member in the active workspace, who gets the portal instead of the agency's tabs. */
   client: boolean;
   /**
@@ -39,6 +46,8 @@ interface SessionValue {
   api: ApiClient | null;
   getCookie: () => Promise<string>;
   requestLink: (instance: string, email: string) => Promise<void>;
+  acceptInvitation: (id: string) => Promise<void>;
+  skipInvitations: () => Promise<void>;
   createWorkspace: (name: string) => Promise<void>;
   signOut: () => Promise<void>;
   reload: () => Promise<void>;
@@ -70,9 +79,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [connection, setConnection] = useState<Connection | null>(null);
   const [me, setMe] = useState<Me | null>(null);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const [invitations, setInvitations] = useState<Array<PendingInvitation>>([]);
   const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const connectionRef = useRef<Connection | null>(null);
+  // Invitation review happens once on startup or sign-in, before opening a workspace.
+  const reviewedInvitations = useRef(false);
+  const loadVersion = useRef(0);
   const spentTokens = useRef(new Set<string>());
   /** Set once a sign-in link takes over, so the start-up check cannot overwrite its result. */
   const linkTookOver = useRef(false);
@@ -84,30 +97,78 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const auth = createAuth(instance);
     const next = { instance, auth, api: createApi(instance, auth) };
     connectionRef.current = next;
+    reviewedInvitations.current = false;
     setConnection(next);
     return next;
   }, []);
 
   /** Asks the instance who is signed in and settles on a workspace. */
-  const load = useCallback(async (current: Connection) => {
+  const load = useCallback(async (current: Connection, acceptedWorkspaceId?: string) => {
+    const version = ++loadVersion.current;
+    const isCurrent = () => version === loadVersion.current && connectionRef.current === current;
+
     try {
-      const who = await current.api.me();
-      setMe(who);
+      let who = await current.api.me();
+      if (!reviewedInvitations.current) {
+        const pending = await current.api.invitation.pending().catch((error_: unknown) => {
+          if (error_ instanceof ORPCError && error_.code === "NOT_FOUND") {
+            throw new ORPCError("NOT_FOUND", {
+              cause: error_,
+              message: "Ask your Basewyse administrator to update the server, then try again.",
+            });
+          }
+          throw error_;
+        });
+        if (!isCurrent()) {
+          return;
+        }
+        if (pending.length) {
+          setMe(who);
+          setWorkspace(null);
+          setInvitations(pending);
+          setError(null);
+          setStatus("invitations");
+          return;
+        }
+        reviewedInvitations.current = true;
+      }
       const workspaces = await current.api.workspace.list();
-      let active = workspaces.find((item) => item.id === who.activeWorkspaceId) ?? null;
-      if (!active && workspaces.length > 0) {
-        active = workspaces[0];
+      if (!isCurrent()) {
+        return;
+      }
+      const active =
+        workspaces.find((item) => item.id === (acceptedWorkspaceId ?? who.activeWorkspaceId)) ??
+        workspaces[0] ??
+        null;
+      if (acceptedWorkspaceId && active?.id !== acceptedWorkspaceId) {
+        throw new Error("Could not open the invited workspace.");
+      }
+      if (active && active.id !== who.activeWorkspaceId) {
         await current.api.workspace.setActive({ workspaceId: active.id });
         // `me` names the membership in the active workspace, which has just changed.
-        setMe(await current.api.me());
+        who = await current.api.me();
       }
+      if (!isCurrent()) {
+        return;
+      }
+      setMe(who);
       setWorkspace(active);
+      setInvitations([]);
       setError(null);
       setStatus(active ? "ready" : "no-workspace");
     } catch (error_) {
+      if (!isCurrent()) {
+        return;
+      }
+      if (acceptedWorkspaceId && !isUnauthorized(error_)) {
+        // Keep the invitation screen available so the same accept can retry activation.
+        throw error_;
+      }
+      setMe(null);
+      setWorkspace(null);
+      setInvitations([]);
       if (isUnauthorized(error_)) {
-        setMe(null);
-        setWorkspace(null);
+        reviewedInvitations.current = false;
         setStatus("signed-out");
       } else {
         setError(describeError(error_));
@@ -154,6 +215,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
     spentTokens.current.add(token);
     linkTookOver.current = true;
+    loadVersion.current++;
     void (async () => {
       const instance = connectionRef.current?.instance ?? (await loadInstance());
       if (!instance) {
@@ -176,6 +238,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setStatus((previous) => (previous === "loading" ? "signed-out" : previous));
         return;
       }
+      reviewedInvitations.current = false;
       await load(current);
       setVerifying(false);
     })();
@@ -213,7 +276,32 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [load],
   );
 
+  const skipInvitations = useCallback(async () => {
+    const current = connectionRef.current;
+    if (current) {
+      reviewedInvitations.current = true;
+      await load(current);
+    }
+  }, [load]);
+
+  const acceptInvitation = useCallback(
+    async (id: string) => {
+      const current = connectionRef.current;
+      if (current) {
+        const version = loadVersion.current;
+        const accepted = await current.api.invitation.accept({ id });
+        if (connectionRef.current !== current || version !== loadVersion.current) {
+          throw new Error("Sign-in changed while accepting the invitation.");
+        }
+        reviewedInvitations.current = true;
+        await load(current, accepted.workspaceId);
+      }
+    },
+    [load],
+  );
+
   const signOut = useCallback(async () => {
+    loadVersion.current++;
     const current = connectionRef.current;
     if (current) {
       // Clears the stored cookie even when the instance cannot be reached.
@@ -221,6 +309,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
     setMe(null);
     setWorkspace(null);
+    setInvitations([]);
+    reviewedInvitations.current = false;
     setError(null);
     setStatus("signed-out");
   }, []);
@@ -237,6 +327,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         instance: connection?.instance ?? null,
         me,
         workspace,
+        invitations,
         client: workspace?.client ?? false,
         can: (permission) => me?.membership?.permissions.includes(permission) ?? false,
         verifying,
@@ -244,6 +335,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         api: connection?.api ?? null,
         getCookie,
         requestLink,
+        acceptInvitation,
+        skipInvitations,
         createWorkspace,
         signOut,
         reload,

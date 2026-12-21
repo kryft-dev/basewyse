@@ -24,7 +24,9 @@ export interface AccessCache {
 /** How long a cached entry lives even if nothing forgets it. */
 const CACHE_SECONDS = 600;
 
-const key = (workspaceId: string) => `access:${workspaceId}`;
+// Bump the key version when a migration changes stored permissions, so the next request
+// reads the migrated database even if a previous release left the workspace's cache warm.
+const key = (workspaceId: string) => `access:v2:${workspaceId}`;
 
 /** The cache in Valkey: one hash per workspace, one field per member. */
 export function valkeyAccessCache(redis: Redis): AccessCache {

@@ -27,7 +27,7 @@ const overlay = {
 
 function RootStack() {
   const colors = usePalette();
-  const { status, workspace, client } = useSession();
+  const { status, workspace, client, me } = useSession();
 
   useEffect(() => {
     if (status !== "loading") {
@@ -40,7 +40,7 @@ function RootStack() {
   }
 
   return (
-    <InboxProvider key={workspace?.id ?? "none"}>
+    <InboxProvider key={`${me?.user.id ?? "none"}:${workspace?.id ?? "none"}`}>
       <BrandProvider>
         <Stack
           screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.ground } }}
@@ -51,6 +51,9 @@ function RootStack() {
           <Stack.Protected guard={status === "unreachable"}>
             <Stack.Screen name="unreachable" />
           </Stack.Protected>
+          <Stack.Protected guard={status === "invitations"}>
+            <Stack.Screen name="invitations" />
+          </Stack.Protected>
           <Stack.Protected guard={status === "no-workspace"}>
             <Stack.Screen name="workspace" />
           </Stack.Protected>
@@ -58,16 +61,15 @@ function RootStack() {
           <Stack.Protected guard={status === "ready" && client}>
             <Stack.Screen name="portal" />
             <Stack.Screen name="invoices/[id]" />
-          </Stack.Protected>
-          <Stack.Protected guard={status === "ready"}>
-            <Stack.Screen name="profile" options={overlay} />
-            <Stack.Screen name="channels/[id]" />
+            <Stack.Screen name="sign/[id]" />
           </Stack.Protected>
           <Stack.Protected guard={status === "ready" && !client}>
             <Stack.Screen name="(tabs)" />
             <Stack.Screen name="new-task" options={overlay} />
             <Stack.Screen name="projects/index" />
             <Stack.Screen name="projects/[id]" />
+            <Stack.Screen name="documents/index" />
+            <Stack.Screen name="documents/[id]" />
             <Stack.Screen name="pipeline/index" />
             <Stack.Screen name="sales/index" />
             <Stack.Screen name="sales/leads/[id]" options={overlay} />
@@ -75,6 +77,10 @@ function RootStack() {
             <Stack.Screen name="money/new" />
             <Stack.Screen name="money/[id]" />
             <Stack.Screen name="money/pay" options={overlay} />
+          </Stack.Protected>
+          <Stack.Protected guard={status === "ready"}>
+            <Stack.Screen name="profile" options={overlay} />
+            <Stack.Screen name="channels/[id]" />
           </Stack.Protected>
         </Stack>
       </BrandProvider>

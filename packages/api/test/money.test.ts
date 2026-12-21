@@ -221,6 +221,51 @@ describe("invoices", () => {
     expect(summary.paidThisMonth).toEqual([]);
   });
 
+  it("reuses a retried draft creation for the same caller and details", async () => {
+    const { owner, oro, admin } = await books();
+    const another = await books();
+    const requestId = crypto.randomUUID();
+    const input = { requestId, companyId: oro.id, issuedOn: day(0), dueOn: day(14), lines };
+    const [first, retried] = await Promise.all([
+      owner.invoice.create(input),
+      owner.invoice.create({ ...input, requestId: requestId.toUpperCase() }),
+    ]);
+    expect(first).toMatchObject({ state: "draft", number: null });
+    expect(first.id).not.toBe(requestId);
+    expect(retried).toEqual(first);
+    expect((await owner.invoice.list()).invoices).toHaveLength(1);
+    expect(await errorCode(owner.invoice.create({ ...input, lines: [lines[0]] }))).toBe("CONFLICT");
+    const adminDraft = await admin.api.invoice.create(input);
+    const otherDraft = await another.owner.invoice.create({ ...input, companyId: another.oro.id });
+    expect(new Set([first.id, adminDraft.id, otherDraft.id]).size).toBe(3);
+    expect(await errorCode(another.owner.invoice.get({ id: first.id }))).toBe("NOT_FOUND");
+    expect(await owner.invoice.get({ id: first.id })).toEqual(first);
+  });
+
+  it("rejects stale review details and numbers the retried draft once", async () => {
+    const { owner, oro } = await books();
+    const other = await owner.company.create({ name: "Other client" });
+    const { id } = await owner.invoice.create({ companyId: oro.id, lines });
+    const reviewed = { companyId: oro.id, currency: "USD", totalMinor: 20_000 };
+    for (const changed of [{ companyId: other.id }, { currency: "EUR" }, { totalMinor: 19_999 }]) {
+      expect(
+        await errorCode(owner.invoice.send({ id, reviewed: { ...reviewed, ...changed } })),
+      ).toBe("CONFLICT");
+    }
+    expect(await owner.invoice.get({ id })).toMatchObject({ state: "draft", number: null });
+    const [sent, repeated] = await Promise.allSettled([
+      owner.invoice.send({ id, reviewed }),
+      owner.invoice.send({ id, reviewed }),
+    ]);
+    expect([sent.status, repeated.status].sort()).toEqual(["fulfilled", "rejected"]);
+    const issued = await owner.invoice.get({ id });
+    expect(issued).toMatchObject({ state: "sent", number: 1 });
+    expect(issued.entries).toHaveLength(1);
+    expect((await owner.invoice.list()).invoices).toHaveLength(1);
+    const next = await owner.invoice.create({ companyId: oro.id, lines });
+    expect((await owner.invoice.send({ id: next.id })).number).toBe(2);
+  });
+
   it("takes partial payments, never more than is owed, and ends paid", async () => {
     const { owner, oro } = await books();
     const { id } = await owner.invoice.create({ companyId: oro.id, lines });

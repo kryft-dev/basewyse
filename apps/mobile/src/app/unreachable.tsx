@@ -8,7 +8,7 @@ import { Glass } from "@/components/glass";
 import { useSession } from "@/lib/session";
 import { themed } from "@/lib/theme";
 
-/** Signed in, but the instance cannot be reached right now. */
+/** The app could not finish loading the signed-in account. */
 export default function Unreachable() {
   const styles = useStyles();
   const { error, instance, reload, signOut } = useSession();
@@ -18,7 +18,7 @@ export default function Unreachable() {
       <SafeAreaView style={styles.page}>
         <Glass radius={32} style={styles.card}>
           <Text style={styles.title} accessibilityRole="header">
-            Can’t reach Basewyse
+            Couldn’t open Basewyse
           </Text>
           <Text style={styles.lead}>
             {error ?? "Something went wrong."} {instance ? `(${instance})` : ""}

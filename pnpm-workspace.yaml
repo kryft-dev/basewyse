@@ -24,6 +24,7 @@ catalog:
   better-auth: ^1.7.29
   drizzle-kit: ^0.31.11
   drizzle-orm: ^0.45.4
+  expo-crypto: ~58.0.9
   ioredis: ^6.1.1
   nodemailer: ^10.6.3
   postgres: ^4.2.0

@@ -26,6 +26,10 @@ Ask for a link in the app, then find it in Mailpit at http://localhost:58025. Th
 adb shell am start -a android.intent.action.VIEW -d "basewyse://sign-in?token=<token from the email>"
 ```
 
+After sign-in, an invitation sent to that email address appears in **Your invitations**. Accept it to open the client portal or the team workspace.
+
+For self-hosted installations, update the Basewyse server before updating phones to this release. The phone app checks for pending invitations during sign-in and uses the updated server to retry acceptance if the connection drops. If the app asks you to update the server, have the installation administrator follow the [server upgrade steps](../../README.md#upgrade), then tap **Try again**.
+
 ## Layout
 
 ```

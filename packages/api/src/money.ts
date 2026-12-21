@@ -17,6 +17,8 @@
 //   was booked at, and the difference to exchange gains and losses.
 // - Voiding a sent invoice posts the exact reverse of its sending entry, pointing back at it.
 // Paid, partly paid, what is owed and every figure on the Money screen are read from the ledger.
+import { createHash } from "node:crypto";
+
 import type { Transaction } from "@basewyse/db";
 import {
   company,
@@ -176,6 +178,22 @@ const InvoicePage = InvoiceSummary.extend({
 export type InvoicePage = z.infer<typeof InvoicePage>;
 
 const Notes = z.string().trim().max(5000);
+
+const CreateInvoice = z.object({
+  /** A retry identifier scoped to the current workspace and member. */
+  requestId: z.uuid().optional(),
+  companyId: z.uuid(),
+  projectId: z.uuid().nullable().optional(),
+  /** The deal it bills: its owner earns commission on what is paid against it. */
+  dealId: z.uuid().nullable().optional(),
+  currency: Currency.default("USD"),
+  issuedOn: Day.nullable().optional(),
+  dueOn: Day.nullable().optional(),
+  notes: Notes.optional(),
+  /** Paid ahead of the work: booked as a liability if the workspace says so. */
+  advance: z.boolean().optional(),
+  lines: z.array(LineInput).max(200).default([]),
+});
 
 // ---------------------------------------------------------------------------------------------
 // Posting (ledger.ts values every line in base and balances it there)
@@ -643,6 +661,70 @@ async function setLines(
   await tx.update(invoice).set({ totalMinor: total }).where(eq(invoice.id, invoiceId));
 }
 
+/** A UUIDv8 in the caller's scope, distinct from the randomly generated invoice UUIDs. */
+function invoiceIdForRequest(caller: Caller, requestId: string) {
+  const digest = createHash("sha256")
+    .update(
+      `invoice.create:${caller.workspaceId}:${caller.membership.id}:${requestId.toLowerCase()}`,
+    )
+    .digest();
+  digest[6] = (digest[6] & 0x0f) | 0x80;
+  digest[8] = (digest[8] & 0x3f) | 0x80;
+  const hex = digest.subarray(0, 16).toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/** A replay can recover only the caller's own invoice with the same details. */
+async function matchesDraft(
+  tx: Transaction,
+  caller: Caller,
+  id: string,
+  input: z.infer<typeof CreateInvoice>,
+) {
+  const [row] = await tx
+    .select()
+    .from(invoice)
+    .where(
+      and(
+        eq(invoice.id, id),
+        eq(invoice.workspaceId, caller.workspaceId),
+        eq(invoice.createdById, caller.membership.id),
+      ),
+    )
+    .for("update");
+  if (
+    !row ||
+    row.companyId !== input.companyId ||
+    row.projectId !== (input.projectId ?? null) ||
+    row.dealId !== (input.dealId ?? null) ||
+    row.currency !== input.currency ||
+    row.issuedOn !== (input.issuedOn ?? null) ||
+    row.dueOn !== (input.dueOn ?? null) ||
+    row.notes !== (input.notes ?? "") ||
+    row.advance !== (input.advance ?? false)
+  ) {
+    return false;
+  }
+  const existing = await tx
+    .select({
+      description: invoiceLine.description,
+      quantity: invoiceLine.quantity,
+      unitPriceMinor: invoiceLine.unitPriceMinor,
+    })
+    .from(invoiceLine)
+    .where(eq(invoiceLine.invoiceId, id))
+    .orderBy(asc(invoiceLine.position));
+  return (
+    existing.length === input.lines.length &&
+    existing.every(
+      (line, index) =>
+        line.description === input.lines[index].description &&
+        line.quantity === Math.round(input.lines[index].quantity * 100) / 100 &&
+        line.unitPriceMinor === input.lines[index].unitPriceMinor,
+    )
+  );
+}
+
 /**
  * The team members who hear about an invoice (docs/api.md): everyone with invoice.view.all, and the
  * members of its project with invoice.view.project.
@@ -835,30 +917,18 @@ export const invoiceProcedures = {
   /** Starts a draft invoice for a company, optionally on one of its projects. */
   create: moneyStep("invoice.create")
     .route({ method: "POST", path: "/invoices", summary: "Start a draft invoice" })
-    .input(
-      z.object({
-        companyId: z.uuid(),
-        projectId: z.uuid().nullable().optional(),
-        /** The deal it bills: its owner earns commission on what is paid against it. */
-        dealId: z.uuid().nullable().optional(),
-        currency: Currency.default("USD"),
-        issuedOn: Day.nullable().optional(),
-        dueOn: Day.nullable().optional(),
-        notes: Notes.optional(),
-        /** Paid ahead of the work: booked as a liability if the workspace says so. */
-        advance: z.boolean().optional(),
-        lines: z.array(LineInput).max(200).default([]),
-      }),
-    )
+    .input(CreateInvoice)
     .output(InvoicePage)
     .handler(({ input, context }) =>
       changeInvoice(context, async (tx) => {
         checkDates(input.issuedOn ?? null, input.dueOn ?? null);
         await checkCompanyAndProject(tx, context, input.companyId, input.projectId ?? null);
         await checkDeal(context, input.companyId, input.dealId ?? null);
+        const id = input.requestId ? invoiceIdForRequest(context, input.requestId) : undefined;
         const [row] = await tx
           .insert(invoice)
           .values({
+            id,
             workspaceId: context.workspaceId,
             companyId: input.companyId,
             projectId: input.projectId ?? null,
@@ -870,7 +940,16 @@ export const invoiceProcedures = {
             advance: input.advance ?? false,
             createdById: context.membership.id,
           })
+          .onConflictDoNothing({ target: invoice.id })
           .returning({ id: invoice.id });
+        if (!row) {
+          if (id && (await matchesDraft(tx, context, id, input))) {
+            return id;
+          }
+          throw new ORPCError("CONFLICT", {
+            message: "This draft could not be reused. Open Money to check the invoice list.",
+          });
+        }
         await setLines(tx, context, row.id, input.lines);
         return row.id;
       }),
@@ -926,13 +1005,34 @@ export const invoiceProcedures = {
    */
   send: moneyStep("invoice.send")
     .route({ method: "POST", path: "/invoices/{id}/send", summary: "Send an invoice" })
-    .input(z.object({ id: z.uuid(), issuedOn: Day.optional(), dueOn: Day.optional() }))
+    .input(
+      z.object({
+        id: z.uuid(),
+        issuedOn: Day.optional(),
+        dueOn: Day.optional(),
+        /** The details that the caller reviewed before confirming the send. */
+        reviewed: z
+          .object({ companyId: z.uuid(), currency: Currency, totalMinor: z.number().int().min(0) })
+          .optional(),
+      }),
+    )
     .output(InvoicePage)
     .handler(({ input, context }) =>
       changeInvoice(context, async (tx) => {
         const row = await lockInvoice(tx, input.id);
         if (row.status !== "draft") {
           throw new ORPCError("CONFLICT", { message: "This invoice was already sent or voided." });
+        }
+        const { reviewed } = input;
+        if (
+          reviewed &&
+          (row.companyId !== reviewed.companyId ||
+            row.currency !== reviewed.currency ||
+            row.totalMinor !== reviewed.totalMinor)
+        ) {
+          throw new ORPCError("CONFLICT", {
+            message: "The invoice changed. Review the current details before sending it.",
+          });
         }
         if (row.totalMinor <= 0) {
           throw new ORPCError("BAD_REQUEST", {

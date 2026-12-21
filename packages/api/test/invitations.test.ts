@@ -1,8 +1,8 @@
-// Invites (CONTEXT.md, Invite): sending, accepting through the emailed link, resending, cancelling,
-// and bringing a removed member back with their history (ADR 0002).
+// Invites (CONTEXT.md, Invite): sending, accepting through ordinary sign-in or the emailed link,
+// resending, cancelling, and bringing a removed member back with their history (ADR 0002).
 import { invitation, membership, task } from "@basewyse/db/schema";
 import { eq } from "drizzle-orm";
-import { afterAll, describe, expect, it } from "vite-plus/test";
+import { afterAll, describe, expect, it, vi } from "vite-plus/test";
 
 import {
   agency,
@@ -13,6 +13,7 @@ import {
   errorCode,
   events,
   invites,
+  newSession,
   presetIds,
   roleNames,
 } from "./harness.ts";
@@ -266,6 +267,229 @@ describe("invites", () => {
     }
     expect(codes.filter((code) => code === "no error")).toHaveLength(50);
     expect(codes.at(-1)).toBe("TOO_MANY_REQUESTS");
+  });
+});
+
+describe("invites after ordinary sign-in", () => {
+  it("offers a matching client invitation before setup and grants access only on acceptance", async () => {
+    const { owner, ws } = await agency("Oro Studio");
+    const company = await owner.company.create({ name: "Oro Coffee" });
+    const session = await newSession("client");
+    const api = clientFor(session.headers);
+    const sent = await owner.invitation.create({
+      email: session.user.email.toUpperCase(),
+      roleIds: await presetIds(owner, "client"),
+      companyId: company.id,
+    });
+
+    expect(await api.invitation.pending()).toEqual([
+      {
+        id: sent.id,
+        client: true,
+        roles: ["Client contributor"],
+        company: company.name,
+        workspace: { name: ws.name, logo: null, accentColor: null },
+      },
+    ]);
+    expect(await api.workspace.list()).toEqual([]);
+    expect((await api.me()).activeWorkspaceId).toBeNull();
+    expect(await errorCode(api.portal.home())).toBe("PRECONDITION_FAILED");
+
+    expect(await api.invitation.accept({ id: sent.id })).toEqual({
+      workspaceId: ws.id,
+      client: true,
+    });
+    expect(await api.me()).toMatchObject({
+      user: { id: session.user.id },
+      activeWorkspaceId: ws.id,
+      membership: { client: true, companyId: company.id },
+    });
+    expect((await api.portal.home()).company).toEqual({ id: company.id, name: company.name });
+    expect(await errorCode(api.inbox.list())).toBe("FORBIDDEN");
+    expect(await api.invitation.pending()).toEqual([]);
+    expect(await statusOf(accept(tokenFor(session.user.email)))).toBe("NOT_FOUND");
+  });
+
+  it("never discloses another address's invitations or trusts an unverified account", async () => {
+    const { owner } = await agency();
+    const recipient = await newSession("recipient");
+    const stranger = clientFor((await newSession("stranger")).headers);
+    const unverifiedEmail = address("unverified");
+    const ctx = await auth.$context;
+    const unverifiedUser = await ctx.internalAdapter.createUser(
+      { email: unverifiedEmail, name: "Unverified", emailVerified: false },
+      { method: "magic-link" },
+    );
+    const { token } = await ctx.internalAdapter.createSession(unverifiedUser.id);
+    const unverified = clientFor(new Headers({ authorization: `Bearer ${token}` }));
+    const roleIds = await presetIds(owner, "staff");
+    const sent = await owner.invitation.create({ email: recipient.user.email, roleIds });
+    const unverifiedInvite = await owner.invitation.create({ email: unverifiedEmail, roleIds });
+    const anonymous = clientFor(new Headers());
+
+    expect(await errorCode(anonymous.invitation.pending())).toBe("UNAUTHORIZED");
+    expect(await errorCode(anonymous.invitation.accept({ id: sent.id }))).toBe("UNAUTHORIZED");
+    expect(await stranger.invitation.pending()).toEqual([]);
+    expect(await errorCode(stranger.invitation.accept({ id: sent.id }))).toBe("NOT_FOUND");
+    expect(await unverified.invitation.pending()).toEqual([]);
+    expect(await errorCode(unverified.invitation.accept({ id: unverifiedInvite.id }))).toBe(
+      "FORBIDDEN",
+    );
+
+    const eligible = clientFor(recipient.headers);
+    expect((await eligible.invitation.pending()).map((one) => one.id)).toEqual([sent.id]);
+  });
+
+  it("rechecks expiration, cancellation, and the sender's access when accepting an offer", async () => {
+    const canceled = await agency("Canceled invitation");
+    const expired = await agency("Expired invitation");
+    const demoted = await agency("Demoted sender");
+    const removed = await agency("Removed sender");
+    const demotedSender = await demoted.join("sender", "admin");
+    const removedSender = await removed.join("sender", "admin");
+    const { user, headers } = await newSession("recipient");
+    const api = clientFor(headers);
+    const send = async (sender: typeof api) =>
+      sender.invitation.create({ email: user.email, roleIds: await presetIds(sender, "admin") });
+
+    const canceledInvite = await send(canceled.owner);
+    const expiredInvite = await send(expired.owner);
+    const demotedInvite = await send(demotedSender.api);
+    const removedInvite = await send(removedSender.api);
+    const ids = [canceledInvite.id, expiredInvite.id, demotedInvite.id, removedInvite.id];
+    expect((await api.invitation.pending()).map((one) => one.id).toSorted()).toEqual(
+      ids.toSorted(),
+    );
+
+    await canceled.owner.invitation.cancel({ id: canceledInvite.id });
+    await database.db
+      .update(invitation)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(invitation.id, expiredInvite.id));
+    await demoted.owner.member.setRoles({
+      id: demotedSender.id,
+      roleIds: await presetIds(demoted.owner, "staff"),
+    });
+    await removed.owner.member.remove({ id: removedSender.id });
+
+    expect(await api.invitation.pending()).toEqual([]);
+    for (const id of ids) {
+      expect(await errorCode(api.invitation.accept({ id }))).toBe("NOT_FOUND");
+    }
+    expect(await api.workspace.list()).toEqual([]);
+  });
+
+  it("offers multiple invitations alongside an existing membership and accepts only the choice", async () => {
+    const current = await agency("Current workspace");
+    const team = await agency("New team");
+    const portal = await agency("New portal");
+    const person = await current.join("team-member", "staff");
+    const company = await portal.owner.company.create({ name: "Oro Coffee" });
+    const teamInvite = await team.owner.invitation.create({
+      email: person.email,
+      roleIds: await presetIds(team.owner, "staff"),
+    });
+    const portalInvite = await portal.owner.invitation.create({
+      email: person.email,
+      roleIds: await presetIds(portal.owner, "client"),
+      companyId: company.id,
+    });
+
+    expect((await person.api.invitation.pending()).map((one) => one.id).toSorted()).toEqual(
+      [teamInvite.id, portalInvite.id].toSorted(),
+    );
+    expect((await person.api.me()).activeWorkspaceId).toBe(current.ws.id);
+    expect((await person.api.workspace.list()).map((one) => one.id)).toEqual([current.ws.id]);
+
+    expect(await person.api.invitation.accept({ id: teamInvite.id })).toEqual({
+      workspaceId: team.ws.id,
+      client: false,
+    });
+    expect((await person.api.me()).activeWorkspaceId).toBe(team.ws.id);
+    expect(await errorCode(person.api.inbox.list())).toBe("no error");
+    expect(await errorCode(person.api.portal.home())).toBe("FORBIDDEN");
+    expect((await person.api.workspace.list()).map((one) => one.id).toSorted()).toEqual(
+      [current.ws.id, team.ws.id].toSorted(),
+    );
+    expect((await person.api.invitation.pending()).map((one) => one.id)).toEqual([portalInvite.id]);
+  });
+
+  it("retries activation after an interrupted acceptance only for the recipient's active membership", async () => {
+    const current = await agency("Current workspace");
+    const invited = await agency("Inviting workspace");
+    const person = await current.join("recipient", "staff");
+    const other = await current.join("other", "staff");
+    const sent = await invited.owner.invitation.create({
+      email: person.email,
+      roleIds: await presetIds(invited.owner, "staff"),
+    });
+    const inviteToken = tokenFor(person.email);
+    const before = events.length;
+
+    const interrupted = new Error("Workspace activation was interrupted");
+    const activate = vi.spyOn(auth.api, "setActiveOrganization").mockRejectedValueOnce(interrupted);
+    try {
+      await expect(person.api.invitation.accept({ id: sent.id })).rejects.toThrow(interrupted);
+    } finally {
+      activate.mockRestore();
+    }
+
+    expect(await person.api.invitation.pending()).toEqual([]);
+    expect((await person.api.me()).activeWorkspaceId).toBe(current.ws.id);
+    expect(await statusOf(accept(inviteToken))).toBe("NOT_FOUND");
+    expect(await errorCode(other.api.invitation.accept({ id: sent.id }))).toBe("NOT_FOUND");
+    expect((await other.api.me()).activeWorkspaceId).toBe(current.ws.id);
+
+    const accepted = { workspaceId: invited.ws.id, client: false };
+    expect(await person.api.invitation.accept({ id: sent.id })).toEqual(accepted);
+    expect((await person.api.me()).activeWorkspaceId).toBe(invited.ws.id);
+    const { membershipId } = await person.api.inbox.list();
+    expect(await person.api.invitation.accept({ id: sent.id })).toEqual(accepted);
+    expect(events.slice(before).filter((event) => event.type === "member.joined")).toEqual([
+      { type: "member.joined", workspaceId: invited.ws.id, membershipId },
+    ]);
+
+    await person.api.workspace.setActive({ workspaceId: current.ws.id });
+    await invited.owner.member.remove({ id: membershipId });
+    expect(await errorCode(person.api.invitation.accept({ id: sent.id }))).toBe("NOT_FOUND");
+    expect((await person.api.me()).activeWorkspaceId).toBe(current.ws.id);
+    expect((await person.api.workspace.list()).map((workspace) => workspace.id)).toEqual([
+      current.ws.id,
+    ]);
+  });
+
+  it("rejects an acceptance retry past the invitation's expiry", async () => {
+    const { owner, ws } = await agency();
+    const { user, headers } = await newSession("recipient");
+    const api = clientFor(headers);
+    const sent = await owner.invitation.create({
+      email: user.email,
+      roleIds: await presetIds(owner, "staff"),
+    });
+    expect(await api.invitation.accept({ id: sent.id })).toEqual({
+      workspaceId: ws.id,
+      client: false,
+    });
+    await database.db
+      .update(invitation)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(invitation.id, sent.id));
+
+    expect(await errorCode(api.invitation.accept({ id: sent.id }))).toBe("NOT_FOUND");
+    expect((await api.me()).activeWorkspaceId).toBe(ws.id);
+  });
+
+  it("allows a new owner with no invitations to set up their workspace", async () => {
+    const { headers } = await newSession("first-owner");
+    const api = clientFor(headers);
+    expect(await api.invitation.pending()).toEqual([]);
+    expect(await api.workspace.list()).toEqual([]);
+
+    const ws = await api.workspace.create({ name: "My agency" });
+    expect(await api.me()).toMatchObject({
+      activeWorkspaceId: ws.id,
+      membership: { owner: true, client: false },
+    });
   });
 });
 

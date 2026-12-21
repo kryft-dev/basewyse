@@ -23,10 +23,12 @@ export { seedPresetRoles } from "./workspace-roles.ts";
 export { checkAuthSecret, EXAMPLE_SECRETS } from "./secret.ts";
 export { checkMailFrom, EXAMPLE_MAIL_FROM } from "./mail-from.ts";
 export {
+  acceptInviteForAddress,
   hashInviteToken,
   INVITE_LIFETIME_MS,
   inviteState,
   newInviteToken,
+  pendingInvitesForAddress,
   type InviteState,
   type MemberJoined,
 } from "./invitations.ts";
@@ -349,7 +351,7 @@ export function createAuth(deps: AuthDeps) {
           invitation: { fields: { organizationId: "workspaceId" } },
         },
       }),
-      // Accepting an invite signs the person in, so it lives here rather than in the API.
+      // Opening an emailed invite can sign the person in.
       invitationPlugin({ db: deps.db, onMemberJoined: deps.onMemberJoined }),
       // The phone app keeps its session cookie in secure storage and sends it back (docs/api.md).
       expo(),

@@ -560,7 +560,6 @@ const DRAFT_PRESETS: ReadonlyArray<PresetRole> = [
       "period.close",
       "payout.record",
       "expense.pay",
-      "document.sign_on_behalf",
     ),
   },
   {

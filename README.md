@@ -23,6 +23,8 @@ Every `docker compose up` builds the image from the code in the folder, so it ne
 
 Open Basewyse only at the address in `BETTER_AUTH_URL`. Sign-in links point there, and sign-in is refused from any other address, even http://127.0.0.1:3000. To use another port, set `APP_PORT` and change `BETTER_AUTH_URL` to match. If sign-in says the email could not be sent, `docker compose logs app` shows why.
 
+For a single-agency installation, the agency owner signs in first, names the workspace, then invites the team and clients. On hosted Basewyse, a new agency uses the setup screen to create its own workspace. To join an existing workspace on either deployment, sign in on the web or phone with the email address that received the invitation, then accept it to open the team workspace or client portal.
+
 To try it without a mail server, start it with the development file too. It catches every email in Mailpit, at http://localhost:58025:
 
 ```sh

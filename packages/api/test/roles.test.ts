@@ -30,6 +30,7 @@ import {
   project,
   role,
   task,
+  workspace,
 } from "@basewyse/db/schema";
 import { ORPCError } from "@orpc/server";
 import { and, eq, sql } from "drizzle-orm";
@@ -38,6 +39,7 @@ import { migrate } from "drizzle-orm/postgres-js/migrator";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { rolePermissions } from "../src/access.ts";
 import { createHub } from "../src/hub.ts";
 import { extendAccess } from "../src/index.ts";
 import { refuseOwnClaim } from "../src/procedures.ts";
@@ -344,12 +346,12 @@ describe("roles in a workspace", () => {
   });
 
   it("lets roles.manage change a preset, which takes effect on the next call", async () => {
-    const { owner, join } = await agency();
+    const { owner, join, ws } = await agency();
     const dev = await join("dev", ["developer"]);
     const [developer] = await presetIds(owner, ["developer"]);
     expect(await errorCode(dev.api.deal.list())).toBe("FORBIDDEN");
     // Cached after a call.
-    expect(await redis.hexists(`access:${(await owner.workspace.list())[0].id}`, dev.id)).toBe(1);
+    expect(await accessCache.get(ws.id, dev.id)).toBeDefined();
     const from = events.length;
     const before = (await owner.role.list()).find((one) => one.id === developer)!;
     const changed = await owner.role.update({
@@ -689,8 +691,8 @@ describe("sockets when roles change", () => {
   });
 });
 
-describe("migration 0014", () => {
-  it("moves owner, admin, staff and client onto the owner flag and the presets", async () => {
+describe("role migrations", () => {
+  it("moves old roles to presets and adds CEO signing only to the previous default", async () => {
     const base = process.env.DATABASE_URL!;
     const name = `basewyse_migration_${crypto.randomUUID().slice(0, 8)}`;
     await database.db.execute(sql.raw(`create database ${name}`));
@@ -699,18 +701,24 @@ describe("migration 0014", () => {
     const scratch = createDatabase(url.toString());
     const folder = fileURLToPath(new URL("../../db/migrations", import.meta.url));
     const before = mkdtempSync(joinPath(tmpdir(), "basewyse-migrations-"));
+    const [ws, ownerU, adminU, staffU, sellerU, clientU] = Array.from({ length: 6 }, () =>
+      crypto.randomUUID(),
+    );
+    const legacyCacheKey = `access:${ws}`;
     try {
       // Every migration before 0014, then the data the old roles made.
       cpSync(folder, before, { recursive: true });
       const journalPath = joinPath(before, "meta", "_journal.json");
       const journal = Journal.parse(JSON.parse(readFileSync(journalPath, "utf8")));
-      journal.entries = journal.entries.filter((one) => one.idx < 14);
-      writeFileSync(journalPath, JSON.stringify(journal));
+      const stopBefore = (idx: number) =>
+        writeFileSync(
+          journalPath,
+          JSON.stringify({ ...journal, entries: journal.entries.filter((one) => one.idx < idx) }),
+        );
+      stopBefore(14);
       const migrator = drizzle({ client: scratch.client });
       await migrate(migrator, { migrationsFolder: before });
 
-      const ids = Array.from({ length: 6 }, () => crypto.randomUUID());
-      const [ws, ownerU, adminU, staffU, sellerU, clientU] = ids;
       const m = Object.fromEntries(
         ["owner", "admin", "staff", "seller", "client"].map((k) => [k, crypto.randomUUID()]),
       );
@@ -746,7 +754,64 @@ describe("migration 0014", () => {
         ('${ws}', 'new-admin@example.com', 'admin', 'pending', now() + interval '1 day', '${ownerU}', '${m.owner}'),
         ('${ws}', 'new-client@example.com', 'client', 'pending', now() + interval '1 day', '${ownerU}', '${m.owner}')`);
 
+      stopBefore(44);
+      await migrate(migrator, { migrationsFolder: before });
+
+      const [oldCeo] = await scratch.db
+        .select()
+        .from(role)
+        .where(and(eq(role.workspaceId, ws), eq(role.preset, "ceo")));
+      expect(oldCeo.permissions).not.toContain("document.sign_on_behalf");
+      await redis.hset(legacyCacheKey, m.owner, JSON.stringify(oldCeo.permissions));
+      const variants = [
+        {
+          slug: "limited-ceo",
+          name: oldCeo.name,
+          permissions: oldCeo.permissions.filter((permission) => permission !== "document.send"),
+        },
+        {
+          slug: "expanded-ceo",
+          name: oldCeo.name,
+          permissions: [...oldCeo.permissions, "ledger.post"],
+        },
+        { slug: "renamed-ceo", name: "Managing director", permissions: oldCeo.permissions },
+        {
+          slug: "explicit-signer",
+          name: oldCeo.name,
+          permissions: ["document.view.all", "document.sign_on_behalf"],
+        },
+      ];
+      const customized = await Promise.all(
+        variants.map(async ({ slug, name, permissions }) => {
+          const [existing] = await scratch.db
+            .insert(workspace)
+            .values({ name: slug, slug })
+            .returning({ id: workspace.id });
+          const [before] = await scratch.db
+            .insert(role)
+            .values({
+              workspaceId: existing.id,
+              preset: "ceo",
+              name,
+              description: oldCeo.description,
+              permissions,
+            })
+            .returning();
+          return before;
+        }),
+      );
       await migrate(migrator, { migrationsFolder: folder });
+
+      const [upgraded] = await scratch.db.select().from(role).where(eq(role.id, oldCeo.id));
+      expect(upgraded.permissions.toSorted()).toEqual(preset("ceo")!.permissions.toSorted());
+      expect(await redis.hexists(legacyCacheKey, m.owner)).toBe(1);
+      const permissions = await rolePermissions({ database: scratch, accessCache }, ws, m.owner);
+      expect(permissions).toContain("document.sign_on_behalf");
+      expect(await accessCache.get(ws, m.owner)).toEqual(permissions);
+      for (const original of customized) {
+        const [current] = await scratch.db.select().from(role).where(eq(role.id, original.id));
+        expect(current).toEqual(original);
+      }
 
       const flags = await scratch.db
         .select({
@@ -794,6 +859,8 @@ describe("migration 0014", () => {
       await scratch.close();
       rmSync(before, { recursive: true, force: true });
       await database.db.execute(sql.raw(`drop database if exists ${name}`));
+      await accessCache.forget(ws);
+      await redis.del(legacyCacheKey);
     }
   });
 });
