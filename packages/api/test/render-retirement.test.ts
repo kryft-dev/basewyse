@@ -5,16 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createDatabase } from "@basewyse/db";
-import {
-  asset,
-  company,
-  membership,
-  project,
-  production,
-  role,
-  user,
-  workspace,
-} from "@basewyse/db/schema";
+import { asset, project, production, role } from "@basewyse/db/schema";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
@@ -45,66 +36,49 @@ it("preserves the ledger, costs, files and named preview evidence from before ru
     });
     const journalPath = join(folder, "meta", "_journal.json");
     const journal = Journal.parse(JSON.parse(readFileSync(journalPath, "utf8")));
-    const migrateThrough = async (idx: number) => {
+    const migrateThrough = async (idx?: number) => {
       writeFileSync(
         journalPath,
-        JSON.stringify({ ...journal, entries: journal.entries.filter((one) => one.idx <= idx) }),
+        JSON.stringify(
+          idx === undefined
+            ? journal
+            : { ...journal, entries: journal.entries.filter((one) => one.idx <= idx) },
+        ),
       );
       await migrate(drizzle({ client: scratch.client }), { migrationsFolder: folder });
     };
     await migrateThrough(46);
 
     const old = scratch.db;
-    const [ws] = await old.insert(workspace).values({ name: "Studio", slug: "studio" }).returning();
-    const workspaceId = ws.id;
-    const [requester, approver] = await old
-      .insert(user)
-      .values([
-        { name: "Producer", email: "producer@example.com" },
-        { name: "Client", email: "client@example.com" },
-      ])
-      .returning();
-    const [staff] = await old
-      .insert(membership)
-      .values({
-        workspaceId,
-        userId: requester.id,
-        owner: true,
-        role: "owner",
-      })
-      .returning();
-    const [customer] = await old
-      .insert(company)
-      .values({
-        workspaceId,
-        name: "Oro",
-        createdById: staff.id,
-      })
-      .returning();
-    const [client] = await old
-      .insert(membership)
-      .values({
-        workspaceId,
-        userId: approver.id,
-        client: true,
-        companyId: customer.id,
-        role: "client",
-      })
-      .returning();
-    const [video] = await old
-      .insert(project)
-      .values({
-        workspaceId,
-        companyId: customer.id,
-        name: "Launch reel",
-        createdById: staff.id,
-      })
-      .returning();
-    await old.insert(role).values({
-      workspaceId,
-      name: "Studio editor",
-      permissions: ["render.run", "asset.upload"],
-    });
+    // The fixture is seeded against the schema from before migration 0047.
+    const [{ id: workspaceId }] = await old.execute<{ id: string }>(sql`
+      insert into workspace (name, slug) values ('Studio', 'studio') returning id
+    `);
+    const [requester, approver] = await old.execute<{ id: string }>(sql`
+      insert into "user" (name, email)
+      values ('Producer', 'producer@example.com'), ('Client', 'client@example.com')
+      returning id
+    `);
+    const [staff] = await old.execute<{ id: string }>(sql`
+      insert into membership (workspace_id, user_id, owner, role)
+      values (${workspaceId}, ${requester.id}, true, 'owner') returning id
+    `);
+    const [customer] = await old.execute<{ id: string }>(sql`
+      insert into company (workspace_id, name, created_by_id)
+      values (${workspaceId}, 'Oro', ${staff.id}) returning id
+    `);
+    const [client] = await old.execute<{ id: string }>(sql`
+      insert into membership (workspace_id, user_id, client, company_id, role)
+      values (${workspaceId}, ${approver.id}, true, ${customer.id}, 'client') returning id
+    `);
+    const [video] = await old.execute<{ id: string }>(sql`
+      insert into project (workspace_id, company_id, name, created_by_id)
+      values (${workspaceId}, ${customer.id}, 'Launch reel', ${staff.id}) returning id
+    `);
+    await old.execute(sql`
+      insert into role (workspace_id, name, permissions)
+      values (${workspaceId}, 'Studio editor', array['render.run', 'asset.upload'])
+    `);
     await old.execute(sql`
       insert into production (workspace_id, project_id, stage, created_by_id)
       values (${workspaceId}, ${video.id}, 'final_render', ${staff.id})
@@ -230,6 +204,8 @@ it("preserves the ledger, costs, files and named preview evidence from before ru
     const [preset] = await old.select({ permissions: role.permissions }).from(role);
     expect(preset.permissions).toEqual(["asset.upload"]);
 
+    // Application reads use the current schema after verifying the retirement migration itself.
+    await migrateThrough();
     const margin = await scratch.withWorkspace(workspaceId, (tx) => marginOf(tx, caller, video.id));
     expect(margin).toMatchObject({ renderMinor: 120, passThroughMinor: 45, marginMinor: -165 });
     expect(margin.costs).toHaveLength(2);
