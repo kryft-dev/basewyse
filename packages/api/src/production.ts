@@ -30,7 +30,7 @@ import type { ApiContext } from "./context.ts";
 import { Day } from "./pipeline.ts";
 import { can, requirePermission, teamProcedure } from "./procedures.ts";
 import type { Caller } from "./work.ts";
-import { announce, clientsOf, CompanyRef, Name, projectAccess } from "./work.ts";
+import { announce, clientsOfProject, CompanyRef, Name, projectAccess } from "./work.ts";
 
 export const ProductionFormat = z.enum(PRODUCTION_FORMATS);
 export const ProductionStageSchema = z.enum(PRODUCTION_STAGES);
@@ -222,13 +222,9 @@ export async function loadDeliverables(tx: Transaction, projectId: string, proje
 }
 
 /** Tells the production's people, and its company's client members, that it changed. */
-export async function announceProduction(
-  context: ApiContext & Caller,
-  projectId: string,
-  companyId: string | null,
-) {
+export async function announceProduction(context: ApiContext & Caller, projectId: string) {
   const clients = await context.database.withWorkspace(context.workspaceId, (tx) =>
-    clientsOf(tx, companyId),
+    clientsOfProject(tx, projectId),
   );
   await announce(context, { type: "project.changed", workspaceId: context.workspaceId, projectId });
   if (clients.length > 0) {
@@ -405,15 +401,11 @@ export const productionCoreProcedures = {
               })),
             );
           }
-          const [row] = await tx
-            .select({ companyId: project.companyId })
-            .from(project)
-            .where(eq(project.id, projectId));
-          return { projectId, companyId: row.companyId };
+          return { projectId };
         },
         { membershipId: context.membership.id },
       );
-      await announceProduction(context, made.projectId, made.companyId);
+      await announceProduction(context, made.projectId);
       return { projectId: made.projectId };
     }),
 
@@ -436,7 +428,7 @@ export const productionCoreProcedures = {
     .input(z.object({ projectId: z.uuid(), stage: ProductionStageSchema }))
     .output(z.object({ projectId: z.uuid(), stage: ProductionStageSchema }))
     .handler(async ({ input, context }) => {
-      const companyId = await context.inWorkspace(async (tx) => {
+      await context.inWorkspace(async (tx) => {
         const access = await productionAccess(tx, context, input.projectId);
         requireManage(access);
         if (GATED.has(input.stage)) {
@@ -446,9 +438,8 @@ export const productionCoreProcedures = {
           .update(production)
           .set({ stage: input.stage })
           .where(eq(production.projectId, input.projectId));
-        return access.project.companyId;
       });
-      await announceProduction(context, input.projectId, companyId);
+      await announceProduction(context, input.projectId);
       return input;
     }),
 
@@ -458,7 +449,7 @@ export const productionCoreProcedures = {
     .input(z.object({ projectId: z.uuid(), ...productionInput }))
     .output(z.object({ projectId: z.uuid() }))
     .handler(async ({ input, context }) => {
-      const companyId = await context.inWorkspace(async (tx) => {
+      await context.inWorkspace(async (tx) => {
         const access = await productionAccess(tx, context, input.projectId);
         requireManage(access);
         const { projectId, nda, ...changes } = input;
@@ -468,9 +459,8 @@ export const productionCoreProcedures = {
         if (nda !== undefined) {
           await tx.update(project).set({ nda }).where(eq(project.id, projectId));
         }
-        return access.project.companyId;
       });
-      await announceProduction(context, input.projectId, companyId);
+      await announceProduction(context, input.projectId);
       return { projectId: input.projectId };
     }),
 
@@ -495,9 +485,9 @@ export const productionCoreProcedures = {
           .insert(deliverable)
           .values({ workspaceId: context.workspaceId, position: next, ...input })
           .returning({ id: deliverable.id });
-        return { id: row.id, companyId: access.project.companyId };
+        return { id: row.id };
       });
-      await announceProduction(context, input.projectId, made.companyId);
+      await announceProduction(context, input.projectId);
       return { id: made.id };
     }),
 

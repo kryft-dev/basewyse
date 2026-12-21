@@ -60,6 +60,7 @@ import { auditEvent, partyRestricted, restrictedKind } from "./parties.ts";
 import {
   company,
   partyKind,
+  programme,
   project,
   projectMember,
   projectRole,
@@ -131,6 +132,7 @@ export const schema = {
   partyRestricted,
   restrictedKind,
   auditEvent,
+  programme,
   project,
   projectMember,
   projectRole,

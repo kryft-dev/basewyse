@@ -133,7 +133,7 @@ describe("removing a member", () => {
     const from = events.length;
     await owner.member.remove({ id: sana.id });
     for (const event of events.slice(from)) {
-      hub.deliver(JSON.stringify(event));
+      await hub.deliver(JSON.stringify(event));
     }
     expect(closed).toEqual(["sana"]);
     expect(received).toContain("vic:member.removed");

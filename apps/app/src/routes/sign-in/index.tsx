@@ -9,14 +9,14 @@ import { CenteredCard } from "#/components/centered-card.tsx";
 import { Icon } from "#/components/icons.tsx";
 import { SubmitButton } from "#/components/submit-button.tsx";
 import { authClient } from "#/lib/auth-client.ts";
-import { portalInvoiceDestination } from "#/lib/portal-invoice-path.ts";
+import { resourceDestination } from "#/lib/resource-sign-in-path.ts";
 import { getMe } from "#/lib/session.ts";
 
 export const Route = createFileRoute("/sign-in/")({
   validateSearch: z.object({ error: z.string().optional(), returnTo: z.string().optional() }),
   beforeLoad: async ({ search }) => {
     if (await getMe()) {
-      throw redirect({ href: portalInvoiceDestination(search.returnTo)?.href ?? "/" });
+      throw redirect({ href: resourceDestination(search.returnTo)?.href ?? "/" });
     }
   },
   head: () => ({ meta: [{ title: "Sign in · Basewyse" }] }),
@@ -34,7 +34,7 @@ function SignIn() {
     setError(null);
     const result = await authClient.signIn.magicLink({
       email,
-      callbackURL: portalInvoiceDestination(returnTo)?.href ?? "/",
+      callbackURL: resourceDestination(returnTo)?.href ?? "/",
     });
     if (result.error) {
       setError(

@@ -1,3 +1,4 @@
+import { useProgrammes } from "#/components/work/programmes.tsx";
 // A project's page (docs/ux/README.md section 9, "Project page"; canvas frame 03): the thread from
 // its client, view capsules (Overview, Money, Chat), New task. Overview: kind, status and progress
 // on one line, the name, then its tasks grouped by status as the same rows My work uses. The rail
@@ -569,8 +570,11 @@ function ProjectRail({
   team: Team;
 }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
+  const programmes = useProgrammes(project.company?.id);
   const { me } = Route.useRouteContext();
   const manage = actions.mayManage(project);
+  const mayMoveProgramme = manage && can(me, "company.manage.all");
   const lead = leadOf(project);
   const seeMoney = can(me, "invoice.view.project");
   const invoices = useQuery({
@@ -626,6 +630,49 @@ function ProjectRail({
             project.company.name
           ))}
       </PropRow>
+      {project.company &&
+        (project.programme ||
+          (mayMoveProgramme && (programmes.data?.programmes.length ?? 0) > 0)) && (
+          <PropRow
+            label="Programme"
+            empty="None"
+            onPick={
+              mayMoveProgramme
+                ? (anchor) =>
+                    openPicker({
+                      anchor,
+                      title: "Programme",
+                      value: project.programme?.id ?? "none",
+                      options: [
+                        { value: "none", label: "No programme" },
+                        ...(programmes.data?.programmes ?? []).map((one) => ({
+                          value: one.id,
+                          label: one.name,
+                        })),
+                      ],
+                      onSelect: (value) => {
+                        void client.project
+                          .update({ id: project.id, programmeId: value === "none" ? null : value })
+                          .then(
+                            () => {
+                              void queryClient.invalidateQueries();
+                              toast("Programme updated");
+                            },
+                            (error: unknown) =>
+                              toast({
+                                message: "Could not change the programme.",
+                                detail: error instanceof Error ? error.message : undefined,
+                                tone: "bad",
+                              }),
+                          );
+                      },
+                    })
+                : undefined
+            }
+          >
+            {project.programme?.name}
+          </PropRow>
+        )}
 
       {seeMoney && (
         <>

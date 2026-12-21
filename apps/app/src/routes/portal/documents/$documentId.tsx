@@ -27,12 +27,22 @@ export const Route = createFileRoute("/portal/documents/$documentId")({
 function PortalDocument() {
   const { documentId } = Route.useParams();
   const queryClient = useQueryClient();
-  const page = useQuery(orpc.portal.documents.get.queryOptions({ input: { id: documentId } }));
+  const page = useQuery({
+    ...orpc.portal.documents.get.queryOptions({ input: { id: documentId } }),
+    retry: false,
+  });
   const link = useQuery({
     ...orpc.portal.documents.link.queryOptions({ input: { id: documentId } }),
     queryKey: ["portal-document-link", documentId, page.data?.status],
   });
   const [error, setError] = useState<string | null>(null);
+  if (page.isError) {
+    return (
+      <Link to="/portal" className="btn btn-glass btn-small w-fit">
+        Back to your portal
+      </Link>
+    );
+  }
   if (!page.data) {
     return null;
   }

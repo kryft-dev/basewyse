@@ -1,3 +1,4 @@
+import { ProgrammeAccessField, useProgrammes } from "./programmes.tsx";
 // The pieces the clients list and a client's page share: the client's mark, what each client
 // owes (from the open invoices), renaming with Undo, the row, the peek, and the line that adds a
 // client.
@@ -391,6 +392,8 @@ export function InviteToPortal({
 }) {
   const queryClient = useQueryClient();
   const roles = useQuery(orpc.role.list.queryOptions());
+  const programmes = useProgrammes(company.id);
+  const [programmeIds, setProgrammeIds] = useState<Array<string> | null>(null);
   const clientRoles = (roles.data ?? []).filter((one) => one.client);
   const [roleId, setRoleId] = useState<string | null>(null);
   const [email, setEmail] = useState("");
@@ -412,6 +415,7 @@ export function InviteToPortal({
         ...(selected ? { contactId: selected.id } : { email: email.trim() }),
         roleIds: [chosen],
         companyId: company.id,
+        programmeIds,
       })
       .then(
         (made) => {
@@ -438,7 +442,7 @@ export function InviteToPortal({
       <div>
         <h2 className="m-0 text-lg font-semibold">Invite to {company.name}’s portal</h2>
         <p className="mt-1 mb-0 text-sm text-muted">
-          They sign in by email and see {company.name}’s projects, invoices and client chat.
+          They sign in by email and get the access you choose here.
         </p>
       </div>
       {options.length > 0 && (
@@ -499,6 +503,16 @@ export function InviteToPortal({
             </label>
           ))}
         </fieldset>
+      )}
+      <ProgrammeAccessField
+        programmes={programmes.data?.programmes ?? []}
+        value={programmeIds}
+        onChange={setProgrammeIds}
+      />
+      {programmes.isError && (
+        <p role="alert" className="m-0 text-sm text-bad">
+          Could not load programmes.
+        </p>
       )}
       {error && (
         <p role="alert" className="m-0 text-sm text-bad">

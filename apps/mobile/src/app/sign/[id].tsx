@@ -36,6 +36,7 @@ export default function PortalDocumentScreen() {
         <>
           <DocumentView
             document={doc}
+            browserPath={`/portal/documents/${id}`}
             signers={doc.signersList}
             executedSha256={doc.executedSha256}
             link={() => api.portal.documents.link({ id })}

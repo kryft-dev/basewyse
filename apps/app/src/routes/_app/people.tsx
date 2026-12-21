@@ -1,3 +1,4 @@
+import { ProgrammeAccessField, useProgrammes } from "#/components/work/programmes.tsx";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@ui-sdk/react/menu";
@@ -291,6 +292,10 @@ function InviteRow({ invite, first }: { invite: Invitation; first: boolean }) {
         <span className="truncate text-[15px] font-semibold">{invite.email}</span>
         <span className="truncate text-[13px] text-muted" suppressHydrationWarning>
           {roleLabel(invite.roles, invite.company)}
+          {invite.company &&
+            (invite.programmeIds === null
+              ? " · whole company"
+              : ` · ${invite.programmeIds.length} programmes`)}
           {invite.returning ? " · coming back" : ""}
           {invite.sentAt ? ` · sent ${formatDay(invite.sentAt.toISOString().slice(0, 10))}` : ""}
         </span>
@@ -345,10 +350,12 @@ function InviteForm({ initialEmail }: { initialEmail: string }) {
   );
   const [companyId, setCompanyId] = useState<string | null>(null);
   const [companyName, setCompanyName] = useState("");
+  const [programmeIds, setProgrammeIds] = useState<Array<string> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState<string | null>(null);
   const list = companies.data ?? [];
   const chosen = companyId ?? list[0]?.id ?? NEW_COMPANY;
+  const programmes = useProgrammes(role === "client" && chosen !== NEW_COMPANY ? chosen : null);
   const chosenName =
     chosen === NEW_COMPANY
       ? "New company"
@@ -365,8 +372,7 @@ function InviteForm({ initialEmail }: { initialEmail: string }) {
           Invite someone
         </h2>
         <p className="m-0 text-[14px] text-muted">
-          They get an email with a link that signs them in. Clients see only their company’s
-          projects, invoices and client channels.
+          They get an email with a link that signs them in.
         </p>
       </div>
       {kinds.length > 1 && (
@@ -384,6 +390,7 @@ function InviteForm({ initialEmail }: { initialEmail: string }) {
               onClick={() => {
                 setKind(one);
                 setChosenRoles([]);
+                setProgrammeIds(null);
               }}
               className={`h-9 rounded-full px-4 text-[14px] font-semibold focus-visible:shadow-[var(--bw-focus)] focus-visible:outline-none ${
                 kind === one ? "bg-white/90 shadow-[0_2px_8px_rgb(20_20_22/0.08)]" : "text-muted"
@@ -427,7 +434,13 @@ function InviteForm({ initialEmail }: { initialEmail: string }) {
                 collisionPadding={16}
                 className="glass glass-card z-20 max-h-[320px] min-w-[240px] overflow-y-auto !bg-[var(--bw-glass-solid)] p-1.5"
               >
-                <MenuRadioGroup value={chosen} onValueChange={setCompanyId}>
+                <MenuRadioGroup
+                  value={chosen}
+                  onValueChange={(id) => {
+                    setCompanyId(id);
+                    setProgrammeIds(null);
+                  }}
+                >
                   {list.map((one) => (
                     <MenuRadioItem closeOnSelect key={one.id} value={one.id} className="menu-item">
                       {one.name}
@@ -467,6 +480,18 @@ function InviteForm({ initialEmail }: { initialEmail: string }) {
           labelledBy="invite-roles"
         />
       </div>
+      {kind === "client" && (
+        <ProgrammeAccessField
+          programmes={programmes.data?.programmes ?? []}
+          value={programmeIds}
+          onChange={setProgrammeIds}
+        />
+      )}
+      {programmes.isError && (
+        <p role="alert" className="m-0 text-sm text-bad">
+          Could not load programmes.
+        </p>
+      )}
       {error && (
         <p role="alert" className="field-error m-0">
           {error}
@@ -499,10 +524,12 @@ function InviteForm({ initialEmail }: { initialEmail: string }) {
                 email: email.trim(),
                 roleIds: chosenRoles,
                 companyId: company,
+                programmeIds: role === "client" ? programmeIds : undefined,
               });
               setSent(`Invite sent to ${made.email}.`);
               setEmail("");
               setCompanyName("");
+              setProgrammeIds(null);
               await queryClient.invalidateQueries();
             } catch (error_) {
               setError(

@@ -1,3 +1,4 @@
+import { ProgrammeField, useProgrammes } from "#/components/work/programmes.tsx";
 import { REVIEW_FLAGS } from "@basewyse/db/documents";
 import type { ReviewFlag } from "@basewyse/db/documents";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
@@ -81,6 +82,7 @@ function DocumentPage() {
                 · <ClientLink company={doc.company} />
               </>
             )}
+            {doc.programme && ` · ${doc.programme.name}`}
             {doc.template && ` · ${doc.template.name} v${doc.template.version}`}
           </span>
           <h1 className="m-0 text-[34px] leading-tight font-bold tracking-[-0.03em] [overflow-wrap:anywhere]">
@@ -99,6 +101,7 @@ function DocumentPage() {
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-5">
           {doc.template && <FillForm key={doc.updatedAt.toISOString()} doc={doc} />}
+          {!doc.template && <StandaloneProgramme key={doc.updatedAt.toISOString()} doc={doc} />}
           <Checklist doc={doc} />
           <Signers doc={doc} />
           <Review doc={doc} />
@@ -354,6 +357,47 @@ function Card({
   );
 }
 
+function StandaloneProgramme({ doc }: { doc: Page }) {
+  const queryClient = useQueryClient();
+  const programmes = useProgrammes(doc.can.edit && !doc.project ? doc.company?.id : null);
+  const [selection, setSelection] = useState(doc.programmeId);
+  const [error, setError] = useState<string | null>(null);
+  if (!doc.can.edit || doc.project || !programmes.data?.programmes.length) {
+    return null;
+  }
+  return (
+    <Card title="Programme">
+      <ProgrammeField
+        programmes={programmes.data.programmes}
+        value={selection}
+        onChange={setSelection}
+      />
+      {error && (
+        <p role="alert" className="field-error m-0">
+          {error}
+        </p>
+      )}
+      <div className="flex justify-end">
+        <SubmitButton
+          disabled={selection === doc.programmeId}
+          className="btn btn-glass"
+          onSubmit={async () => {
+            setError(null);
+            try {
+              await client.document.update({ id: doc.id, programmeId: selection });
+              await queryClient.invalidateQueries();
+            } catch (error_) {
+              setError(error_ instanceof Error ? error_.message : "Could not save the programme.");
+            }
+          }}
+        >
+          Save programme
+        </SubmitButton>
+      </div>
+    </Card>
+  );
+}
+
 /** The fill form: one input per field of the template version, saved together. */
 function FillForm({ doc }: { doc: Page }) {
   const queryClient = useQueryClient();
@@ -364,6 +408,8 @@ function FillForm({ doc }: { doc: Page }) {
   const [winsDeal, setWinsDeal] = useState(doc.winsDeal);
   const [error, setError] = useState<string | null>(null);
   const editable = doc.can.edit;
+  const programmes = useProgrammes(editable && !doc.project ? doc.company?.id : null);
+  const [programmeId, setProgrammeId] = useState(doc.programmeId);
 
   return (
     <Card
@@ -404,6 +450,11 @@ function FillForm({ doc }: { doc: Page }) {
           />
         </Field>
       </div>
+      <ProgrammeField
+        programmes={programmes.data?.programmes ?? []}
+        value={programmeId}
+        onChange={setProgrammeId}
+      />
       <FieldsForm
         fields={doc.fields}
         draft={draft}
@@ -447,6 +498,8 @@ function FillForm({ doc }: { doc: Page }) {
                   effectiveOn: effectiveOn || null,
                   expiresOn: expiresOn || null,
                   winsDeal,
+                  programmeId:
+                    doc.project || programmeId === doc.programmeId ? undefined : programmeId,
                 });
                 await queryClient.invalidateQueries();
               } catch (error_) {

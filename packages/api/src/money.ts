@@ -37,6 +37,7 @@ import {
   payment,
   paymentLeg,
   paymentMethod,
+  programme,
   project,
   projectMember,
   user,
@@ -48,6 +49,7 @@ import type { SQL } from "drizzle-orm";
 import type { Permission } from "@basewyse/db/permissions";
 import { z } from "zod";
 
+import { clientResourceReaders } from "./client-resource.ts";
 import type { ApiContext } from "./context.ts";
 import {
   deliveryOf,
@@ -56,14 +58,15 @@ import {
   invoiceRecipients,
 } from "./invoice-delivery.ts";
 import { Currency, Day, ValueMinor } from "./pipeline.ts";
+import { programmeOf } from "./programmes.ts";
 import { holds, membersHolding } from "./access.ts";
 import { proportion } from "@basewyse/db/currencies";
 import { accountFor, post, rateOn, settingsOf, today } from "./ledger.ts";
 import type { RoleCode } from "./ledger.ts";
 import { LEG_KINDS, LegInput, planRoute, valueRoute } from "./routes.ts";
-import { activeMember, can, requirePermission, teamProcedure } from "./procedures.ts";
+import { can, requirePermission, teamProcedure } from "./procedures.ts";
 import type { Caller } from "./work.ts";
-import { announce, clientsOf, CompanyRef, displayName, Person } from "./work.ts";
+import { announce, CompanyRef, displayName, Person } from "./work.ts";
 
 /** A procedure for one money step: team members holding `permission` (or a wider one). */
 const moneyStep = (permission: Permission) =>
@@ -91,6 +94,10 @@ export const InvoiceSummary = z.object({
   state: InvoiceState,
   company: CompanyRef,
   project: z.object({ id: z.uuid(), name: z.string() }).nullable(),
+  /** The effective programme, including where it is inherited from a project. */
+  programme: z.object({ id: z.uuid(), name: z.string() }).nullable(),
+  /** Direct attachment. Empty when the programme is inherited from the project. */
+  programmeId: z.uuid().nullable(),
   currency: z.string(),
   totalMinor: z.number().int(),
   /** Paid so far, from the ledger. */
@@ -196,6 +203,7 @@ const CreateInvoice = z.object({
   requestId: z.uuid().optional(),
   companyId: z.uuid(),
   projectId: z.uuid().nullable().optional(),
+  programmeId: z.uuid().nullable().optional(),
   /** The deal it bills: its owner earns commission on what is paid against it. */
   dealId: z.uuid().nullable().optional(),
   currency: Currency.default("USD"),
@@ -322,6 +330,9 @@ export async function loadInvoices(
       companyName: company.name,
       projectId: project.id,
       projectName: project.name,
+      programmeId: invoice.programmeId,
+      effectiveProgrammeId: programme.id,
+      programmeName: programme.name,
       paidMinor: sql<number>`coalesce(${ledger.paidMinor}, 0)`.mapWith(Number),
       dueMinor: sql<number>`coalesce(${ledger.dueMinor}, 0)`.mapWith(Number),
       overdue: sql<boolean>`(${invoice.status} = 'sent' and ${invoice.dueOn} < current_date and coalesce(${ledger.dueMinor}, 0) > 0)`,
@@ -329,6 +340,10 @@ export async function loadInvoices(
     .from(invoice)
     .innerJoin(company, eq(company.id, invoice.companyId))
     .leftJoin(project, eq(project.id, invoice.projectId))
+    .leftJoin(
+      programme,
+      eq(programme.id, sql`coalesce(${invoice.programmeId}, ${project.programmeId})`),
+    )
     .leftJoin(ledger, eq(ledger.invoiceId, invoice.id))
     .where(
       and(
@@ -340,12 +355,27 @@ export async function loadInvoices(
     // Drafts first, then the newest number first.
     .orderBy(sql`${invoice.number} desc nulls first`, desc(invoice.createdAt), desc(invoice.id))
     .limit(page.limit ?? Number.MAX_SAFE_INTEGER);
-  return rows.map(({ companyId, companyName, projectId, projectName, status, ...row }) => ({
-    ...row,
-    state: stateOf({ status, paidMinor: row.paidMinor, dueMinor: row.dueMinor }),
-    company: { id: companyId, name: companyName },
-    project: projectId && projectName ? { id: projectId, name: projectName } : null,
-  }));
+  return rows.map(
+    ({
+      companyId,
+      companyName,
+      projectId,
+      projectName,
+      effectiveProgrammeId,
+      programmeName,
+      status,
+      ...row
+    }) => ({
+      ...row,
+      state: stateOf({ status, paidMinor: row.paidMinor, dueMinor: row.dueMinor }),
+      company: { id: companyId, name: companyName },
+      project: projectId && projectName ? { id: projectId, name: projectName } : null,
+      programme:
+        effectiveProgrammeId && programmeName
+          ? { id: effectiveProgrammeId, name: programmeName }
+          : null,
+    }),
+  );
 }
 
 /** Sent invoices, not fully paid, past their due date: invoice items in owners' and admins' Needs you. */
@@ -539,24 +569,6 @@ export async function remindersOf(tx: Transaction, invoiceIds: ReadonlyArray<str
 /** Reminders one invoice may have in a day, so a held-down key cannot flood a client's inbox. */
 const REMINDERS_PER_INVOICE_PER_DAY = 3;
 
-/** Who a reminder goes to: the company's own address and its portal members, once each. */
-async function reminderAddresses(tx: Transaction, companyId: string) {
-  const [own] = await tx
-    .select({ email: company.email })
-    .from(company)
-    .where(eq(company.id, companyId));
-  const members = await tx
-    .select({ email: user.email })
-    .from(membership)
-    .innerJoin(user, eq(user.id, membership.userId))
-    .where(and(activeMember, eq(membership.client, true), eq(membership.companyId, companyId)));
-  const all = [own?.email ?? "", ...members.map((one) => one.email)].flatMap((one) => {
-    const address = one.trim().toLowerCase();
-    return /^[^\s@]+@[^\s@]+$/.test(address) ? [address] : [];
-  });
-  return [...new Set(all)];
-}
-
 /** Locks one invoice for a change, so two sends, payments or voids happen one after the other. */
 async function lockInvoice(tx: Transaction, invoiceId: string) {
   const [row] = await tx.select().from(invoice).where(eq(invoice.id, invoiceId)).for("update");
@@ -601,6 +613,7 @@ async function checkCompanyAndProject(
   caller: Caller,
   companyId: string,
   projectId: string | null,
+  programmeId: string | null,
 ) {
   // Without invoice.view.all, an invoice is for one of the caller's own projects.
   if (!can(caller, "invoice.view.all")) {
@@ -629,18 +642,7 @@ async function checkCompanyAndProject(
   if (!found) {
     throw new ORPCError("BAD_REQUEST", { message: "No such company in this workspace." });
   }
-  if (projectId) {
-    const [linked] = await tx
-      .select({ companyId: project.companyId })
-      .from(project)
-      .where(eq(project.id, projectId));
-    if (!linked || linked.companyId !== companyId) {
-      throw new ORPCError("BAD_REQUEST", {
-        message: "An invoice's project is one of its own company's projects.",
-      });
-    }
-  }
-  return found;
+  await programmeOf(tx, companyId, projectId, programmeId);
 }
 
 /**
@@ -714,6 +716,7 @@ async function matchesDraft(
     !row ||
     row.companyId !== input.companyId ||
     row.projectId !== (input.projectId ?? null) ||
+    row.programmeId !== (input.programmeId ?? null) ||
     row.dealId !== (input.dealId ?? null) ||
     row.currency !== input.currency ||
     row.issuedOn !== (input.issuedOn ?? null) ||
@@ -804,7 +807,18 @@ async function changeInvoice(
     const invoiceId = await change(tx);
     const page = await loadPage(tx, invoiceId);
     // Once sent, it is in its company's portal too, so their client members hear of it.
-    const clients = page.number === null ? [] : await clientsOf(tx, page.company.id);
+    const [scope] =
+      page.number === null
+        ? []
+        : await tx
+            .select({
+              companyId: invoice.companyId,
+              projectId: invoice.projectId,
+              programmeId: invoice.programmeId,
+            })
+            .from(invoice)
+            .where(eq(invoice.id, invoiceId));
+    const clients = scope ? await clientResourceReaders(tx, scope, "portal.invoices.view") : [];
     return { page, to: [...(await moneyReaders(tx, page.project?.id ?? null)), ...clients] };
   });
   await announceInvoice(context, page.id, to);
@@ -944,7 +958,13 @@ export const invoiceProcedures = {
     .handler(({ input, context }) =>
       changeInvoice(context, async (tx) => {
         checkDates(input.issuedOn ?? null, input.dueOn ?? null);
-        await checkCompanyAndProject(tx, context, input.companyId, input.projectId ?? null);
+        await checkCompanyAndProject(
+          tx,
+          context,
+          input.companyId,
+          input.projectId ?? null,
+          input.programmeId ?? null,
+        );
         await checkDeal(context, input.companyId, input.dealId ?? null);
         const id = input.requestId ? invoiceIdForRequest(context, input.requestId) : undefined;
         const [row] = await tx
@@ -954,6 +974,7 @@ export const invoiceProcedures = {
             workspaceId: context.workspaceId,
             companyId: input.companyId,
             projectId: input.projectId ?? null,
+            programmeId: input.programmeId ?? null,
             dealId: input.dealId ?? null,
             currency: input.currency,
             issuedOn: input.issuedOn ?? null,
@@ -985,6 +1006,7 @@ export const invoiceProcedures = {
         id: z.uuid(),
         companyId: z.uuid().optional(),
         projectId: z.uuid().nullable().optional(),
+        programmeId: z.uuid().nullable().optional(),
         currency: Currency.optional(),
         issuedOn: Day.nullable().optional(),
         dueOn: Day.nullable().optional(),
@@ -1005,14 +1027,16 @@ export const invoiceProcedures = {
         const { id, lines, ...changes } = input;
         const companyId = changes.companyId ?? row.companyId;
         const projectId = changes.projectId === undefined ? row.projectId : changes.projectId;
+        const programmeId =
+          changes.programmeId === undefined ? row.programmeId : changes.programmeId;
         checkDates(
           changes.issuedOn === undefined ? row.issuedOn : changes.issuedOn,
           changes.dueOn === undefined ? row.dueOn : changes.dueOn,
         );
-        await checkCompanyAndProject(tx, context, companyId, projectId);
+        await checkCompanyAndProject(tx, context, companyId, projectId, programmeId);
         await tx
           .update(invoice)
-          .set({ ...changes, companyId, projectId, updatedAt: new Date() })
+          .set({ ...changes, companyId, projectId, programmeId, updatedAt: new Date() })
           .where(eq(invoice.id, id));
         if (lines) {
           await setLines(tx, context, id, lines);
@@ -1031,25 +1055,46 @@ export const invoiceProcedures = {
     .input(
       z.union([
         z.object({ id: z.uuid() }),
-        z.object({ companyId: z.uuid(), projectId: z.uuid().nullable().optional() }),
+        z.object({
+          companyId: z.uuid(),
+          projectId: z.uuid().nullable().optional(),
+          programmeId: z.uuid().nullable().optional(),
+        }),
       ]),
     )
     .output(z.object({ recipients: z.array(z.email()), portalPath: z.string().nullable() }))
     .handler(({ input, context }) =>
       context.inWorkspace(async (tx) => {
         if ("companyId" in input) {
-          await checkCompanyAndProject(tx, context, input.companyId, input.projectId ?? null);
-          return { recipients: await invoiceRecipients(tx, input.companyId), portalPath: null };
+          await checkCompanyAndProject(
+            tx,
+            context,
+            input.companyId,
+            input.projectId ?? null,
+            input.programmeId ?? null,
+          );
+          return {
+            recipients: await invoiceRecipients(tx, {
+              companyId: input.companyId,
+              projectId: input.projectId ?? null,
+              programmeId: input.programmeId ?? null,
+            }),
+            portalPath: null,
+          };
         }
         const [row] = await tx
-          .select({ companyId: invoice.companyId })
+          .select({
+            companyId: invoice.companyId,
+            projectId: invoice.projectId,
+            programmeId: invoice.programmeId,
+          })
           .from(invoice)
           .where(eq(invoice.id, input.id));
         if (!row) {
           throw new ORPCError("NOT_FOUND", { message: "No such invoice in this workspace." });
         }
         return {
-          recipients: await invoiceRecipients(tx, row.companyId),
+          recipients: await invoiceRecipients(tx, row),
           portalPath: invoicePortalPath(input.id, context.workspaceId),
         };
       }),
@@ -1104,7 +1149,7 @@ export const invoiceProcedures = {
             message: "Add a line with an amount before sending it.",
           });
         }
-        const recipients = await invoiceRecipients(tx, row.companyId);
+        const recipients = await invoiceRecipients(tx, row);
         if (reviewed?.recipients) {
           const reviewedRecipients = [...reviewed.recipients].sort();
           if (
@@ -1330,8 +1375,8 @@ export const invoiceProcedures = {
    * reversed by a new entry; its number stays used, so the numbers keep no gaps.
    */
   /**
-   * Emails the client a reminder of what is still owed on a sent invoice, to the company's address
-   * and its portal members, and keeps it for Receivables' "last reminded".
+   * Emails an invoice reminder to eligible billing addresses and portal members, and keeps it for
+   * Receivables' "last reminded".
    */
   remind: moneyStep("invoice.send")
     .route({ method: "POST", path: "/invoices/{id}/remind", summary: "Remind a client" })
@@ -1339,7 +1384,7 @@ export const invoiceProcedures = {
     .output(z.object({ sentTo: z.array(z.string()), sentAt: z.date(), count: z.number().int() }))
     .handler(async ({ input, context }) => {
       const result = await context.inWorkspace(async (tx) => {
-        await lockInvoice(tx, input.id);
+        const issued = await lockInvoice(tx, input.id);
         const [summary] = await loadInvoices(tx, eq(invoice.id, input.id));
         if (!summary || summary.number === null) {
           throw new ORPCError("NOT_FOUND", { message: "No such invoice in this workspace." });
@@ -1347,10 +1392,10 @@ export const invoiceProcedures = {
         if (summary.state !== "sent" && summary.state !== "partly_paid") {
           throw new ORPCError("CONFLICT", { message: "Only an invoice still owed can be chased." });
         }
-        const to = await reminderAddresses(tx, summary.company.id);
+        const to = await invoiceRecipients(tx, issued);
         if (to.length === 0) {
           throw new ORPCError("BAD_REQUEST", {
-            message: `${summary.company.name} has no email address or portal member to remind.`,
+            message: "No eligible billing address or portal member can receive this reminder.",
           });
         }
         if (
@@ -1379,6 +1424,7 @@ export const invoiceProcedures = {
           .where(eq(workspace.id, context.workspaceId));
         // In the transaction: if the email cannot go, the reminder is not kept as sent.
         await context.mail.sendInvoiceReminder({
+          workspaceId: context.workspaceId,
           to,
           invoiceId: input.id,
           label: invoiceLabel(summary.number),

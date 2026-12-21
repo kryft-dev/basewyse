@@ -48,7 +48,7 @@ function ensureSubscribed() {
   const connection = newRedisConnection();
   subscriber = connection;
   connection.on("pmessage", (_pattern: string, _channel: string, message: string) => {
-    getHub().deliver(message);
+    void getHub().deliver(message);
   });
   connection.psubscribe(WORKSPACE_CHANNEL_PATTERN).catch((error: unknown) => {
     console.error("Realtime: could not subscribe to Valkey", error);

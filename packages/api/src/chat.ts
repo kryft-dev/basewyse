@@ -17,11 +17,14 @@ import {
   channelMember,
   channelRead,
   clientAsk,
+  clientProgrammeAllows,
+  clientProjectAllows,
   company,
   membership,
   message,
   messageAttachment,
   messageMention,
+  programme,
   project,
   projectMember,
   task,
@@ -67,10 +70,12 @@ const ChannelKindSchema = z.enum(["general", "project", "client"]);
 export const Channel = z.object({
   id: z.uuid(),
   kind: ChannelKindSchema,
-  /** A general channel's own name; a project channel's is its project's. */
+  /** The channel's name, or the project's name for the project's channels. */
   name: z.string(),
   isPrivate: z.boolean(),
   project: z.object({ id: z.uuid(), name: z.string() }).nullable(),
+  /** The programme it belongs to directly or through its project. */
+  programme: z.object({ id: z.uuid(), name: z.string() }).nullable(),
   /** For a client channel: the company whose people it is with. */
   company: CompanyRef.nullable(),
   unreadCount: z.number().int(),
@@ -166,7 +171,9 @@ export async function channelAccess(
   }
   // A client is in their company's client channels by being the client (ADR 0003).
   const joined =
-    found.row.kind === "general" ? found.member : found.onProject || caller.membership.client;
+    found.row.kind === "general"
+      ? found.member
+      : found.onProject || caller.membership.client || found.row.programmeId !== null;
   // A general channel takes posts from its members; a project's channels from everyone who reads them.
   const canPost = found.row.kind === "general" ? found.member : true;
   return { row: found.row, joined, canPost };
@@ -178,18 +185,15 @@ export async function channelAccess(
  */
 export async function channelReaders(
   tx: Transaction,
-  row: Pick<typeof channel.$inferSelect, "id" | "kind" | "isPrivate" | "projectId">,
+  row: Pick<typeof channel.$inferSelect, "id" | "kind" | "isPrivate" | "projectId" | "programmeId">,
   teamOnly = false,
 ): Promise<Array<{ id: string; name: string }>> {
-  // A client channel is also read by the client members of the project's company.
-  const [ofProject] =
-    row.kind === "client" && row.projectId
-      ? await tx
-          .select({ companyId: project.companyId })
-          .from(project)
-          .where(eq(project.id, row.projectId))
-      : [];
-  const clientCompany = ofProject?.companyId ?? null;
+  const clientScope =
+    row.kind !== "client" || teamOnly
+      ? sql`false`
+      : row.projectId
+        ? clientProjectAllows(membership.id, membership.companyId, row.projectId)
+        : clientProgrammeAllows(membership.id, membership.companyId, row.programmeId);
   const inChannel = sql<boolean>`exists (select 1 from ${channelMember} where ${channelMember.channelId} = ${row.id} and ${channelMember.membershipId} = ${membership.id})`;
   const onProject = row.projectId
     ? sql<boolean>`exists (select 1 from ${projectMember} where ${projectMember.projectId} = ${row.projectId} and ${projectMember.membershipId} = ${membership.id})`
@@ -198,9 +202,8 @@ export async function channelReaders(
     .select({
       id: membership.id,
       client: membership.client,
-      companyId: membership.companyId,
       seesAllProjects: holds(membership.id, "project.view.all"),
-      talksToClients: holds(membership.id, "portal.channel"),
+      clientCanRead: sql<boolean>`${holds(membership.id, "portal.channel")} and ${clientScope}`,
       name: user.name,
       email: user.email,
       inChannel,
@@ -212,9 +215,8 @@ export async function channelReaders(
     .orderBy(asc(membership.createdAt));
   return rows
     .filter((one) => {
-      // Clients read their own company's client channels and nothing else (clientReaches).
       if (one.client) {
-        return clientCompany !== null && one.companyId === clientCompany && one.talksToClients;
+        return one.clientCanRead;
       }
       if (row.kind === "general") {
         return !row.isPrivate || one.inChannel;
@@ -248,7 +250,7 @@ async function announceToReaders(
 // Reading
 
 /** The name a channel goes by on screen. */
-const shownName = sql<string>`case when ${channel.kind} = 'general' then ${channel.name} else ${project.name} end`;
+const shownName = sql<string>`coalesce(${project.name}, ${channel.name})`;
 
 /** Channels matching `where`, with the caller's unread and mention counts. */
 export async function loadChannels(
@@ -273,6 +275,8 @@ export async function loadChannels(
       isPrivate: channel.isPrivate,
       projectId: project.id,
       projectName: project.name,
+      programmeId: programme.id,
+      programmeName: programme.name,
       companyId: company.id,
       companyName: company.name,
       unreadCount: sql<number>`(select count(*)::int from ${message} m where m.channel_id = ${channel.id} and m.deleted_at is null and m.author_id <> ${me} and m.created_at > ${since})`,
@@ -281,20 +285,42 @@ export async function loadChannels(
     })
     .from(channel)
     .leftJoin(project, eq(project.id, channel.projectId))
-    .leftJoin(company, and(eq(company.id, project.companyId), eq(channel.kind, "client")))
+    .leftJoin(
+      programme,
+      eq(programme.id, sql`coalesce(${channel.programmeId}, ${project.programmeId})`),
+    )
+    .leftJoin(
+      company,
+      and(
+        eq(company.id, sql`coalesce(${project.companyId}, ${programme.companyId})`),
+        eq(channel.kind, "client"),
+      ),
+    )
     .leftJoin(channelMember, mine)
     .leftJoin(projectMember, onProject)
     .leftJoin(channelRead, read)
     .where(and(readableBy(caller), where))
     // General channels first, then each project's internal channel before its client channel.
     .orderBy(sql`(${channel.kind} <> 'general')`, asc(sql`lower(${shownName})`), asc(channel.kind));
-  return rows.map(({ projectId, projectName, companyId, companyName, lastMessageAt, ...row }) => ({
-    ...row,
-    project: projectId && projectName ? { id: projectId, name: projectName } : null,
-    company: companyId && companyName ? { id: companyId, name: companyName } : null,
-    // A raw subquery comes back as text from the driver.
-    lastMessageAt: lastMessageAt ? new Date(lastMessageAt) : null,
-  }));
+  return rows.map(
+    ({
+      projectId,
+      projectName,
+      programmeId,
+      programmeName,
+      companyId,
+      companyName,
+      lastMessageAt,
+      ...row
+    }) => ({
+      ...row,
+      project: projectId && projectName ? { id: projectId, name: projectName } : null,
+      programme: programmeId && programmeName ? { id: programmeId, name: programmeName } : null,
+      company: companyId && companyName ? { id: companyId, name: companyName } : null,
+      // A raw subquery comes back as text from the driver.
+      lastMessageAt: lastMessageAt ? new Date(lastMessageAt) : null,
+    }),
+  );
 }
 
 /**
@@ -304,7 +330,9 @@ export async function loadChannels(
 const inChannel = (caller: Caller) =>
   caller.membership.client
     ? clientReaches(caller)
-    : sql`((${channel.kind} = 'general' and exists (select 1 from ${channelMember} where ${channelMember.channelId} = ${channel.id} and ${channelMember.membershipId} = ${caller.membership.id})) or (${channel.kind} <> 'general' and exists (select 1 from ${projectMember} where ${projectMember.projectId} = ${channel.projectId} and ${projectMember.membershipId} = ${caller.membership.id})))`;
+    : sql`((${channel.kind} = 'general' and exists (select 1 from ${channelMember} where ${channelMember.channelId} = ${channel.id} and ${channelMember.membershipId} = ${caller.membership.id}))
+      or (${channel.kind} <> 'general' and exists (select 1 from ${projectMember} where ${projectMember.projectId} = ${channel.projectId} and ${projectMember.membershipId} = ${caller.membership.id}))
+      or (${channel.programmeId} is not null and ${can(caller, "project.view.all")}))`;
 
 /** Messages matching `where`, with their authors and mentions, oldest first. */
 async function loadMessages(
@@ -449,7 +477,8 @@ export async function clientAsksFor(tx: Transaction, caller: Caller) {
     .select({
       messageId: message.id,
       channelId: channel.id,
-      channelName: project.name,
+      channelName: shownName,
+      projectId: channel.projectId,
       authorId: message.authorId,
       authorName: user.name,
       authorEmail: user.email,
@@ -460,7 +489,7 @@ export async function clientAsksFor(tx: Transaction, caller: Caller) {
     .from(clientAsk)
     .innerJoin(message, eq(message.id, clientAsk.messageId))
     .innerJoin(channel, eq(channel.id, message.channelId))
-    .innerJoin(project, eq(project.id, channel.projectId))
+    .leftJoin(project, eq(project.id, channel.projectId))
     .innerJoin(membership, eq(membership.id, message.authorId))
     .innerJoin(user, eq(user.id, membership.userId))
     .leftJoin(
@@ -487,8 +516,9 @@ export async function clientAsksFor(tx: Transaction, caller: Caller) {
     createdAt: row.createdAt,
     canConvert:
       can(caller, "task.manage.own") &&
-      (can(caller, "project.view.all") || can(caller, "project.view.project")) &&
-      mayWorkProject(caller, row.role),
+      (row.projectId === null ||
+        ((can(caller, "project.view.all") || can(caller, "project.view.project")) &&
+          mayWorkProject(caller, row.role))),
   }));
 }
 
@@ -572,10 +602,10 @@ async function lockAskMessage(tx: Transaction, caller: Caller, messageId: string
   if (!found) {
     throw new ORPCError("NOT_FOUND", { message: "No such message in this workspace." });
   }
-  if (found.row.kind !== "client" || !found.row.projectId) {
+  if (found.row.kind !== "client") {
     throw new ORPCError("BAD_REQUEST", { message: "Flag asks in the client channel." });
   }
-  return { ...found.row, projectId: found.row.projectId };
+  return found.row;
 }
 
 const ClientAskInput = z.object({ messageId: z.uuid() });
@@ -642,8 +672,8 @@ export const clientAskProcedures = {
       requirePermission(context, "task.manage.own");
       const { id, event } = await context.inWorkspace(async (tx) => {
         const row = await lockAskMessage(tx, context, input.messageId);
-        const access = await projectAccess(tx, context, row.projectId);
-        if (!access.canWork) {
+        const access = row.projectId ? await projectAccess(tx, context, row.projectId) : null;
+        if (access && !access.canWork) {
           throw new ORPCError("FORBIDDEN", {
             message: "You need permission to add tasks to this project.",
           });
@@ -779,6 +809,54 @@ export const channelProcedures = {
       });
       await send(context, event);
       return created;
+    }),
+
+  /** Starts the programme's direct client channel. Project channels still belong to each project. */
+  createProgramme: teamProcedure
+    .route({
+      method: "POST",
+      path: "/programmes/{programmeId}/channel",
+      summary: "Start a client programme channel",
+    })
+    .input(z.object({ programmeId: z.uuid(), name: ChannelName.optional() }))
+    .output(ChannelInput)
+    .handler(async ({ input, context }) => {
+      requirePermission(context, "channel.create");
+      requirePermission(context, "project.view.all");
+      const { id, event } = await context.inWorkspace(async (tx) => {
+        const [ofProgramme] = await tx
+          .select({ name: programme.name })
+          .from(programme)
+          .where(eq(programme.id, input.programmeId));
+        if (!ofProgramme) {
+          throw new ORPCError("NOT_FOUND", { message: "No such programme in this workspace." });
+        }
+        const [created] = await tx
+          .insert(channel)
+          .values({
+            workspaceId: context.workspaceId,
+            programmeId: input.programmeId,
+            kind: "client",
+            name: input.name ?? ofProgramme.name,
+          })
+          .onConflictDoNothing({ target: [channel.programmeId, channel.kind] })
+          .returning();
+        if (created) {
+          return {
+            id: created.id,
+            event: await announceToReaders(context, tx, created, { type: "channel.changed" }),
+          };
+        }
+        const [existing] = await tx
+          .select({ id: channel.id })
+          .from(channel)
+          .where(and(eq(channel.programmeId, input.programmeId), eq(channel.kind, "client")));
+        return { id: existing.id, event: null };
+      });
+      if (event) {
+        await send(context, event);
+      }
+      return { id };
     }),
 
   /** Joins a public general channel. */

@@ -668,7 +668,7 @@ describe("row-level security per area", () => {
 });
 
 describe("sockets when roles change", () => {
-  it("closes the sockets of the members whose roles changed, as on removal", () => {
+  it("closes the sockets of the members whose roles changed, as on removal", async () => {
     const hub = createHub({ database, publish: async () => {} });
     const closed: Array<string> = [];
     const peer = (id: string, membershipId: string) => ({
@@ -680,7 +680,7 @@ describe("sockets when roles change", () => {
     });
     hub.add(peer("s1", "m1"));
     hub.add(peer("s2", "m2"));
-    hub.deliver(
+    await hub.deliver(
       JSON.stringify({ type: "access.changed", workspaceId: "w", membershipIds: ["m1"] }),
     );
     expect(closed).toEqual(["s1"]);

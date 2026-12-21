@@ -11,12 +11,18 @@ import { Icon } from "./icon";
 
 /**
  * Opens the invoice's printable page in the system browser, where Print and Save as PDF live.
- * That browser has no session, so the page opens from a print link: signed by the instance, for
- * this invoice and this person, and working for a few minutes (docs/api.md, Print links).
+ * A short-lived print link serves the sheet. Restricted clients sign in to the portal in
+ * the browser before printing (docs/api.md, Print links).
  */
-export function PrintButton({ ask }: { ask: () => Promise<{ path: string }> }) {
+export function PrintButton({
+  ask,
+  browserPath,
+}: {
+  ask: () => Promise<{ path: string; requiresSession?: boolean }>;
+  browserPath?: string;
+}) {
   const styles = useStyles();
-  const { instance } = useSession();
+  const { instance, workspace } = useSession();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (!instance) {
@@ -26,8 +32,12 @@ export function PrintButton({ ask }: { ask: () => Promise<{ path: string }> }) {
     setBusy(true);
     setError(null);
     try {
-      const { path } = await ask();
-      await openBrowserAsync(`${instance}${path}`);
+      const { path, requiresSession } = await ask();
+      const destination =
+        requiresSession && browserPath && workspace
+          ? `${browserPath}?workspaceId=${workspace.id}`
+          : path;
+      await openBrowserAsync(`${instance}${destination}`);
     } catch (error_) {
       setError(describeError(error_));
     } finally {

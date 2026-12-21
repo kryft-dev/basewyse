@@ -51,9 +51,9 @@ describe("client asks", () => {
       });
     }
     let cursor = events.length;
-    const deliver = () => {
+    const deliver = async () => {
       for (const event of events.slice(cursor)) {
-        hub.deliver(JSON.stringify(event));
+        await hub.deliver(JSON.stringify(event));
       }
       cursor = events.length;
     };
@@ -79,7 +79,7 @@ describe("client asks", () => {
       owner.message.flagAsk({ id: messageId }),
       on.api.message.flagAsk({ id: messageId }),
     ]);
-    deliver();
+    await deliver();
     for (const id of [ownerId, on.id, contributor.id]) {
       expect(seen.get(id)?.filter((event) => event.type === notice.type)).toEqual([notice]);
     }
@@ -114,7 +114,7 @@ describe("client asks", () => {
     expect((await owner.project.get({ id: projectId })).tasks.map((task) => task.id)).toEqual([
       created.id,
     ]);
-    deliver();
+    await deliver();
     expect(seen.get(on.id)?.filter((event) => event.type === notice.type)).toEqual([
       notice,
       notice,
@@ -138,7 +138,7 @@ describe("client asks", () => {
     await owner.message.flagAsk({ id: next.id });
     expect((await contributor.api.inbox.list()).clientAsks).toHaveLength(1);
     await owner.project.removeMember({ projectId, membershipId: contributor.id });
-    deliver();
+    await deliver();
     expect(seen.get(contributor.id)).toContainEqual({
       type: "project.changed",
       workspaceId: ws.id,
@@ -157,7 +157,7 @@ describe("client asks", () => {
       "NOT_FOUND",
     );
     await owner.inbox.dismissClientAsk({ messageId: next.id });
-    deliver();
+    await deliver();
     const nextNotice = { ...notice, messageId: next.id };
     expect(
       seen
@@ -212,6 +212,93 @@ describe("client asks", () => {
 });
 
 describe("channels", () => {
+  it("scopes a direct programme channel, its unread counts, files and client asks", async () => {
+    const { owner, join, companyId, off, projectId, withClient } = await studio();
+    const broad = await join("broad", "client", companyId);
+    const reader = await join("reader", "client", companyId);
+    const outsider = await join("outsider", "client", companyId);
+    const { id: programmeId } = await owner.programme.create({ companyId, name: "Retainer" });
+    const { id: other } = await owner.programme.create({ companyId, name: "Campaign" });
+    await owner.programme.setMemberAccess({ membershipId: reader.id, programmeIds: [programmeId] });
+    await owner.programme.setMemberAccess({ membershipId: outsider.id, programmeIds: [other] });
+    const [opened, duplicate] = await Promise.all([
+      owner.channel.createProgramme({ programmeId }),
+      owner.channel.createProgramme({ programmeId }),
+    ]);
+    expect(duplicate).toEqual(opened);
+    const { id: channelId } = opened;
+    expect(await reader.api.channel.get(opened)).toMatchObject({
+      project: null,
+      programme: { id: programmeId, name: "Retainer" },
+      company: { id: companyId },
+      name: "Retainer",
+      canPost: true,
+      joined: true,
+      people: expect.arrayContaining([
+        expect.objectContaining({ id: reader.id }),
+        expect.objectContaining({ id: broad.id }),
+      ]),
+    });
+    expect((await reader.api.channel.get(opened)).people).not.toContainEqual(
+      expect.objectContaining({ id: outsider.id }),
+    );
+    for (const api of [off.api, outsider.api]) {
+      expect(await errorCode(api.channel.get(opened))).toBe("NOT_FOUND");
+      expect(await errorCode(api.message.send({ channelId, body: "Can you see this?" }))).toBe(
+        "NOT_FOUND",
+      );
+    }
+    expect(await errorCode(reader.api.channel.get({ id: withClient }))).toBe("NOT_FOUND");
+    expect(await broad.api.channel.get({ id: withClient })).toMatchObject({ programme: null });
+    await owner.project.update({ id: projectId, programmeId });
+    expect(await reader.api.channel.get({ id: withClient })).toMatchObject({
+      id: withClient,
+      programme: { id: programmeId },
+    });
+
+    const ask = await owner.message.send({
+      channelId,
+      body: "Could you update this?",
+      mentionIds: [reader.id, outsider.id],
+    });
+    expect(ask.mentions.map((person) => person.id)).toEqual([reader.id]);
+    expect(await reader.api.channel.get(opened)).toMatchObject({ unreadCount: 1, mentionCount: 1 });
+    await reader.api.channel.markRead(opened);
+    expect(await reader.api.channel.get(opened)).toMatchObject({ unreadCount: 0, mentionCount: 0 });
+    const upload = await reader.api.message.sendFile({
+      channelId,
+      body: "Feedback",
+      file: new File(["feedback"], "notes.txt", { type: "text/plain" }),
+    });
+    const file = { id: upload.attachments[0].id };
+    const messageLink = { channelId, id: upload.id };
+    expect(await (await broad.api.message.attachment(file)).text()).toBe("feedback");
+    expect(await errorCode(outsider.api.message.attachment(file))).toBe("NOT_FOUND");
+    expect(await errorCode(outsider.api.message.get(messageLink))).toBe("NOT_FOUND");
+    await owner.message.flagAsk({ id: upload.id });
+    expect((await owner.inbox.list()).clientAsks).toMatchObject([
+      { messageId: upload.id, canConvert: true },
+    ]);
+    const converted = await owner.inbox.convertClientAsk({ messageId: upload.id });
+    expect(await owner.task.get(converted)).toMatchObject({
+      projectId: null,
+      sourceMessage: messageLink,
+      clientVisible: false,
+    });
+    await owner.task.setAssignees({ ...converted, assigneeIds: [off.id] });
+    expect(await off.api.task.get(converted)).toMatchObject({
+      title: "Follow up on client ask",
+      notes: "",
+      sourceMessage: null,
+    });
+    expect(await reader.api.message.get(messageLink)).toMatchObject({ clientAsk: null });
+    expect(await errorCode(reader.api.task.get(converted))).toBe("FORBIDDEN");
+    await owner.programme.setMemberAccess({ membershipId: reader.id, programmeIds: [other] });
+    expect(await errorCode(reader.api.channel.markRead(opened))).toBe("NOT_FOUND");
+    expect(await errorCode(reader.api.message.get(messageLink))).toBe("NOT_FOUND");
+    expect(await errorCode(reader.api.message.attachment(file))).toBe("NOT_FOUND");
+  });
+
   it("starts a workspace with a general channel its owner is in", async () => {
     const { owner } = await agency();
     const { channels, others } = await owner.channel.list();

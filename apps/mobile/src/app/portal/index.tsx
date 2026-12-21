@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-nati
 
 import { Glass } from "@/components/glass";
 import { Icon } from "@/components/icon";
+import { ProgrammeGroups } from "@/components/programme-groups";
 import { Screen } from "@/components/screen";
 import { StatusPill } from "@/components/status-pill";
 import type { ApiClient } from "@/lib/api";
@@ -66,7 +67,11 @@ export default function PortalProjects() {
               </Text>
             </Glass>
           ) : (
-            data.projects.map((project) => <ProjectCard key={project.id} project={project} />)
+            <ProgrammeGroups direct="Direct projects" items={data.projects}>
+              {(projects) =>
+                projects.map((project) => <ProjectCard key={project.id} project={project} />)
+              }
+            </ProgrammeGroups>
           )}
         </>
       )}

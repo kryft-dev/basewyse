@@ -93,8 +93,16 @@ export function useLive(): LiveState {
         for (const listener of listeners) {
           listener(event);
         }
-        if (
-          /^((task|project|company|deal|invoice|document|invitation|access)\.changed|member\.(removed|joined))$/.test(
+        if (event.type === "access.changed") {
+          const { pathname } = router.state.location;
+          if (pathname === "/portal" || pathname.startsWith("/portal/")) {
+            void queryClient.resetQueries();
+          } else {
+            void queryClient.invalidateQueries();
+          }
+          void router.invalidate();
+        } else if (
+          /^((task|project|company|deal|invoice|document|invitation|approval)\.changed|member\.(removed|joined))$/.test(
             event.type,
           )
         ) {
@@ -103,6 +111,7 @@ export function useLive(): LiveState {
           // Chat moves fast: refetch only what it touches.
           void queryClient.invalidateQueries({ queryKey: orpc.channel.key() });
           void queryClient.invalidateQueries({ queryKey: orpc.inbox.key() });
+          void queryClient.invalidateQueries({ queryKey: orpc.portal.home.key() });
           if (event.type.startsWith("message.") && event.channelId) {
             void queryClient.invalidateQueries({
               queryKey: orpc.message.list.key({ input: { channelId: event.channelId } }),

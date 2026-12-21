@@ -107,7 +107,7 @@ const owed = (minor: number, currency: string) => {
  * the invoice in their portal, where they sign in as usual.
  */
 export async function sendInvoiceReminderEmail(mail: InvoiceReminderMail, instance: string) {
-  const link = `${instance}/portal/invoices/${encodeURIComponent(mail.invoiceId)}`;
+  const link = new URL(invoicePortalPath(mail.invoiceId, mail.workspaceId), instance).toString();
   const amount = owed(mail.dueMinor, mail.currency);
   const due = mail.dueOn
     ? new Intl.DateTimeFormat("en-GB", {

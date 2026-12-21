@@ -37,7 +37,17 @@ const methodWord = (method: string) => methodByName.get(method) ?? method;
 /** One invoice in the portal: what it is for, what has been paid, and what is still owed. */
 function PortalInvoice() {
   const { invoiceId } = Route.useParams();
-  const page = useQuery(orpc.portal.invoice.queryOptions({ input: { id: invoiceId } }));
+  const page = useQuery({
+    ...orpc.portal.invoice.queryOptions({ input: { id: invoiceId } }),
+    retry: false,
+  });
+  if (page.isError) {
+    return (
+      <Link to="/portal" className="btn btn-glass btn-small w-fit">
+        Back to your portal
+      </Link>
+    );
+  }
   if (!page.data) {
     return null;
   }

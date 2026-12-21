@@ -491,7 +491,10 @@ export const approval = pgTable(
     }),
     inWorkspace("approval_in_workspace", t.workspaceId),
     // A client sees only the approvals that name them.
-    forClients("approval_client", sql`${t.approverId} = ${currentMembershipId}`),
+    forClients(
+      "approval_client",
+      sql`${t.approverId} = ${currentMembershipId} and ${followsProject(t.projectId)}`,
+    ),
     // A team member: those on projects they see, those with no project they asked or answer.
     forStaff(
       "approval_staff",

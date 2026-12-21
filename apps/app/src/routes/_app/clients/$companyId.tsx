@@ -1,3 +1,5 @@
+import { ClientProgrammes } from "#/components/work/programmes.tsx";
+import { groupByProgramme } from "#/lib/programmes.ts";
 // A client's page, the hub (docs/ux/README.md section 9, "Clients and the client page"; canvas
 // frame 04): the thread from Clients, view capsules (Work, Money, Documents, Chat) and New project.
 // A header with the client's mark, name and facts; a strip of five numbers; then the tab: their
@@ -495,17 +497,25 @@ function ClientWork({
 }) {
   const router = useRouter();
   const actions = useProjectActions();
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set(["done"]));
+  const [collapsed, setCollapsed] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [peekId, setPeekId] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
 
-  const groups = PROJECT_STATUSES.flatMap((status) => {
-    const projects = page.projects
-      .filter((one) => one.status === status)
-      .sort((a, b) => a.name.localeCompare(b.name));
-    return projects.length > 0 ? [{ status, projects }] : [];
-  });
-  const visible = groups.flatMap((one) => (collapsed.has(one.status) ? [] : one.projects));
+  const programmeGroups = groupByProgramme(page.projects).map(({ programme, items }) => ({
+    programme,
+    groups: PROJECT_STATUSES.flatMap((status) => {
+      const projects = items
+        .filter((one) => one.status === status)
+        .sort((a, b) => a.name.localeCompare(b.name));
+      const key = `${programme?.id ?? "direct"}:${status}`;
+      return projects.length > 0
+        ? [{ key, status, projects, collapsed: collapsed.get(key) ?? status === "done" }]
+        : [];
+    }),
+  }));
+  const visible = programmeGroups.flatMap(({ groups }) =>
+    groups.flatMap((one) => (one.collapsed ? [] : one.projects)),
+  );
   const nav = useListNav({
     items: visible,
     getId: (one) => one.id,
@@ -539,6 +549,7 @@ function ClientWork({
 
   return (
     <>
+      <ClientProgrammes companyId={page.id} />
       {mayStart && (
         <div className="px-3 pt-2 pb-1">
           <NewProjectLine
@@ -556,39 +567,45 @@ function ClientWork({
         </EmptyState>
       ) : (
         <List label={`${page.name}'s projects`} {...nav.listProps} className="pb-28">
-          {groups.map((one) => (
-            <div key={one.status}>
-              <GroupHeader
-                icon={<ProjectGlyph status={one.status} />}
-                label={one.status === "done" ? "Done projects" : projectStatusWords[one.status]}
-                count={one.projects.length}
-                collapsed={collapsed.has(one.status)}
-                onToggle={() =>
-                  setCollapsed((current) => {
-                    const next = new Set(current);
-                    if (!next.delete(one.status)) {
-                      next.add(one.status);
+          {programmeGroups.map(({ programme, groups }) => (
+            <section
+              key={programme?.id ?? "direct"}
+              aria-label={programme?.name ?? "Direct projects"}
+            >
+              {(programme || programmeGroups.length > 1) && (
+                <h2 className="m-0 px-6 pt-4 pb-2 text-sm font-semibold">
+                  {programme?.name ?? "Direct projects"}
+                </h2>
+              )}
+              {groups.map((one) => (
+                <div key={one.status}>
+                  <GroupHeader
+                    icon={<ProjectGlyph status={one.status} />}
+                    label={one.status === "done" ? "Done projects" : projectStatusWords[one.status]}
+                    count={one.projects.length}
+                    collapsed={one.collapsed}
+                    onToggle={() =>
+                      setCollapsed((current) => new Map(current).set(one.key, !one.collapsed))
                     }
-                    return next;
-                  })
-                }
-              />
-              {!collapsed.has(one.status) &&
-                one.projects.map((project) => (
-                  <ProjectRow
-                    key={project.id}
-                    project={project}
-                    rowProps={nav.rowProps(project)}
-                    actions={actions}
-                    targets={() => (nav.selection.has(project.id) ? nav.selected : [project])}
-                    menuExtra={menuExtra(project)}
-                    showClient={false}
-                    renaming={renamingId === project.id}
-                    onRename={(target) => setRenamingId(target.id)}
-                    onRenamed={() => setRenamingId(null)}
                   />
-                ))}
-            </div>
+                  {!one.collapsed &&
+                    one.projects.map((project) => (
+                      <ProjectRow
+                        key={project.id}
+                        project={project}
+                        rowProps={nav.rowProps(project)}
+                        actions={actions}
+                        targets={() => (nav.selection.has(project.id) ? nav.selected : [project])}
+                        menuExtra={menuExtra(project)}
+                        showClient={false}
+                        renaming={renamingId === project.id}
+                        onRename={(target) => setRenamingId(target.id)}
+                        onRenamed={() => setRenamingId(null)}
+                      />
+                    ))}
+                </div>
+              ))}
+            </section>
           ))}
         </List>
       )}
@@ -660,6 +677,7 @@ function ClientMoney({ companyId }: { companyId: string }) {
         <InvoiceRow
           key={invoice.id}
           invoice={invoice}
+          meta={invoice.programme?.name}
           rowProps={nav.rowProps(invoice)}
           onOpen={() => open(invoice)}
         />
@@ -717,7 +735,9 @@ function ClientDocuments({ companyId }: { companyId: string }) {
               ? `${one.signers.signed} of ${one.signers.total} signed`
               : DOCUMENT_STATUS_LABELS[one.status]
           }
-          meta={one.project?.name ?? one.deal?.title ?? ""}
+          meta={[one.programme?.name, one.project?.name ?? one.deal?.title]
+            .filter(Boolean)
+            .join(" · ")}
           due={{ label: age(one.updatedAt), tone: "plain" }}
           dim={one.status === "void" || one.status === "superseded" || one.status === "expired"}
         />
@@ -769,6 +789,7 @@ function ClientChat({ companyId }: { companyId: string }) {
           ])}
           lead={<Glyph name="chat" size={14} />}
           title={one.project?.name ?? one.name}
+          meta={one.programme?.name}
           sub={one.unreadCount > 0 ? `${count(one.unreadCount, "unread message")}` : undefined}
           due={{ label: one.lastMessageAt ? age(one.lastMessageAt) : "", tone: "plain" }}
           tail={

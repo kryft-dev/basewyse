@@ -59,6 +59,7 @@ import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiRpcSplatRouteImport } from './routes/api/rpc/$'
 import { Route as ApiV1SplatRouteImport } from './routes/api/v1/$'
 import { Route as PortalApprovalsApprovalIdRouteImport } from './routes/portal/approvals/$approvalId'
+import { Route as PortalChannelsChannelIdRouteImport } from './routes/portal/channels/$channelId'
 import { Route as PortalDocumentsDocumentIdRouteImport } from './routes/portal/documents/$documentId'
 import { Route as PortalInvoicesInvoiceIdRouteImport } from './routes/portal/invoices/$invoiceId'
 import { Route as PortalProjectsProjectIdRouteImport } from './routes/portal/projects/$projectId'
@@ -321,6 +322,11 @@ const PortalApprovalsApprovalIdRoute =
     path: '/approvals/$approvalId',
     getParentRoute: () => PortalRoute,
   } as any)
+const PortalChannelsChannelIdRoute = PortalChannelsChannelIdRouteImport.update({
+  id: '/channels/$channelId',
+  path: '/channels/$channelId',
+  getParentRoute: () => PortalRoute,
+} as any)
 const PortalDocumentsDocumentIdRoute =
   PortalDocumentsDocumentIdRouteImport.update({
     id: '/documents/$documentId',
@@ -420,6 +426,7 @@ export interface FileRoutesByFullPath {
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
   '/portal/approvals/$approvalId': typeof PortalApprovalsApprovalIdRoute
+  '/portal/channels/$channelId': typeof PortalChannelsChannelIdRoute
   '/portal/documents/$documentId': typeof PortalDocumentsDocumentIdRoute
   '/portal/invoices/$invoiceId': typeof PortalInvoicesInvoiceIdRoute
   '/portal/projects/$projectId': typeof PortalProjectsProjectIdRoute
@@ -480,6 +487,7 @@ export interface FileRoutesByTo {
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
   '/portal/approvals/$approvalId': typeof PortalApprovalsApprovalIdRoute
+  '/portal/channels/$channelId': typeof PortalChannelsChannelIdRoute
   '/portal/documents/$documentId': typeof PortalDocumentsDocumentIdRoute
   '/portal/invoices/$invoiceId': typeof PortalInvoicesInvoiceIdRoute
   '/portal/projects/$projectId': typeof PortalProjectsProjectIdRoute
@@ -544,6 +552,7 @@ export interface FileRoutesById {
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
   '/portal/approvals/$approvalId': typeof PortalApprovalsApprovalIdRoute
+  '/portal/channels/$channelId': typeof PortalChannelsChannelIdRoute
   '/portal/documents/$documentId': typeof PortalDocumentsDocumentIdRoute
   '/portal/invoices/$invoiceId': typeof PortalInvoicesInvoiceIdRoute
   '/portal/projects/$projectId': typeof PortalProjectsProjectIdRoute
@@ -608,6 +617,7 @@ export interface FileRouteTypes {
     | '/api/rpc/$'
     | '/api/v1/$'
     | '/portal/approvals/$approvalId'
+    | '/portal/channels/$channelId'
     | '/portal/documents/$documentId'
     | '/portal/invoices/$invoiceId'
     | '/portal/projects/$projectId'
@@ -668,6 +678,7 @@ export interface FileRouteTypes {
     | '/api/rpc/$'
     | '/api/v1/$'
     | '/portal/approvals/$approvalId'
+    | '/portal/channels/$channelId'
     | '/portal/documents/$documentId'
     | '/portal/invoices/$invoiceId'
     | '/portal/projects/$projectId'
@@ -731,6 +742,7 @@ export interface FileRouteTypes {
     | '/api/rpc/$'
     | '/api/v1/$'
     | '/portal/approvals/$approvalId'
+    | '/portal/channels/$channelId'
     | '/portal/documents/$documentId'
     | '/portal/invoices/$invoiceId'
     | '/portal/projects/$projectId'
@@ -1123,6 +1135,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PortalApprovalsApprovalIdRouteImport
       parentRoute: typeof PortalRoute
     }
+    '/portal/channels/$channelId': {
+      id: '/portal/channels/$channelId'
+      path: '/channels/$channelId'
+      fullPath: '/portal/channels/$channelId'
+      preLoaderRoute: typeof PortalChannelsChannelIdRouteImport
+      parentRoute: typeof PortalRoute
+    }
     '/portal/documents/$documentId': {
       id: '/portal/documents/$documentId'
       path: '/documents/$documentId'
@@ -1306,6 +1325,7 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 interface PortalRouteChildren {
   PortalIndexRoute: typeof PortalIndexRoute
   PortalApprovalsApprovalIdRoute: typeof PortalApprovalsApprovalIdRoute
+  PortalChannelsChannelIdRoute: typeof PortalChannelsChannelIdRoute
   PortalDocumentsDocumentIdRoute: typeof PortalDocumentsDocumentIdRoute
   PortalInvoicesInvoiceIdRoute: typeof PortalInvoicesInvoiceIdRoute
   PortalProjectsProjectIdRoute: typeof PortalProjectsProjectIdRoute
@@ -1314,6 +1334,7 @@ interface PortalRouteChildren {
 const PortalRouteChildren: PortalRouteChildren = {
   PortalIndexRoute: PortalIndexRoute,
   PortalApprovalsApprovalIdRoute: PortalApprovalsApprovalIdRoute,
+  PortalChannelsChannelIdRoute: PortalChannelsChannelIdRoute,
   PortalDocumentsDocumentIdRoute: PortalDocumentsDocumentIdRoute,
   PortalInvoicesInvoiceIdRoute: PortalInvoicesInvoiceIdRoute,
   PortalProjectsProjectIdRoute: PortalProjectsProjectIdRoute,

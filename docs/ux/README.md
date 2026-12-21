@@ -177,7 +177,7 @@ Single keys act on the focused or hovered row, the selection, or the open object
 - Split: the list (about 420 px) and the open item to its right, which is the object itself with its decision on top.
 - List sections: **Needs you** and **Waiting on others** (decided). Rows have two lines: glyph, key and title, age; then the verb you owe and why ("Approve · Hammad's agent wants to send a reminder, 34 days late"). Kinds: approve, sign, review, client ask, mention, assigned, overdue, waiting on client.
 - Filter capsules by kind across the top. `E` done, `H` snooze, `U` unread, `J` `K` move, Enter to work in the right pane.
-- Client asks (S1-04). In a client channel, open a message's actions and choose **Flag as client ask**. The team's Inbox shows **Client ask** with the author, channel and message preview. **Dismiss** clears it for the team. **Convert to task** (`C`) creates one internal task on the project, assigns it to the person who converted it, and links to the original message for people who can still read the channel.
+- Client asks (S1-04). In a client channel, open a message's actions and choose **Flag as client ask**. The team's Inbox shows **Client ask** with the author, channel and message preview. **Dismiss** clears it for the team. **Convert to task** (`C`) creates one internal task and assigns it to the person who converted it. Project channels create a task on that project. A standalone programme channel creates a task without a project. The source link appears for people who can still read the channel.
 
 ### My work
 

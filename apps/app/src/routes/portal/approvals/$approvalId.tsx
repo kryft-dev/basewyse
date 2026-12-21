@@ -32,7 +32,10 @@ export const Route = createFileRoute("/portal/approvals/$approvalId")({
 function PortalApproval() {
   const { approvalId } = Route.useParams();
   const queryClient = useQueryClient();
-  const page = useQuery(orpc.portal.approvals.get.queryOptions({ input: { id: approvalId } }));
+  const page = useQuery({
+    ...orpc.portal.approvals.get.queryOptions({ input: { id: approvalId } }),
+    retry: false,
+  });
   const [note, setNote] = useState("");
   const [preview, setPreview] = useState<{ url: string; type: string; file: File } | null>(null);
   const hasFile = page.data?.asset !== null && page.data?.asset !== undefined;
@@ -57,6 +60,13 @@ function PortalApproval() {
     onSettled: () => queryClient.invalidateQueries(),
   });
 
+  if (page.isError) {
+    return (
+      <Link to="/portal" className="btn btn-glass btn-small w-fit">
+        Back to your portal
+      </Link>
+    );
+  }
   if (!page.data) {
     return null;
   }

@@ -24,7 +24,10 @@ export default function Chat() {
   const [joinError, setJoinError] = useState<string | null>(null);
   const channels = list.data?.channels ?? [];
   const general = channels.filter((one) => one.kind === "general");
-  const ofProjects = channels.filter((one) => one.kind !== "general");
+  const ofProjects = channels.filter((one) => one.kind !== "general" && one.project);
+  const ofProgrammes = channels.filter(
+    (one) => one.kind === "client" && !one.project && one.programme,
+  );
   const others = list.data?.others ?? [];
 
   async function join(id: string) {
@@ -52,7 +55,8 @@ export default function Chat() {
       ) : (
         <>
           <Section title="Channels" channels={general} />
-          {ofProjects.length > 0 ? <Section title="Projects" channels={ofProjects} /> : null}
+          <Section title="Projects" channels={ofProjects} />
+          <Section title="Programmes" channels={ofProgrammes} />
           {others.length > 0 ? (
             <View style={styles.group}>
               <Text style={styles.groupTitle}>More channels</Text>

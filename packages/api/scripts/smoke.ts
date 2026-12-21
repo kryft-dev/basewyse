@@ -955,6 +955,63 @@ step(
   "production: the client opened and approved a preview in the portal, then the team delivered it",
 );
 
-clientLive.socket.close();
+// The same portal session narrows to one programme, including its existing socket.
+const websiteProgramme = await api.programme.create({ companyId: oro.id, name: "Website" });
+const campaignProgramme = await api.programme.create({ companyId: oro.id, name: "Campaign" });
+const websiteChannel = await api.channel.createProgramme({ programmeId: websiteProgramme.id });
+const campaignChannel = await api.channel.createProgramme({ programmeId: campaignProgramme.id });
+const broadReply = await api.message.send({ channelId: websiteChannel.id, body: "Website update" });
+assert(
+  await waitFor(clientLive.messages, broadReply.id),
+  "existing company-wide access includes the programme channel",
+);
+const disconnected = new Promise<number>((resolve) => {
+  const timeout = setTimeout(() => resolve(0), 5000);
+  clientLive.socket.addEventListener(
+    "close",
+    (event) => {
+      clearTimeout(timeout);
+      resolve(event.code);
+    },
+    { once: true },
+  );
+});
+await api.programme.setMemberAccess({
+  membershipId: clientMe.membership.id,
+  programmeIds: [campaignProgramme.id],
+});
+assert(
+  await waitFor(clientLive.messages, '"access.changed"'),
+  "the old socket receives a scope-change signal",
+);
+assert((await disconnected) === 1008, "the old client socket closes for the scope change");
+const narrowedLive = openSocket(clientCookie);
+assert(
+  (await narrowedLive.opened) && (await waitFor(narrowedLive.messages, '"ready"')),
+  "the existing session can reconnect with its narrower access",
+);
+const outsideScope = await api.message.send({ channelId: websiteChannel.id, body: "Website only" });
+const withinScope = await api.message.send({
+  channelId: campaignChannel.id,
+  body: "Campaign update",
+});
+assert(
+  await waitFor(narrowedLive.messages, withinScope.id),
+  "the new socket receives the granted programme's messages",
+);
+assert(
+  !(await waitFor(narrowedLive.messages, outsideScope.id, 250)),
+  "the new socket receives nothing from the removed programme",
+);
+const accessibleChannels = new Set(
+  (await client.channel.list()).channels.map((channel) => channel.id),
+);
+assert(
+  accessibleChannels.has(campaignChannel.id) && !accessibleChannels.has(websiteChannel.id),
+  "the same portal session lists only its granted programme channel",
+);
+step("programme grants close an existing portal socket and narrow chat after reconnecting");
+
+narrowedLive.socket.close();
 live.socket.close();
 process.stdout.write("Smoke test passed\n");

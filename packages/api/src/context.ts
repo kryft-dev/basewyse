@@ -21,9 +21,10 @@ export interface InvitationMail {
 
 /**
  * A reminder to a client about an invoice still owed (`invoice.remind`). The portal link is
- * `<instance>/portal/invoices/<invoiceId>`.
+ * scoped to the invoice’s workspace.
  */
 export interface InvoiceReminderMail {
+  workspaceId: string;
   to: Array<string>;
   invoiceId: string;
   /** INV-0042 */

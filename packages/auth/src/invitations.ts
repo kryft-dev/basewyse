@@ -69,6 +69,7 @@ const inviteFields = {
   status: invitation.status,
   expiresAt: invitation.expiresAt,
   companyId: invitation.companyId,
+  programmeIds: invitation.programmeIds,
   invitedById: invitation.invitedById,
 };
 
@@ -261,10 +262,14 @@ async function acceptMatchingInvite(
       return { state: state === "accepted" ? "used" : state };
     }
 
-    const member = { client, companyId: client ? found.companyId : null };
+    const member = {
+      client,
+      companyId: client ? found.companyId : null,
+      programmeIds: client ? found.programmeIds : null,
+    };
 
     // One user may accept concurrently in the same workspace. Keep an existing active membership
-    // and preserve its current roles and company. A removed member returns with the invite's roles.
+    // and preserve its current roles and portal access. A removed member returns with the invite's access.
     const [made] = await tx
       .insert(membership)
       .values({ ...member, workspaceId, userId })

@@ -116,7 +116,12 @@ function Details({ invoice }: { invoice: PortalInvoicePage }) {
         </View>
       ) : null}
       {invoice.notes ? <Text style={styles.notes}>{invoice.notes}</Text> : null}
-      {api ? <PrintButton ask={() => api.portal.printLink({ id: invoice.id })} /> : null}
+      {api ? (
+        <PrintButton
+          browserPath={`/portal/invoices/${invoice.id}`}
+          ask={() => api.portal.printLink({ id: invoice.id })}
+        />
+      ) : null}
     </>
   );
 }

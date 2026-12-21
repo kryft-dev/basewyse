@@ -48,13 +48,13 @@ export const clientCompanyId = sql`nullif(current_setting('app.client_company_id
  * also pass `visible` (ADR 0003, clients reach projects through their company). It backs up the
  * API's own checks, so a query that forgets them still cannot hand a client another company's rows.
  */
-export const forClients = (name: string, visible: SQL) =>
+export const forClients = (name: string, visible: SQL, writable: SQL = visible) =>
   pgPolicy(name, {
     as: "restrictive",
     for: "all",
     to: appRole,
     using: sql`(${clientCompanyId} is null or (${visible}))`,
-    withCheck: sql`(${clientCompanyId} is null or (${visible}))`,
+    withCheck: sql`(${clientCompanyId} is null or (${writable}))`,
   });
 
 /** A table client members never see: tasks, deals, the inner workings of the workspace. */
@@ -66,6 +66,31 @@ export const notForClients = (name: string) => forClients(name, sql`false`);
  * `app.client_company_id`.
  */
 export const currentMembershipId = sql`nullif(current_setting('app.membership_id', true), '')::uuid`;
+
+type ProgrammeArgument = AnyPgColumn | SQL | string | null;
+
+/** Whether an active client membership can reach a company resource with this programme. */
+export const clientProgrammeAllows = (
+  member: ProgrammeArgument,
+  company: ProgrammeArgument,
+  programme: ProgrammeArgument,
+) => sql<boolean>`client_programme_allows(${member}, ${company}, ${programme})`;
+
+/** Applies the current programme of a project, including for its issued documents and invoices. */
+export const clientProjectAllows = (
+  member: ProgrammeArgument,
+  company: ProgrammeArgument,
+  project: ProgrammeArgument,
+) => sql<boolean>`client_project_allows(${member}, ${company}, ${project})`;
+
+export const clientResourceAllows = (
+  company: AnyPgColumn,
+  project: AnyPgColumn,
+  programme: AnyPgColumn,
+) => sql`case when ${project} is null
+  then ${clientProgrammeAllows(currentMembershipId, company, programme)}
+  else ${clientProjectAllows(currentMembershipId, company, project)}
+end`;
 
 /**
  * How far one area's rows reach in this transaction (`Visibility` in `../permissions.ts`): set by

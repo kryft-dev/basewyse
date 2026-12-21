@@ -1,3 +1,4 @@
+import { useProgrammes } from "#/components/work/programmes.tsx";
 // One invoice (docs/ux/README.md section 9, "Receivables and invoices"): the reading column holds
 // the invoice on a light inner glass panel (a draft's lines edit in place and save as you go), its
 // history and what it posted to the ledger; the rail holds client, project, dates and money. Send
@@ -343,6 +344,7 @@ function useRail(page: InvoicePage, editable: boolean) {
   const { base } = useBooks();
   const companies = useQuery({ ...orpc.company.list.queryOptions(), enabled: editable });
   const projects = useQuery({ ...orpc.project.list.queryOptions(), enabled: editable });
+  const programmes = useProgrammes(editable && !page.project ? page.company.id : null);
   const [dialog, setDialog] = useState<React.ReactNode>(null);
   const clientRef = useRef<HTMLDivElement>(null);
   const dueRef = useRef<HTMLDivElement>(null);
@@ -357,10 +359,20 @@ function useRail(page: InvoicePage, editable: boolean) {
         const name = companies.data?.find((one) => one.id === companyId)?.name ?? "";
         if (companyId !== page.company.id) {
           change(
-            { companyId, projectId: null },
+            { companyId, projectId: null, programmeId: null },
             `Billed to ${name}`,
-            { companyId: page.company.id, projectId: page.project?.id ?? null },
-            (one) => ({ ...one, company: { ...one.company, id: companyId, name }, project: null }),
+            {
+              companyId: page.company.id,
+              projectId: page.project?.id ?? null,
+              programmeId: page.programmeId,
+            },
+            (one) => ({
+              ...one,
+              company: { ...one.company, id: companyId, name },
+              project: null,
+              programme: null,
+              programmeId: null,
+            }),
           );
         }
       },
@@ -379,10 +391,34 @@ function useRail(page: InvoicePage, editable: boolean) {
       onSelect: (value) => {
         const project = projects.data?.find((one) => one.id === value);
         change(
-          { projectId: project?.id ?? null },
+          { projectId: project?.id ?? null, programmeId: null },
           project ? `For ${project.name}` : "No project",
-          { projectId: page.project?.id ?? null },
-          (one) => ({ ...one, project: project ? { id: project.id, name: project.name } : null }),
+          { projectId: page.project?.id ?? null, programmeId: page.programmeId },
+          (one) => ({
+            ...one,
+            project: project ? { id: project.id, name: project.name } : null,
+            programme: project?.programme ?? null,
+            programmeId: null,
+          }),
+        );
+      },
+    });
+  const pickProgramme = (at: Element) =>
+    openPicker({
+      anchor: at,
+      title: "Programme",
+      options: [
+        { value: "none", label: "No programme" },
+        ...(programmes.data?.programmes ?? []).map((one) => ({ value: one.id, label: one.name })),
+      ],
+      value: page.programme?.id ?? "none",
+      onSelect: (value) => {
+        const programme = programmes.data?.programmes.find((one) => one.id === value) ?? null;
+        change(
+          { programmeId: programme?.id ?? null },
+          programme ? `Programme set to ${programme.name}` : "Programme cleared",
+          { programmeId: page.programmeId },
+          (one) => ({ ...one, programme, programmeId: programme?.id ?? null }),
         );
       },
     });
@@ -457,6 +493,16 @@ function useRail(page: InvoicePage, editable: boolean) {
       <PropRow label="Project" empty="None" onPick={editable ? pickProject : undefined}>
         {page.project?.name}
       </PropRow>
+      {(page.programme ||
+        (editable && !page.project && (programmes.data?.programmes.length ?? 0) > 0)) && (
+        <PropRow
+          label="Programme"
+          empty="None"
+          onPick={editable && !page.project ? pickProgramme : undefined}
+        >
+          {page.programme?.name}
+        </PropRow>
+      )}
       <RailLabel>Dates</RailLabel>
       <PropRow
         label="Issued"
