@@ -244,10 +244,21 @@ it("restricts NDA delivery to the assigned team and keeps existing shares off th
   const project = await owner.project.create({ name: "Launch", companyId: company.id });
   const client = await join("client", ["client_viewer"], company.id);
   const manager = await join("manager", ["project_manager"]);
+  const broadReader = await join("broad reader", ["developer"]);
+  const [readerRole] = await presetIds(owner, ["developer"]);
+  await owner.role.update({
+    id: readerRole,
+    permissions: ["project.view.all", "file.view.all"],
+  });
   await owner.project.addMember({
     projectId: project.id,
     membershipId: manager.id,
     role: "manager",
+  });
+  await owner.project.addMember({
+    projectId: project.id,
+    membershipId: broadReader.id,
+    role: "viewer",
   });
   await manager.api.production.create({ projectId: project.id });
   const milestone = await manager.api.projectMilestone.create({
@@ -295,6 +306,10 @@ it("restricts NDA delivery to the assigned team and keeps existing shares off th
     canShareDelivery: false,
     deliveryUnderNda: true,
   });
+  expect(await broadReader.api.project.get({ id: project.id })).toMatchObject({
+    milestones: [milestone],
+    files: [file],
+  });
   expect(
     await errorCode(manager.api.projectMilestone.update({ id: milestone.id, published: true })),
   ).toBe("BAD_REQUEST");
@@ -304,7 +319,14 @@ it("restricts NDA delivery to the assigned team and keeps existing shares off th
     ),
   ).toBe("BAD_REQUEST");
   await manager.api.projectMilestone.update({ id: milestone.id, published: false });
-  expectDeliveryEvent(ws.id, project.id, [manager.id]);
+  expectDeliveryEvent(ws.id, project.id, [manager.id, broadReader.id]);
   await manager.api.projectFile.setShared({ id: file.id, shared: false });
+  expectDeliveryEvent(ws.id, project.id, [manager.id, broadReader.id]);
+  await owner.project.removeMember({ projectId: project.id, membershipId: broadReader.id });
+  expect(await broadReader.api.project.get({ id: project.id })).toMatchObject({
+    milestones: [],
+    files: [],
+  });
+  await manager.api.projectMilestone.update({ id: milestone.id, title: "Final handover" });
   expectDeliveryEvent(ws.id, project.id, [manager.id]);
 });

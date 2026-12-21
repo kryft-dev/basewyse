@@ -59,7 +59,8 @@ async function deliveryReaders(
   const staff = and(
     eq(membership.client, false),
     projectRow.nda
-      ? and(onProject, holds(membership.id, "project.view.project"))
+      ? // holds includes wider scopes such as project.view.all. NDA still requires assignment.
+        and(onProject, holds(membership.id, "project.view.project"))
       : or(
           holds(membership.id, "project.view.all"),
           and(onProject, holds(membership.id, "project.view.project")),
