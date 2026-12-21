@@ -6,6 +6,7 @@ import { ORPCError } from "@orpc/server";
 import { eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 
+import { Contact, loadContacts } from "./contacts.ts";
 import { loadInvoices } from "./money.ts";
 import { Deal, loadDeals } from "./pipeline.ts";
 import { can, requirePermission, teamProcedure } from "./procedures.ts";
@@ -15,6 +16,7 @@ const ClientPage = z.object({
   id: z.uuid(),
   name: z.string(),
   createdAt: z.date(),
+  contacts: z.array(Contact),
   /** The client's projects the caller can see. */
   projects: z.array(ProjectSummary),
   /** The client's deals the caller can see; empty without deal.view.own. */
@@ -54,7 +56,8 @@ export const clientPageProcedures = {
         const deals = can(context, "deal.view.own")
           ? await loadDeals(tx, context, eq(deal.companyId, input.id))
           : [];
-        return { ...found, projects, deals };
+        const contacts = can(context, "contact.view.all") ? await loadContacts(tx, input.id) : [];
+        return { ...found, projects, deals, contacts };
       });
     }),
 

@@ -11,37 +11,46 @@ Basewyse is early and under active development. Nothing here is ready to use yet
 
 ## Run it yourself
 
-You need Docker and an SMTP server to send sign-in emails.
+You need Docker with Compose v2 and an SMTP server to send sign-in emails. Basewyse releases provide the same image for Linux on x86_64 and ARM64. Choose a version from [GitHub Releases](https://github.com/kryft-dev/basewyse/releases) or [build from source](#build-from-source).
 
 ```sh
-git clone https://github.com/kryft-dev/basewyse.git && cd basewyse
-cp .env.example .env   # then set POSTGRES_PASSWORD, APP_DATABASE_PASSWORD, BETTER_AUTH_SECRET and SMTP_* in it
-docker compose up -d
+VERSION=vX.Y.Z # replace with the release tag you chose
+git clone --branch "$VERSION" https://github.com/kryft-dev/basewyse.git
+cd basewyse
+cp .env.example .env
+printf '\nCOMPOSE_FILE=docker-compose.yml:docker-compose.release.yml\nBASEWYSE_IMAGE=ghcr.io/kryft-dev/basewyse:%s\n' "$VERSION" >> .env
 ```
 
-Every `docker compose up` builds the image from the code in the folder, so it never runs an old one. The first build takes several minutes; later ones reuse what has not changed. Then open http://localhost:3000 and sign in with your email.
+Set `POSTGRES_PASSWORD`, `APP_DATABASE_PASSWORD`, `BETTER_AUTH_SECRET` and `SMTP_*` in `.env`. Then pull the pinned image and start the stack:
+
+```sh
+docker compose pull migrate app worker
+docker compose up -d --wait
+```
+
+For a digest pin, look up the manifest digest with `docker buildx imagetools inspect "ghcr.io/kryft-dev/basewyse:$VERSION"` and set `BASEWYSE_IMAGE=ghcr.io/kryft-dev/basewyse@sha256:<manifest-digest>` in `.env`. Open http://localhost:3000 and sign in with your email.
 
 Open Basewyse only at the address in `BETTER_AUTH_URL`. Sign-in links point there, and sign-in is refused from any other address, even http://127.0.0.1:3000. To use another port, set `APP_PORT` and change `BETTER_AUTH_URL` to match. If sign-in says the email could not be sent, `docker compose logs app` shows why.
 
 For a single-agency installation, the agency owner signs in first, names the workspace, then invites the team and clients. On hosted Basewyse, a new agency uses the setup screen to create its own workspace. To join an existing workspace on either deployment, sign in on the web or phone with the email address that received the invitation, then accept it to open the team workspace or client portal.
 
-To try it without a mail server, start it with the development file too. It catches every email in Mailpit, at http://localhost:58025:
+To try the release without a mail server, include the development file to catch email in Mailpit at http://localhost:58025:
 
 ```sh
-docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+docker compose -f docker-compose.yml -f docker-compose.release.yml -f docker-compose.dev.yml up -d --wait
 ```
 
-A one-off `migrate` container applies database migrations as the database owner each time the stack starts; the app itself connects as a role that is not a superuser ([docs/database-roles.md](docs/database-roles.md)). `POSTGRES_PASSWORD` only takes effect when the database is first created; `APP_DATABASE_PASSWORD` can change any time. The app refuses to start while `BETTER_AUTH_SECRET` is still the example value, or while `SMTP_FROM` is unset or still the example address; set it to an address your mail server may send as. The API is described in [docs/api.md](docs/api.md), with a live reference at `/api/v1/docs`.
+A one-off `migrate` container applies database migrations as the database owner. The app and worker start after it succeeds and connect as the restricted `basewyse_server` role. `POSTGRES_PASSWORD` is used when the database is first created. The migrator applies changes to `APP_DATABASE_PASSWORD` when run. The app requires a fresh `BETTER_AUTH_SECRET` and an `SMTP_FROM` address your mail server accepts. API reference is available at `/api/v1/docs`. See [database roles](docs/database-roles.md), [background jobs](docs/background-jobs.md) and the [API guide](docs/api.md).
 
 ### Use your own Postgres, such as Neon
 
-Set `MIGRATION_DATABASE_URL` (the database owner) and `DATABASE_URL` (the `basewyse_server` role, with `APP_DATABASE_PASSWORD`) in `.env`, as [docs/database-roles.md](docs/database-roles.md) describes, then add the external-Postgres file every time you run Compose:
+Set `MIGRATION_DATABASE_URL` (the database owner) and `DATABASE_URL` (the `basewyse_server` role, with `APP_DATABASE_PASSWORD`) in `.env`. For a release install, also set the Compose file list in `.env` so every Compose command uses your external database. See [database roles](docs/database-roles.md).
 
-```sh
-docker compose -f docker-compose.yml -f docker-compose.external-postgres.yml up -d
+```dotenv
+COMPOSE_FILE=docker-compose.yml:docker-compose.release.yml:docker-compose.external-postgres.yml
 ```
 
-The bundled Postgres then never starts, and `POSTGRES_PASSWORD` is not needed. Back up through your provider rather than with the commands below.
+For a source install, use `COMPOSE_FILE=docker-compose.yml:docker-compose.external-postgres.yml`. Use your provider's database backup and restore tools and follow the same steps for your files.
 
 ### Put it online
 
@@ -53,29 +62,60 @@ Run it behind a reverse proxy that serves HTTPS, such as Caddy or nginx, and set
 
 The proxy must pass WebSocket upgrades on `/api/socket`, or nothing updates live.
 
-### Upgrade
+### Upgrade and roll back
+
+Read the release notes for the version you are moving to. Stop the app and worker, then take the backups shown below. Keep the backups together with a copy of your `.env` and a record of the previous release tag and image reference. Keep `.env` private.
 
 ```sh
-git pull
-docker compose up -d
+docker compose stop app worker
+VERSION=vX.Y.Z # replace with the new release tag
+git fetch --tags
+git checkout --detach "$VERSION"
+# Set BASEWYSE_IMAGE in .env to the matching version or manifest digest.
+docker compose pull migrate app worker
+docker compose run --rm migrate
+docker compose up -d --wait
 ```
 
-`up` builds the new code before it starts anything, and migrations apply as the stack starts.
+`migrate` applies pending migrations before the app and worker restart. Check `docker compose logs migrate app worker` if a step fails. To roll back after migrations have started, restore the pre-upgrade backups using the previous release and its image. Database migrations run forward, so starting the previous image against a newer schema may fail. Writes made after the backup will be absent from the restored install.
 
-### Back up
+### Back up and restore
 
-Everything lives in Postgres. Valkey holds only sessions and short-lived counters, so losing it just signs everyone out.
+Stop the app and worker for a consistent snapshot of the database, local files and job queue. Back up bundled Postgres, the `files` volume and bundled Valkey with:
 
 ```sh
+docker compose stop app worker
 docker compose exec -T postgres pg_dump -U basewyse -Fc basewyse > basewyse.dump
+docker compose run --rm --no-deps -T --entrypoint tar app -C /app/files -cf - . > basewyse-files.tar
+docker compose exec -T valkey valkey-cli -e SAVE
+docker compose exec -T valkey cat /data/dump.rdb > basewyse-valkey.rdb
 ```
 
-To restore into a new install, start it once with `docker compose up -d` so the migrations create the database roles, then:
+If you use S3 or external Valkey, take a matching snapshot through your provider while the app and worker are stopped. Keep the backups private because they contain agency data and session state. If you're taking a routine backup, restart with `docker compose up -d --wait` when the snapshot is complete.
+
+For a restore or rollback, use a fresh Compose project with the matching release files and saved `.env`. Start Postgres and run the migrator to create the database roles, then restore the matching backups before bringing the app and worker online:
 
 ```sh
-docker compose exec -T postgres pg_restore -U basewyse -d basewyse --clean --if-exists < basewyse.dump
-docker compose restart app
+export COMPOSE_PROJECT_NAME=basewyse-restore
+docker compose up -d --wait postgres
+docker compose run --rm migrate
+docker compose exec -T postgres pg_restore -U basewyse -d basewyse --clean --if-exists --exit-on-error < basewyse.dump
+docker compose run --rm --no-deps -T --entrypoint tar app -C /app/files -xf - < basewyse-files.tar
+docker compose run --rm --no-deps -T --entrypoint sh valkey -c 'cat > /data/dump.rdb && chown valkey:valkey /data/dump.rdb' < basewyse-valkey.rdb
+docker compose up -d --wait
 ```
+
+For a restore with external Postgres, Valkey or S3, use your provider's tools and update the connections or bucket settings in `.env` before starting the stack.
+
+### Build from source
+
+Clone the revision you want, copy `.env.example` to `.env` and set the required database, authentication and SMTP settings. With the base Compose file, each `up` builds the image from that checkout:
+
+```sh
+docker compose -f docker-compose.yml up -d --wait
+```
+
+To upgrade a source install, take the same backups, check out the new revision and run `docker compose -f docker-compose.yml up -d --build --wait` to build, migrate and restart. Append `-f docker-compose.dev.yml` before `up` for Mailpit or `-f docker-compose.external-postgres.yml` for external Postgres.
 
 ### Files
 
@@ -118,7 +158,7 @@ Sign-in emails land in Mailpit at http://localhost:58025.
 
 Contracts and other documents are rendered to PDF by [Typst](https://typst.app) 0.15.1, which the Docker image carries. To develop without Docker, install the same version (`cargo install --locked typst-cli@0.15.1`, your package manager, or the release binary from GitHub) so `typst` is on your `PATH`, or set `TYPST_BIN` to it. Check with `typst --version`. The API tests render every starter template, so they need it too.
 
-See [AGENTS.md](AGENTS.md) for the layout and commands, [CONTEXT.md](CONTEXT.md) for the words the app uses, and [docs/adr](docs/adr) for why things are the way they are.
+See [AGENTS.md](AGENTS.md) for the layout and commands, [CONTEXT.md](CONTEXT.md) for the words the app uses, [docs/adr](docs/adr) for decisions, and [Publishing a release](docs/releases.md) for maintainer setup.
 
 ## Licence
 

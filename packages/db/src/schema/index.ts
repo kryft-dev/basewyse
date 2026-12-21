@@ -12,6 +12,7 @@ import {
   messageMention,
 } from "./chat.ts";
 import { payRule } from "./commission.ts";
+import { contact } from "./contacts.ts";
 import { deal } from "./deal.ts";
 import { expense, expenseLine, subscription, vendorBill } from "./expenses.ts";
 import {
@@ -97,6 +98,7 @@ export * from "./access.ts";
 export * from "./auth.ts";
 export * from "./chat.ts";
 export * from "./commission.ts";
+export * from "./contacts.ts";
 export * from "./deal.ts";
 export * from "./documents.ts";
 export * from "./expenses.ts";
@@ -118,6 +120,7 @@ export const schema = {
   workspace,
   membership,
   invitation,
+  contact,
   role,
   membershipRole,
   company,

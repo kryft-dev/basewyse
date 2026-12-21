@@ -1,0 +1,16 @@
+# Pair with docker-compose.yml to use a pinned image from GitHub Container Registry.
+# Set BASEWYSE_IMAGE in .env. See README.md for installation and upgrades.
+x-release-image: &release-image
+  image: ${BASEWYSE_IMAGE:?Set BASEWYSE_IMAGE in .env to a versioned Basewyse image}
+  pull_policy: missing
+
+services:
+  migrate:
+    <<: *release-image
+    build: !reset null
+  app:
+    <<: *release-image
+    build: !reset null
+  worker:
+    <<: *release-image
+    build: !reset null

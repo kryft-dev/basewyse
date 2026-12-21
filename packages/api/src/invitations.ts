@@ -35,6 +35,7 @@ import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 
+import { selectContact } from "./contacts.ts";
 import type { ApiContext } from "./context.ts";
 import {
   activeMember,
@@ -362,17 +363,41 @@ export const invitationProcedures = {
   create: teamProcedure
     .route({ method: "POST", path: "/invitations", summary: "Invite someone" })
     .input(
-      z.object({
-        email: z.email().max(254),
-        roleIds: z.array(z.uuid()).min(1).max(20),
-        companyId: z.uuid().optional(),
-      }),
+      z
+        .object({
+          email: z.email().max(254).optional(),
+          contactId: z.uuid().optional(),
+          roleIds: z.array(z.uuid()).min(1).max(20),
+          companyId: z.uuid().optional(),
+        })
+        .refine((input) => input.email !== undefined || input.contactId !== undefined, {
+          message: "Give an email address or select a contact.",
+        }),
     )
     .output(Invitation)
     .handler(async ({ input, context }) => {
-      const email = normalise(input.email);
       const { client, names } = await checkInviteRoles(context, input.roleIds);
-      if (client !== (input.companyId !== undefined)) {
+      const contactId = input.contactId;
+      if (contactId && !client) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: "Contacts can be invited to the client portal.",
+        });
+      }
+      if (contactId) {
+        requirePermission(context, "contact.view.all");
+      }
+      const selected = contactId
+        ? await context.inWorkspace((tx) => selectContact(tx, contactId, input.companyId))
+        : null;
+      const companyId = selected?.companyId ?? input.companyId;
+      const address = selected ? selected.email : input.email;
+      if (!address) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: "Give this contact an email address before inviting them.",
+        });
+      }
+      const email = normalise(address);
+      if (client !== (companyId !== undefined)) {
         throw new ORPCError("BAD_REQUEST", {
           message: client
             ? "Say which company a client is with."
@@ -380,8 +405,7 @@ export const invitationProcedures = {
         });
       }
       let companyName: string | null = null;
-      if (input.companyId) {
-        const companyId = input.companyId;
+      if (companyId) {
         const [found] = await context.inWorkspace((tx) =>
           tx.select({ name: company.name }).from(company).where(eq(company.id, companyId)),
         );
@@ -425,7 +449,7 @@ export const invitationProcedures = {
             role: client ? "client" : "member",
             client,
             roleIds: [...new Set(input.roleIds)],
-            companyId: input.companyId ?? null,
+            companyId: companyId ?? null,
             status: "pending",
             inviterId: context.user.id,
             invitedById: context.membership.id,

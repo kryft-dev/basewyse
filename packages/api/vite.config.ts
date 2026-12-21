@@ -14,6 +14,10 @@ export default defineConfig({
     tasks: {
       test: { command: "vp test run", cache: false },
       smoke: { command: "vpx scripts/smoke.ts", cache: false },
+      worker: {
+        command: "vpx --env-file-if-exists=../../apps/app/.env.local scripts/worker.ts",
+        cache: false,
+      },
     },
   },
   test: {
@@ -21,5 +25,10 @@ export default defineConfig({
     // The tests run against the real Postgres and Valkey from docker-compose.dev.yml.
     fileParallelism: false,
     testTimeout: 20_000,
+  },
+  pack: {
+    entry: { worker: "scripts/worker.ts" },
+    outDir: "dist",
+    deps: { alwaysBundle: [/.*/] },
   },
 });

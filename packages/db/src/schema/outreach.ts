@@ -16,6 +16,7 @@ import {
 
 import { membership, workspace } from "./auth.ts";
 import { createdAt, id, workspaceId } from "./columns.ts";
+import { contact } from "./contacts.ts";
 import { deal } from "./deal.ts";
 import { company } from "./project.ts";
 import { currentMembershipId, forStaff, inWorkspace, notForClients, scopeOf } from "./rls.ts";
@@ -84,6 +85,8 @@ export const lead = pgTable(
     disqualifiedReason: text("disqualified_reason"),
     /** An existing company it is, if any; converting makes one otherwise. */
     companyId: uuid("company_id"),
+    /** The company contact made from or linked to the lead. Touches stay on the lead. */
+    contactId: uuid("contact_id"),
     /** The deal it became. */
     dealId: uuid("deal_id"),
     convertedAt: timestamp("converted_at", { withTimezone: true }),
@@ -100,6 +103,7 @@ export const lead = pgTable(
     index("lead_workspace_owner_idx").on(t.workspaceId, t.ownerId, t.status),
     check("lead_status_check", sql`${t.status} in ('open', 'disqualified', 'converted')`),
     check("lead_name_check", sql`length(${t.name}) between 1 and 200`),
+    check("lead_contact_company_check", sql`${t.contactId} is null or ${t.companyId} is not null`),
     check("lead_country_check", sql`${t.country} is null or ${t.country} ~ '^[A-Z]{2}$'`),
     check("lead_converted_check", sql`(${t.status} = 'converted') = (${t.dealId} is not null)`),
     foreignKey({
@@ -116,6 +120,11 @@ export const lead = pgTable(
       name: "lead_company_fk",
       columns: [t.workspaceId, t.companyId],
       foreignColumns: [company.workspaceId, company.id],
+    }),
+    foreignKey({
+      name: "lead_contact_fk",
+      columns: [t.workspaceId, t.companyId, t.contactId],
+      foreignColumns: [contact.workspaceId, contact.companyId, contact.id],
     }),
     foreignKey({
       name: "lead_deal_fk",

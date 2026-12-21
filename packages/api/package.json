@@ -7,6 +7,9 @@
     ".": "./src/index.ts",
     "./client": "./src/client.ts"
   },
+  "scripts": {
+    "build": "vp pack"
+  },
   "dependencies": {
     "@aws-sdk/client-s3": "catalog:",
     "@basewyse/auth": "workspace:*",
@@ -15,6 +18,7 @@
     "@orpc/openapi": "catalog:",
     "@orpc/server": "catalog:",
     "@orpc/zod": "catalog:",
+    "bullmq": "catalog:",
     "drizzle-orm": "catalog:",
     "ioredis": "catalog:",
     "zod": "catalog:"

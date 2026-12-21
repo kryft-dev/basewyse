@@ -203,6 +203,25 @@ Sign-in links, invites and typing on the socket have their own limits, above.
 
 Errors use oRPC's codes: `UNAUTHORIZED` (no session), `PRECONDITION_FAILED` (no active workspace), `FORBIDDEN`, `NOT_FOUND`, `BAD_REQUEST`, `CONFLICT`, `TOO_MANY_REQUESTS`, `BAD_GATEWAY`.
 
+## Company contacts
+
+Company contacts are team records scoped to one company in the active workspace. A record has `id`, `companyId`, `name`, `email` (nullable), `title`, `phone`, `active`, `createdAt` and `updatedAt`. Emails are trimmed and lowercased. A repeated email for the same company returns `CONFLICT`, including when the existing contact is archived. The same email can be used by different companies. Omitting an email is allowed.
+
+| Procedure                 | Public API                                             | Permission and behavior                                                                                                                                                                               |
+| ------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `contact.list`            | `GET /api/v1/contacts`                                 | `contact.view.all`. Filter by `companyId` or set `includeInactive` to see archived contacts as well.                                                                                                  |
+| `contact.get`             | `GET /api/v1/contacts/{id}`                            | `contact.view.all`. Read an active or archived contact.                                                                                                                                               |
+| `contact.create`          | `POST /api/v1/contacts`                                | `contact.manage`. Supply `companyId`, `name` and optional `email`, `title` and `phone`.                                                                                                               |
+| `contact.update`          | `POST /api/v1/contacts/{id}`                           | `contact.manage`. Change `name`, `email`, `title`, `phone` or `active`. Use `null` to clear an email.                                                                                                 |
+| `company.get`, `deal.get` | `GET /api/v1/companies/{id}`, `GET /api/v1/deals/{id}` | Company or deal read permission as usual. The `contacts` array lists active contacts for the company when the caller has `contact.view.all`.                                                          |
+| `lead.promoteContact`     | `POST /api/v1/leads/{id}/contact`                      | `contact.manage` and permission to edit the lead. Send `contactId` to select an existing contact, or supply optional `name`, `email`, `title` and `phone` to create one. Returns `{ lead, contact }`. |
+| `invitation.create`       | `POST /api/v1/invitations`                             | Selecting a contact takes `contact.view.all`, `people.invite.client`, and client `roleIds`. Supply `contactId` to use the contact's email and company. A supplied `companyId` must match.             |
+| `document.setSigners`     | `PUT /api/v1/documents/{id}/signers`                   | Selecting a contact takes `contact.view.all` and `document.create`. A party signer can use `contactId` to copy the contact's name, email and title. The contact belongs to the signer's company.      |
+
+`contact.manage` includes `contact.view.all`. Client members receive `FORBIDDEN` from the contact directory. Party identity and tax values stay behind the separate `party.restricted` permissions.
+
+Archive a contact with `active: false`. Leads and signer snapshots keep their existing references. Archived contacts are excluded from the company and deal rails and from new contact selections. A contact must have an email for a portal invite or a new draft signer line. The recipient gains portal access by accepting the invite.
+
 ## Finance
 
 The ledger, expenses, tax and the finance dashboard ([ADR 0016](adr/0016-finance-on-the-ledger.md)). Amounts are integer minor units with their currency; `baseMinor` is the same amount in the workspace's base currency. Each procedure names the permission it needs; clients get `FORBIDDEN` for all of them.
@@ -266,6 +285,8 @@ Leads, the outreach log, lead briefs, commission and the sales dashboard ([ADR 0
 | `commission.statement`                   | `GET /api/v1/commission/payments/{paymentId}`         | One payment's commission lines (`NOT_FOUND` if none are the caller's)                                                                                                                                                                                                                                                                                                       |
 
 `invoice.create` and `invoice.update` take a `dealId`: payments against the invoice earn commission for that deal. An invoice with no deal counts for the won deal that became its project.
+
+A lead with a contact keeps its outreach log. The lead's `contactId` is returned to callers with `contact.view.all`, and its touches still appear in the deal's outreach log after conversion. When promoting a lead with no company, selecting an existing contact uses the contact's company. Creating a contact in that case creates a company named for the lead and requires `company.manage.all`.
 
 ### AI agents
 
@@ -334,6 +355,8 @@ The runner that rents machines stays outside Basewyse, and its cloud credentials
 | `records.files.list`, `upload`, `download`, `archive`                                             | `records.view`, `records.manage`                            | Statutory records under their original names, with SHA-256                                                                                                                                                                       |
 | `records.resolutions.list`, `create`                                                              | `records.view`, `records.manage`                            | Numbered resolutions and what they authorise                                                                                                                                                                                     |
 | `records.policies.list`, `publish`, `acknowledge`                                                 | any team member; `records.manage` to publish                | Policies with their newest version; acknowledge one                                                                                                                                                                              |
+
+A draft signer selected from a contact stores a snapshot of the contact's name, email and title. Sending and executing the document keep the stored signer details, including after changes to the contact. Portal signer summaries show the signer name and title and omit the contact ID, email and membership ID. A contact line without a nominated membership requires `portal.documents.sign` and a client member whose company and verified email match the signer line.
 
 AI agents: a client acting for an AI agent sends `Basewyse-Agent: <agent name>` with every request. Such requests may draft, fill and comment, but `document.send`, `document.sign`, `document.uploadSigned`, `document.review` and `portal.documents.sign` answer `FORBIDDEN`.
 

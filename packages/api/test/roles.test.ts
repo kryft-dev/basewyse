@@ -76,6 +76,8 @@ describe("the permission catalogue", () => {
     expect(implies("task.view.own", "task.view.project")).toBe(false);
     expect(implies("deal.view.all", "deal.manage.own")).toBe(false);
     expect(implies("invoice.send", "invoice.void")).toBe(false);
+    expect(implies("contact.manage", "contact.view.all")).toBe(true);
+    expect(implies("contact.view.all", "contact.manage")).toBe(false);
     expect(grantersOf("task.view.own").toSorted()).toEqual(
       ["task.view.all", "task.view.own", "task.view.project"].toSorted(),
     );
@@ -136,6 +138,7 @@ describe("the permission catalogue", () => {
       outreach: "none",
       // Everyone who does the work sees their own commission.
       commission: "own",
+      contacts: "none",
     });
     expect(visibilityOf(holding("sales_rep"))).toMatchObject({
       deals: "own",
@@ -143,11 +146,13 @@ describe("the permission catalogue", () => {
       leads: "own",
       outreach: "own",
       commission: "own",
+      contacts: "all",
     });
     expect(visibilityOf(holding("sales_lead"))).toMatchObject({
       leads: "all",
       outreach: "all",
       commission: "all",
+      contacts: "manage",
     });
     expect(visibilityOf(holding("bookkeeper"))).toMatchObject({
       money: "all",

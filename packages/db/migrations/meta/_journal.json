@@ -316,6 +316,13 @@
       "when": 1797878929502,
       "tag": "0044_ceo_signing",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1797884783245,
+      "tag": "0045_contacts",
+      "breakpoints": true
     }
   ]
 }

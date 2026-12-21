@@ -87,8 +87,8 @@ A state a company is in once it has a won deal or a project. Not a separate thin
 _Avoid_: customer
 
 **Contact**:
-A person at a company. Becomes a client member when someone invites them to the portal.
-_Avoid_: person (in code), stakeholder. Someone the agency might work for, before there is a deal, is a lead.
+A reusable record for a person at one company in a workspace, with a name and optional email, title and phone. A contact can be selected for a lead, an invite or a draft signer. An invite grants portal access when the recipient accepts it and becomes a client member. Archiving a contact takes it out of selection while keeping its history.
+_Avoid_: person (in code), stakeholder
 
 **Deal**:
 Work being pursued with a company. Moves through the workspace's stages to won or lost. It is won when its SOW or contract is signed, or by hand; winning it offers to create the project. Each job an agency partner sends is its own deal under that agency. Numbered per workspace, D-1, D-2, …, as tasks are #1, #2.
@@ -474,7 +474,7 @@ One frozen PDF of a document with its SHA-256: rendered when sent, uploaded, a s
 _Avoid_: revision, draft
 
 **Signer**:
-A line on a document for someone to sign, for the agency or for one party, optionally naming the member who signs. Signing needs a portal account, so the trail names a real user.
+A line on a document for someone to sign for the agency or for one party. A party line can copy a company contact's name, email and title into the draft and can name the client member who may sign. The signing trail records the membership that signed.
 
 **Signature**:
 A signer's typed name and consent, with the time, address and the hash of the version they signed. Never an AI agent's.

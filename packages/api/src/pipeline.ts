@@ -31,6 +31,7 @@ import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 
 import { createProjectChannels } from "./channels.ts";
+import { Contact, loadContacts } from "./contacts.ts";
 import type { ApiContext } from "./context.ts";
 import { activeMember, can, requireAny, requirePermission, teamProcedure } from "./procedures.ts";
 import type { Caller } from "./work.ts";
@@ -122,6 +123,7 @@ export const Deal = z.object({
 export type Deal = z.infer<typeof Deal>;
 
 const DealPage = Deal.extend({
+  contacts: z.array(Contact),
   /** May change and move it (deal.manage.all, or deal.manage.own on their own). */
   canChange: z.boolean(),
   /** May win it (deal.win) and lose it (deal.lose), besides changing it. */
@@ -529,6 +531,7 @@ export const dealProcedures = {
           canReassign: can(context, "deal.reassign"),
           canStartProject,
           companyProjects,
+          contacts: can(context, "contact.view.all") ? await loadContacts(tx, row.companyId) : [],
         };
       }),
     ),

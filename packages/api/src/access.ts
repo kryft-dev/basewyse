@@ -1,10 +1,10 @@
 // What a member may do (docs/adr/0014-roles-and-permissions.md): their roles' permissions, worked
 // out on every request and cached in Valkey until a role or an assignment in the workspace changes.
-import type { Transaction } from "@basewyse/db";
+import type { Database, Transaction } from "@basewyse/db";
 import { grantersOf } from "@basewyse/db/permissions";
 import type { Permission } from "@basewyse/db/permissions";
 import { membershipRole, role } from "@basewyse/db/schema";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { Redis } from "ioredis";
 
@@ -54,7 +54,7 @@ export function valkeyAccessCache(redis: Redis): AccessCache {
 
 /** A member's roles' permissions, from the cache or else the database. */
 export async function rolePermissions(
-  context: Pick<ApiContext, "database" | "accessCache">,
+  context: Pick<ApiContext, "accessCache"> & { database: { db: Pick<Database, "select"> } },
   workspaceId: string,
   membershipId: string,
 ): Promise<Array<string>> {
@@ -66,7 +66,12 @@ export async function rolePermissions(
     .select({ permissions: role.permissions })
     .from(membershipRole)
     .innerJoin(role, eq(role.id, membershipRole.roleId))
-    .where(eq(membershipRole.membershipId, membershipId));
+    .where(
+      and(
+        eq(membershipRole.workspaceId, workspaceId),
+        eq(membershipRole.membershipId, membershipId),
+      ),
+    );
   const permissions = [...new Set(rows.flatMap((one) => one.permissions))].sort();
   await context.accessCache?.set(workspaceId, membershipId, permissions).catch((error: unknown) => {
     console.error("Access: could not cache permissions", error);

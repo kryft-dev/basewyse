@@ -9,11 +9,13 @@
 //   vp run @basewyse/api#smoke   # against `vp run dev`, or the stack started with docker-compose.dev.yml
 //
 // Mail must go to Mailpit (docker-compose.dev.yml, :58025); set MAILPIT_URL if it is elsewhere.
+// Set BASEWYSE_SMOKE_JOBS=1 with a running worker and its REDIS_URL to exercise the job queue.
 //
 // It signs in as a new address on example.com each run, so it never emails anyone real.
 import { z } from "zod";
 
 import { createApiClient } from "../src/client.ts";
+import { jobStoreFromEnv, openJobQueue } from "../src/jobs.ts";
 
 const BASE_URL = process.env.BASE_URL ?? "http://localhost:3000";
 const MAILPIT_URL = process.env.MAILPIT_URL ?? "http://localhost:58025";
@@ -285,6 +287,39 @@ assert(
   "the project page shows its company and its task",
 );
 step("started a project for a company; its task shows in My work and on the project page");
+
+if (process.env.BASEWYSE_SMOKE_JOBS === "1") {
+  const { membershipId } = await api.inbox.list();
+  const store = openJobQueue(jobStoreFromEnv());
+  try {
+    const data = {
+      workspaceId: workspace.id,
+      membershipId,
+      projectId: project.id,
+      operationId: crypto.randomUUID(),
+    };
+    const id = await store.enqueueProjectCheck(data, new Date(Date.now() + 500));
+    assert((await store.enqueueProjectCheck(data)) === id, "the job reused its operation ID");
+    const deadline = Date.now() + 15_000;
+    let completed = false;
+    while (Date.now() < deadline) {
+      const job = await store.queue.getJob(id);
+      const state = await job?.getState();
+      assert(state !== "failed", `project check job ${id} failed (${job?.failedReason})`);
+      if (state === "completed") {
+        assert(job?.returnvalue.projectId === project.id, "worker checked the smoke test project");
+        assert(job.attemptsStarted === 1, "worker processed the duplicate enqueue once");
+        completed = true;
+        break;
+      }
+      await sleep(100);
+    }
+    assert(completed, `worker completed scheduled project check job ${id}`);
+  } finally {
+    await store.close();
+  }
+  step("the background worker completed a scheduled project check; the duplicate was deduplicated");
+}
 
 const deal = await api.deal.create({
   title: "Oro shop",

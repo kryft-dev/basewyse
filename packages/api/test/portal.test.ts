@@ -5,6 +5,7 @@
 import {
   channel,
   company,
+  contact,
   deal,
   invitation,
   invoice,
@@ -266,6 +267,7 @@ describe("client isolation", () => {
       "/deals",
       "/inbox",
       "/companies",
+      "/contacts",
       "/invitations",
     ]) {
       expect(await get(path)).toBe(403);
@@ -343,7 +345,9 @@ describe("client isolation", () => {
   });
 
   it("does the same in row-level security, for a query that forgot to check", async () => {
-    const { ws, x, y, px, xInvoice, xClient, xInternal, a } = await twoCompanies();
+    const { ws, owner, x, y, px, xInvoice, xClient, xInternal, a } = await twoCompanies();
+    await owner.contact.create({ companyId: x.id, name: "Contact for Xeno" });
+    await owner.contact.create({ companyId: y.id, name: "Contact for Yarrow" });
     const asClient = <T>(
       companyId: string | null,
       fn: Parameters<typeof database.withWorkspace<T>>[1],
@@ -351,6 +355,7 @@ describe("client isolation", () => {
 
     const seen = await asClient(x.id, async (tx) => ({
       companies: await tx.select({ id: company.id }).from(company),
+      contacts: await tx.select({ id: contact.id }).from(contact),
       projects: await tx.select({ id: project.id }).from(project),
       invoices: await tx.select({ id: invoice.id }).from(invoice),
       channels: await tx.select({ id: channel.id }).from(channel),
@@ -367,6 +372,7 @@ describe("client isolation", () => {
       emails: await tx.select({ email: user.email }).from(user),
     }));
     expect(seen.companies).toEqual([{ id: x.id }]);
+    expect(seen.contacts).toEqual([]);
     expect(seen.projects).toEqual([{ id: px.id }]);
     expect(seen.invoices).toEqual([{ id: xInvoice.id }]);
     expect(seen.channels).toEqual([{ id: xClient }]);
@@ -472,6 +478,7 @@ describe("the access matrix for client members", () => {
     const inviteEmail = `matrix-${crypto.randomUUID().slice(0, 8)}@example.com`;
     const staffRoles = await presetIds(f.owner, "staff");
     const pending = await f.owner.invitation.create({ email: inviteEmail, roleIds: staffRoles });
+    const ownContact = await f.owner.contact.create({ companyId: f.x.id, name: "Xeno contact" });
     const deal = f.theDeal.id;
     const task = f.theTask.id;
     // A production on the client's project, with a preview the client is asked to approve.
@@ -541,6 +548,10 @@ describe("the access matrix for client members", () => {
       ["company.get", () => errorCode(api.company.get({ id: f.x.id }))],
       ["company.owed", () => errorCode(api.company.owed())],
       ["company.create", () => errorCode(api.company.create({ name: "Another" }))],
+      ["contact.list", () => errorCode(api.contact.list({ companyId: f.x.id }))],
+      ["contact.get", () => errorCode(api.contact.get({ id: ownContact.id }))],
+      ["contact.create", () => errorCode(api.contact.create({ companyId: f.x.id, name: "Mine" }))],
+      ["contact.update", () => errorCode(api.contact.update({ id: ownContact.id, name: "Mine" }))],
       ["project.list", () => errorCode(api.project.list())],
       ["project.get", () => errorCode(api.project.get({ id: f.px.id }))],
       ["project.create", () => errorCode(api.project.create({ name: "Mine", companyId: f.x.id }))],
@@ -898,6 +909,10 @@ describe("the access matrix for client members", () => {
       ["lead.reopen", () => errorCode(api.lead.reopen({ id: deal }))],
       ["lead.convert", () => errorCode(api.lead.convert({ id: deal }))],
       [
+        "lead.promoteContact",
+        () => errorCode(api.lead.promoteContact({ id: deal, contactId: ownContact.id })),
+      ],
+      [
         "outreach.log",
         () => errorCode(api.outreach.log({ dealId: deal, channel: "email", direction: "in" })),
       ],
@@ -1055,5 +1070,5 @@ describe("the access matrix for client members", () => {
     // The invite exists, but is addressed to someone else.
     expected.set("invitation.accept", "NOT_FOUND");
     expect(Object.fromEntries(outcome)).toEqual(Object.fromEntries(expected));
-  });
+  }, 60_000);
 });

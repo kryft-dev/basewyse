@@ -30,6 +30,7 @@ import { DOCUMENT_STATUSES, REVIEW_FLAGS } from "../documents.ts";
 import type { FieldValue, JsonObject } from "../documents.ts";
 import { membership } from "./auth.ts";
 import { bytea, createdAt, id, updatedAt, workspaceId } from "./columns.ts";
+import { contact } from "./contacts.ts";
 import { deal } from "./deal.ts";
 import { invoice } from "./money.ts";
 import { company, project } from "./project.ts";
@@ -235,6 +236,8 @@ export const documentSigner = pgTable(
     side: signerSide("side").notNull(),
     /** The party they sign for. Null on the agency's side. */
     companyId: uuid("company_id"),
+    /** Source of the draft signer details. Name, email and title are their own snapshot. */
+    contactId: uuid("contact_id"),
     name: text("name").default("").notNull(),
     email: text("email").default("").notNull(),
     title: text("title").default("").notNull(),
@@ -249,6 +252,10 @@ export const documentSigner = pgTable(
   (t) => [
     unique("document_signer_workspace_id_key").on(t.workspaceId, t.id),
     index("document_signer_document_idx").on(t.workspaceId, t.documentId),
+    check(
+      "document_signer_contact_company_check",
+      sql`${t.contactId} is null or ${t.companyId} is not null`,
+    ),
     check("document_signer_side_check", sql`(${t.side} = 'agency') = (${t.companyId} is null)`),
     foreignKey({
       name: "document_signer_document_fk",
@@ -259,6 +266,11 @@ export const documentSigner = pgTable(
       name: "document_signer_company_fk",
       columns: [t.workspaceId, t.companyId],
       foreignColumns: [company.workspaceId, company.id],
+    }),
+    foreignKey({
+      name: "document_signer_contact_fk",
+      columns: [t.workspaceId, t.companyId, t.contactId],
+      foreignColumns: [contact.workspaceId, contact.companyId, contact.id],
     }),
     foreignKey({
       name: "document_signer_membership_fk",
