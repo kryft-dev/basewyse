@@ -6,8 +6,7 @@ import { getAuth } from "#/server/auth.ts";
 import { apiContext } from "#/server/core.ts";
 
 // A document link (docs/api.md, Document links): one document's PDF, for a few minutes, as the
-// member who asked would see it. The token in the address is the proof, so it is never cached
-// or sent on as a referrer.
+// member who asked would see it. It is never cached or sent on as a referrer.
 async function open({ request, params }: { request: Request; params: { token: string } }) {
   const found = await openDocumentLink(
     { ...apiContext(request.headers, getAuth()), clientAddress: callerAddress(request) },
@@ -16,7 +15,11 @@ async function open({ request, params }: { request: Request; params: { token: st
   if (!found) {
     return new Response("This link has expired. Open the document in Basewyse again.", {
       status: 404,
-      headers: { "content-type": "text/plain; charset=utf-8" },
+      headers: {
+        "content-type": "text/plain; charset=utf-8",
+        "cache-control": "private, no-store",
+        "referrer-policy": "no-referrer",
+      },
     });
   }
   return new Response(Buffer.from(found.pdf), {

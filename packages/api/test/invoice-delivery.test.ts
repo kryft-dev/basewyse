@@ -1,7 +1,8 @@
-import { invoiceFirstView } from "@basewyse/db/schema";
-import { eq } from "drizzle-orm";
+import { invoiceFirstView, project } from "@basewyse/db/schema";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
+import { invoiceRecipients } from "../src/invoice-delivery.ts";
 import {
   processInvoiceDeliveries,
   startInvoiceDeliveryWorker,
@@ -162,6 +163,78 @@ describe("initial invoice delivery", () => {
       firstViewedAt: null,
     });
     expect(await errorCode(owner.invoice.retryDelivery({ id: draft.id }))).toBe("CONFLICT");
+  });
+
+  it("excludes a newly restricted client even when their email is the company billing address", async () => {
+    const { owner, join } = await agency();
+    const company = await owner.company.create({ name: "Scoped billing" });
+    const broad = await join("broad-billing", "client", company.id);
+    const narrowed = await join("narrowed-billing", "client", company.id);
+    await owner.party.update({ id: company.id, email: narrowed.email.toUpperCase() });
+
+    const draft = await owner.invoice.create({ companyId: company.id, lines });
+    expect((await owner.invoice.deliveryPreview({ id: draft.id })).recipients).toEqual(
+      [broad.email, narrowed.email].toSorted(),
+    );
+    await owner.invoice.send({ id: draft.id });
+    await owner.programme.setMemberAccess({ membershipId: narrowed.id, programmeIds: [] });
+
+    const delivered: Array<string> = [];
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await processInvoiceDeliveries(database.db, async (mail) => {
+        if (mail.invoiceId === draft.id) {
+          delivered.push(mail.to);
+        }
+      });
+    }
+    expect(delivered).toEqual([broad.email]);
+    expect((await owner.invoice.remind({ id: draft.id })).sentTo).toEqual([broad.email]);
+  });
+
+  it("holds the linked project's scope until a recipient lookup transaction finishes", async () => {
+    const { owner, ws } = await agency();
+    const company = await owner.company.create({ name: "Direct billing" });
+    const programme = await owner.programme.create({ companyId: company.id, name: "Retainer" });
+    const work = await owner.project.create({ companyId: company.id, name: "Landing page" });
+    const billingAddress = "direct-billing@example.com";
+    await owner.party.update({ id: company.id, email: billingAddress });
+    const draft = await owner.invoice.create({ companyId: company.id, projectId: work.id, lines });
+
+    const selected = Promise.withResolvers<Array<string>>();
+    const release = Promise.withResolvers<void>();
+    const lookup = database
+      .withWorkspace(ws.id, async (tx) => {
+        selected.resolve(
+          await invoiceRecipients(tx, {
+            companyId: company.id,
+            projectId: work.id,
+            programmeId: null,
+          }),
+        );
+        await release.promise;
+      })
+      .catch((error: unknown) => selected.reject(error));
+    try {
+      expect(await selected.promise).toEqual([billingAddress]);
+      const blocked = await database
+        .withWorkspace(ws.id, async (tx) => {
+          await tx.execute(sql`set local lock_timeout = '100ms'`);
+          await tx
+            .update(project)
+            .set({ programmeId: programme.id })
+            .where(eq(project.id, work.id));
+        })
+        .then(
+          () => null,
+          (error: unknown) => (error instanceof Error ? error.cause : error),
+        );
+      expect(blocked).toMatchObject({ code: "55P03" });
+    } finally {
+      release.resolve();
+      await lookup;
+    }
+    await owner.project.update({ id: work.id, programmeId: programme.id });
+    expect((await owner.invoice.deliveryPreview({ id: draft.id })).recipients).toEqual([]);
   });
 
   it("does not resend an email whose SMTP acceptance could not be confirmed", async () => {

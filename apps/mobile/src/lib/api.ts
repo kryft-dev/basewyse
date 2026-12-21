@@ -30,6 +30,10 @@ export function createApi(instance: string, auth: AuthClient): ApiClient {
 export const isUnauthorized = (error: unknown) =>
   error instanceof ORPCError && error.code === "UNAUTHORIZED";
 
+export const isAccessDenied = (error: unknown) =>
+  error instanceof ORPCError &&
+  (error.code === "UNAUTHORIZED" || error.code === "FORBIDDEN" || error.code === "NOT_FOUND");
+
 /** Words for an error a person can act on. */
 export function describeError(error: unknown): string {
   if (error instanceof ORPCError) {

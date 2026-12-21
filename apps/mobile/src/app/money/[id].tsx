@@ -65,6 +65,7 @@ function Details({
     invoice.issuedOn ? `Issued ${formatDay(invoice.issuedOn)}` : null,
     invoice.dueOn ? `${invoice.overdue ? "Was due" : "Due"} ${formatDay(invoice.dueOn)}` : null,
     invoice.project ? invoice.project.name : null,
+    invoice.programme?.name ?? null,
   ].filter(Boolean);
 
   return (
@@ -120,7 +121,12 @@ function Details({
 
       <InvoiceHistory invoice={invoice} />
       {invoice.notes ? <Text style={styles.notes}>{invoice.notes}</Text> : null}
-      {api ? <PrintButton ask={() => api.invoice.printLink({ id: invoice.id })} /> : null}
+      {api ? (
+        <PrintButton
+          browserPath={`/finance/invoices/${invoice.id}`}
+          ask={() => api.invoice.printLink({ id: invoice.id })}
+        />
+      ) : null}
     </>
   );
 }

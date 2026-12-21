@@ -5,7 +5,8 @@
 // As with print links, the address carries a token the instance signed, naming the workspace,
 // the document, the version (or none, for the newest) and the member who asked, and lasting a few
 // minutes. Opening it shows that PDF as that member would see it now: a removed member, or one
-// who can no longer see the document, gets nothing.
+// who can no longer see the document, gets nothing. Programme documents and restricted issuers
+// also require the issuer's session.
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { can as allows } from "@basewyse/db/permissions";
@@ -14,6 +15,11 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 
 import type { ApiContext } from "./context.ts";
+import {
+  hasLinkIssuerSession,
+  linkRequiresSession,
+  resourceLinkRequiresSession,
+} from "./link-session.ts";
 import { documentPdf, documentRow, pdfOf } from "./documents.ts";
 import {
   accessFor,
@@ -38,6 +44,7 @@ const Claims = z.object({
   v: z.uuid().nullable(),
   m: z.uuid(),
   e: z.number().int(),
+  sessionBound: z.literal(true).optional(),
 });
 type Claims = z.infer<typeof Claims>;
 
@@ -50,21 +57,28 @@ const sign = (key: Buffer, body: string) => createHmac("sha256", key).update(bod
 
 async function linkFor(
   context: Pick<ApiContext, "auth">,
-  caller: Caller,
+  caller: Caller & { membership: { programmeIds: Array<string> | null } },
   documentId: string,
   versionId: string | null,
+  programmeOwned: boolean,
 ) {
   const expires = Math.floor(Date.now() / 1000) + DOCUMENT_LINK_SECONDS;
+  const requiresSession = linkRequiresSession(caller.membership, programmeOwned);
   const claims: Claims = {
     w: caller.workspaceId,
     d: documentId,
     v: versionId,
     m: caller.membership.id,
     e: expires,
+    sessionBound: requiresSession ? true : undefined,
   };
   const body = Buffer.from(JSON.stringify(claims)).toString("base64url");
   const signature = sign(await signingKey(context), body).toString("base64url");
-  return { path: `/api/documents/file/${body}.${signature}`, expiresAt: new Date(expires * 1000) };
+  return {
+    path: `/api/documents/file/${body}.${signature}`,
+    expiresAt: new Date(expires * 1000),
+    requiresSession,
+  };
 }
 
 async function verify(context: Pick<ApiContext, "auth">, token: string): Promise<Claims | null> {
@@ -85,7 +99,7 @@ async function verify(context: Pick<ApiContext, "auth">, token: string): Promise
   }
 }
 
-const Link = z.object({ path: z.string(), expiresAt: z.date() });
+const Link = z.object({ path: z.string(), expiresAt: z.date(), requiresSession: z.boolean() });
 const LinkInput = z.object({ id: z.uuid(), versionId: z.uuid().optional() });
 
 export const documentLinkProcedures = {
@@ -96,8 +110,10 @@ export const documentLinkProcedures = {
     .output(Link)
     .handler(async ({ input, context }) => {
       requireAny(context, VIEW);
-      await context.inWorkspace((tx) => documentRow(tx, input.id));
-      return linkFor(context, context, input.id, input.versionId ?? null);
+      const programmeOwned = await context.inWorkspace(async (tx) =>
+        resourceLinkRequiresSession(tx, await documentRow(tx, input.id, "share")),
+      );
+      return linkFor(context, context, input.id, input.versionId ?? null, programmeOwned);
     }),
 };
 
@@ -113,8 +129,10 @@ export const portalDocumentLinkProcedures = {
     .output(Link)
     .handler(async ({ input, context }) => {
       requirePermission(context, "portal.documents.view");
-      await context.inWorkspace((tx) => documentRow(tx, input.id));
-      return linkFor(context, context, input.id, input.versionId ?? null);
+      const programmeOwned = await context.inWorkspace(async (tx) =>
+        resourceLinkRequiresSession(tx, await documentRow(tx, input.id, "share")),
+      );
+      return linkFor(context, context, input.id, input.versionId ?? null, programmeOwned);
     }),
 };
 
@@ -146,6 +164,8 @@ export async function openDocumentLink(
       owner: membership.owner,
       client: membership.client,
       companyId: membership.companyId,
+      userId: membership.userId,
+      programmeIds: membership.programmeIds,
     })
     .from(membership)
     .where(and(eq(membership.id, claims.m), eq(membership.workspaceId, claims.w), activeMember));
@@ -159,6 +179,10 @@ export async function openDocumentLink(
   if (!seeing) {
     return null;
   }
+  const issuerSession = await hasLinkIssuerSession(context, member.userId);
+  if (!issuerSession && linkRequiresSession(member, claims.sessionBound === true)) {
+    return null;
+  }
   const caller: Caller & { clientAddress?: string } = {
     workspaceId: claims.w,
     membership: { id: member.id, client: member.client, companyId: member.companyId },
@@ -169,8 +193,11 @@ export async function openDocumentLink(
     const found = await context.database.withWorkspace(
       claims.w,
       async (tx) => {
-        const row = await documentRow(tx, claims.d);
-        if (member.client && row.companyId !== member.companyId) {
+        const row = await documentRow(tx, claims.d, "share");
+        if (
+          (member.client && row.companyId !== member.companyId) ||
+          (!issuerSession && (await resourceLinkRequiresSession(tx, row)))
+        ) {
           return null;
         }
         return documentPdf(tx, caller, claims.d, claims.v ?? undefined);

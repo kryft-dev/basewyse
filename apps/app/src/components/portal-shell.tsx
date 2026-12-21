@@ -2,7 +2,7 @@
 // logo and accent colour across the top, the client's company, and nothing of the agency's own
 // pages. The same realtime socket keeps it live.
 import { Button } from "@ui-sdk/react/button";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { authClient } from "#/lib/auth-client.ts";
@@ -51,6 +51,11 @@ export function BrandMark({ brand, size = 40 }: { brand: Brand; size?: number })
   );
 }
 
+async function signOut() {
+  await authClient.signOut();
+  window.location.replace("/sign-in");
+}
+
 export function PortalShell({
   brand,
   companyName,
@@ -62,12 +67,7 @@ export function PortalShell({
   userName: string;
   children: ReactNode;
 }) {
-  const navigate = useNavigate();
   const live = useLive();
-  const signOut = async () => {
-    await authClient.signOut();
-    await navigate({ to: "/sign-in" });
-  };
   return (
     <div
       className="min-h-dvh bg-[var(--bw-field)] [background-attachment:fixed] [background-image:var(--bw-field-image)]"

@@ -15,7 +15,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 import { membership, workspace } from "./auth.ts";
-import { project } from "./project.ts";
+import { programme, project } from "./project.ts";
 import { task } from "./task.ts";
 import {
   currentMembershipId,
@@ -52,6 +52,7 @@ export const channel = pgTable(
     name: text("name").notNull(),
     /** The project a project or client channel belongs to. General channels have none. */
     projectId: uuid("project_id"),
+    programmeId: uuid("programme_id"),
     /** A private general channel is seen only by its members. Project channels follow the project. */
     isPrivate: boolean("is_private").default(false).notNull(),
     createdAt: createdAt(),
@@ -60,21 +61,29 @@ export const channel = pgTable(
     unique("channel_workspace_id_key").on(t.workspaceId, t.id),
     // A project has one channel of each kind.
     unique("channel_project_kind_key").on(t.projectId, t.kind),
+    unique("channel_programme_kind_key").on(t.programmeId, t.kind),
     index("channel_workspace_kind_idx").on(t.workspaceId, t.kind),
     check(
       "channel_project_check",
-      sql`(${t.kind} = 'general') = (${t.projectId} is null) and (${t.kind} = 'general' or not ${t.isPrivate})`,
+      sql`(${t.kind} = 'general') = (${t.projectId} is null and ${t.programmeId} is null)
+        and (${t.kind} = 'general' or not ${t.isPrivate})
+        and (${t.programmeId} is null or (${t.kind} = 'client' and ${t.projectId} is null))`,
     ),
     foreignKey({
       name: "channel_project_fk",
       columns: [t.workspaceId, t.projectId],
       foreignColumns: [project.workspaceId, project.id],
     }).onDelete("cascade"),
+    foreignKey({
+      name: "channel_programme_fk",
+      columns: [t.workspaceId, t.programmeId],
+      foreignColumns: [programme.workspaceId, programme.id],
+    }),
     inWorkspace("channel_in_workspace", t.workspaceId),
     // A client reads only the client channels of their own company's projects.
     forClients(
       "channel_client",
-      sql`${t.kind} = 'client' and exists (select 1 from "project" p where p."id" = ${t.projectId})`,
+      sql`${t.kind} = 'client' and (exists (select 1 from "project" p where p."id" = ${t.projectId}) or exists (select 1 from "programme" g where g."id" = ${t.programmeId}))`,
     ),
     // Team members read public general channels, the private ones they are in, and the channels
     // of the projects they are on. With project.view.all (and in the server's own work) every

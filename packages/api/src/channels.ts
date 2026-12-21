@@ -1,7 +1,14 @@
 // Shared channel visibility and setup. Kept apart from the chat procedures so work.ts and
 // pipeline.ts can use them without importing chat.ts.
 import type { Transaction } from "@basewyse/db";
-import { channel, channelMember, project, projectMember } from "@basewyse/db/schema";
+import {
+  channel,
+  channelMember,
+  clientProgrammeAllows,
+  clientProjectAllows,
+  programme,
+  projectMember,
+} from "@basewyse/db/schema";
 import type { ChannelKind } from "@basewyse/db/schema";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -54,9 +61,8 @@ export async function createGeneralChannel(tx: Transaction, caller: Caller) {
 }
 
 /**
- * The channels a client member reaches, as a condition on `channel`: the client channel of each of
- * their own company's projects (CONTEXT.md, Client channel and Portal; ADR 0003). Nothing else,
- * and nothing at all for a client with no company. Row-level security says the same underneath.
+ * The client channels a member reaches through their company and programme access (ADR 0003).
+ * Row-level security applies the same boundary underneath.
  */
 export function clientReaches(caller: WorkspaceCaller): SQL {
   const companyId = caller.membership.companyId;
@@ -64,7 +70,19 @@ export function clientReaches(caller: WorkspaceCaller): SQL {
   if (!companyId || !can(caller, "portal.channel")) {
     return sql`false`;
   }
-  return sql`(${channel.kind} = 'client' and exists (select 1 from ${project} where ${project.id} = ${channel.projectId} and ${project.companyId} = ${companyId}))`;
+  return channelForClient(caller.membership.id, companyId);
+}
+
+/** The channel's company and scope, for a client whose portal.channel permission was checked. */
+export function channelForClient(
+  memberId: Parameters<typeof clientProjectAllows>[0],
+  companyId: Parameters<typeof clientProjectAllows>[1],
+): SQL {
+  return sql`(${channel.kind} = 'client' and (
+    (${channel.projectId} is not null and ${clientProjectAllows(memberId, companyId, channel.projectId)})
+    or exists (select 1 from ${programme} where ${programme.id} = ${channel.programmeId}
+      and ${programme.companyId} = ${companyId} and ${clientProgrammeAllows(memberId, companyId, programme.id)})
+  ))`;
 }
 
 /** The channels the caller may read, as a condition on `channel`. */

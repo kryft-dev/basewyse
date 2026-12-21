@@ -33,9 +33,10 @@ import { bytea, createdAt, id, updatedAt, workspaceId } from "./columns.ts";
 import { contact } from "./contacts.ts";
 import { deal } from "./deal.ts";
 import { invoice } from "./money.ts";
-import { company, project } from "./project.ts";
+import { company, programme, project } from "./project.ts";
 import {
   clientCompanyId,
+  clientResourceAllows,
   currentMembershipId,
   forClients,
   forStaff,
@@ -91,6 +92,7 @@ export const document = pgTable(
     companyId: uuid("company_id"),
     dealId: uuid("deal_id"),
     projectId: uuid("project_id"),
+    programmeId: uuid("programme_id"),
     invoiceId: uuid("invoice_id"),
     /** The executed document this one amends. That one stays in force alongside it. */
     amendsId: uuid("amends_id"),
@@ -175,11 +177,26 @@ export const document = pgTable(
       columns: [t.workspaceId, t.reviewedById],
       foreignColumns: [membership.workspaceId, membership.id],
     }),
+    check(
+      "document_programme_owner_check",
+      sql`${t.programmeId} is null or (${t.companyId} is not null and ${t.projectId} is null)`,
+    ),
+    foreignKey({
+      name: "document_programme_fk",
+      columns: [t.workspaceId, t.companyId, t.programmeId],
+      foreignColumns: [programme.workspaceId, programme.companyId, programme.id],
+    }),
+    // Installed NOT VALID in 0049 so a mismatched historical reference cannot block upgrade.
+    foreignKey({
+      name: "document_project_company_fk",
+      columns: [t.workspaceId, t.companyId, t.projectId],
+      foreignColumns: [project.workspaceId, project.companyId, project.id],
+    }),
     inWorkspace("document_in_workspace", t.workspaceId),
     // A client sees their own company's documents once they are sent, never drafts (ADR 0003).
     forClients(
       "document_client",
-      sql`${t.companyId} = ${clientCompanyId} and ${t.status} not in ('draft', 'in_review')`,
+      sql`${t.companyId} = ${clientCompanyId} and ${clientResourceAllows(t.companyId, t.projectId, t.programmeId)} and ${t.status} not in ('draft', 'in_review')`,
     ),
     forStaff("document_staff", staffSeesDocument(t)),
   ],

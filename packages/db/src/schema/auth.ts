@@ -140,9 +140,15 @@ export const membership = pgTable(
      * have one; their projects, client channels and invoices are that company's (ADR 0003).
      */
     companyId: uuid("company_id"),
+    /** Null grants the whole company. An empty array grants no programme. */
+    programmeIds: uuid("programme_ids").array(),
   },
   (t) => [
     index("membership_user_id_idx").on(t.userId),
+    check(
+      "membership_programme_scope_check",
+      sql`${t.programmeIds} is null or (${t.client} and ${t.companyId} is not null)`,
+    ),
     check("membership_company_check", sql`${t.companyId} is null or ${t.client}`),
     check("membership_owner_check", sql`not (${t.owner} and ${t.client})`),
     // membership_company_fk, to company (workspace_id, id), is in migration 0010 only: declaring
@@ -190,6 +196,8 @@ export const invitation = pgTable(
     invitedById: uuid("invited_by_id"),
     /** For a client invite: the company they will see the portal for. */
     companyId: uuid("company_id"),
+    /** Null grants the whole company. An empty array grants no programme. */
+    programmeIds: uuid("programme_ids").array(),
     /** A hash of the secret in the invite link, never the secret itself. Replaced on every resend. */
     tokenHash: text("token_hash").unique("invitation_token_hash_key"),
     /** When the invite email last went out. */
@@ -198,6 +206,10 @@ export const invitation = pgTable(
   (t) => [
     index("invitation_workspace_id_idx").on(t.workspaceId),
     index("invitation_email_idx").on(t.email),
+    check(
+      "invitation_programme_scope_check",
+      sql`${t.programmeIds} is null or (${t.client} and ${t.companyId} is not null)`,
+    ),
     check("invitation_company_check", sql`${t.companyId} is null or ${t.client}`),
     // invitation_company_fk, to company (workspace_id, id), is in migration 0010 only, as above.
     foreignKey({

@@ -34,6 +34,7 @@ export default function DocumentScreen() {
       ) : (
         <DocumentView
           document={doc}
+          browserPath={`/documents/${id}`}
           signers={doc.signersList}
           executedSha256={doc.executedSha256}
           link={() => api.document.link({ id })}

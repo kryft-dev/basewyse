@@ -1,9 +1,11 @@
 import type { Transaction } from "@basewyse/db";
-import { company, invoiceDelivery, membership, user } from "@basewyse/db/schema";
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { company, invoiceDelivery, membership, project, user } from "@basewyse/db/schema";
+import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { holds } from "./access.ts";
+import { clientResourceAccess } from "./client-resource.ts";
+import type { ClientResource } from "./client-resource.ts";
 
 export const InvoiceDelivery = z.object({
   status: z.enum(["queued", "sent", "failed", "no_recipients"]),
@@ -15,31 +17,60 @@ export const InvoiceDelivery = z.object({
 export const invoicePortalPath = (invoiceId: string, workspaceId: string) =>
   `/portal/invoices/${encodeURIComponent(invoiceId)}?workspaceId=${encodeURIComponent(workspaceId)}`;
 
-/** The company's billing address and verified client members who can open its invoices. */
-export async function invoiceRecipients(tx: Transaction, companyId: string) {
-  const [own] = await tx
-    .select({ email: company.email })
-    .from(company)
-    .where(eq(company.id, companyId));
+/** A programme invoice goes only to members with access to it. */
+export async function invoiceRecipients(
+  tx: Transaction,
+  scope: ClientResource & { companyId: string },
+) {
+  // Serialise billing fallback with changes to the linked project's programme. Reminders also
+  // keep this lock until their mail request finishes inside the enclosing transaction.
+  const [parent] = scope.projectId
+    ? await tx
+        .select({ programmeId: project.programmeId })
+        .from(project)
+        .where(and(eq(project.id, scope.projectId), eq(project.companyId, scope.companyId)))
+        .for("share")
+    : [{ programmeId: null }];
+  const [own] =
+    scope.programmeId === null && parent?.programmeId === null
+      ? await tx
+          .select({ email: company.email })
+          .from(company)
+          .where(eq(company.id, scope.companyId))
+      : [];
+  const billingAddress = own?.email.trim().toLowerCase() ?? "";
   const members = await tx
-    .select({ email: user.email })
+    .select({
+      email: user.email,
+      eligible: sql<boolean>`(${isNull(membership.removedAt)} and ${user.emailVerified}
+        and ${holds(membership.id, "portal.invoices.view")} and ${clientResourceAccess(scope)})`,
+    })
     .from(membership)
     .innerJoin(user, eq(user.id, membership.userId))
     .where(
       and(
-        isNull(membership.removedAt),
         eq(membership.client, true),
-        eq(membership.companyId, companyId),
-        eq(user.emailVerified, true),
-        holds(membership.id, "portal.invoices.view"),
+        or(
+          eq(membership.companyId, scope.companyId),
+          billingAddress ? sql`lower(trim(${user.email})) = ${billingAddress}` : undefined,
+        ),
       ),
     );
+  const checked = new Set<string>();
+  const allowed = new Set<string>();
   const email = z.email();
-  const addresses = [own?.email, ...members.map((one) => one.email)].flatMap((value) => {
-    const address = value?.trim().toLowerCase() ?? "";
-    return email.safeParse(address).success ? [address] : [];
-  });
-  return [...new Set(addresses)].sort();
+  for (const member of members) {
+    const address = member.email.trim().toLowerCase();
+    checked.add(address);
+    if (member.eligible && email.safeParse(address).success) {
+      allowed.add(address);
+    }
+  }
+  // A billing mailbox cannot act as an alternate delivery path to a known excluded account.
+  if (!checked.has(billingAddress) && email.safeParse(billingAddress).success) {
+    allowed.add(billingAddress);
+  }
+  return [...allowed].sort();
 }
 
 export async function deliveryOf(tx: Transaction, invoiceId: string) {

@@ -19,7 +19,7 @@ import { Background } from "@/components/background";
 import { Glass } from "@/components/glass";
 import { Icon } from "@/components/icon";
 import { when } from "@/components/task-row";
-import { describeError } from "@/lib/api";
+import { describeError, isAccessDenied } from "@/lib/api";
 import type { ApiClient, ChannelPage, Message } from "@/lib/api";
 import { channelTitle, initials, kindWords, mentionedIn, startsAWord } from "@/lib/chat";
 import { useInbox } from "@/lib/inbox";
@@ -43,7 +43,7 @@ export default function ChannelScreen() {
   const insets = useSafeAreaInsets();
   const me = inbox.membershipId;
   const page = useLiveQuery(useCallback((client: ApiClient) => client.channel.get({ id }), [id]));
-  const channel = page.data;
+  const channel = page.data?.id === id ? page.data : null;
   const history = useHistory(id);
   const typing = useTyping(id, channel?.people ?? []);
   const [editing, setEditing] = useState<Message | null>(null);
@@ -137,7 +137,7 @@ export default function ChannelScreen() {
           <FlatList
             style={styles.flex}
             contentContainerStyle={styles.messages}
-            data={history.newestFirst}
+            data={channel ? history.newestFirst : []}
             inverted
             keyExtractor={(message) => message.id}
             keyboardShouldPersistTaps="handled"
@@ -178,7 +178,7 @@ export default function ChannelScreen() {
         )}
 
         <Text style={styles.typing} accessibilityLiveRegion="polite">
-          {typing}
+          {channel ? typing : ""}
         </Text>
         {error ? <Text style={styles.error}>{error}</Text> : null}
         {channel ? (
@@ -250,8 +250,11 @@ function useHistory(channelId: string) {
         // Only the first load sets where older pages start; later ones just refresh the newest.
         setCursor((current) => (current === undefined ? page.nextCursor : current));
       }
-    } catch {
-      // The channel screen shows the channel's own error.
+    } catch (error_) {
+      if (call === latest.current && isAccessDenied(error_)) {
+        setById(new Map());
+        setCursor(null);
+      }
     } finally {
       setLoaded(true);
     }
@@ -269,10 +272,18 @@ function useHistory(channelId: string) {
       return;
     }
     setLoadingOlder(true);
+    const pending = latest.current;
     try {
       const page = await api.message.list({ channelId, before: cursor, limit: PAGE });
-      merge(page.messages);
-      setCursor(page.nextCursor);
+      if (pending === latest.current) {
+        merge(page.messages);
+        setCursor(page.nextCursor);
+      }
+    } catch (error_) {
+      if (pending === latest.current && isAccessDenied(error_)) {
+        setById(new Map());
+        setCursor(null);
+      }
     } finally {
       setLoadingOlder(false);
     }

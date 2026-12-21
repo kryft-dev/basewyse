@@ -45,6 +45,7 @@ import {
   requirePermission,
   teamProcedure,
 } from "./procedures.ts";
+import { ProgrammeIds, validateProgrammeIds } from "./programmes.ts";
 import type { Caller } from "./work.ts";
 import { announce, CompanyRef, displayName, Person } from "./work.ts";
 
@@ -60,6 +61,8 @@ export const Invitation = z.object({
   roles: z.array(RoleRef),
   /** For a client: the company they will see the portal for. */
   company: CompanyRef.nullable(),
+  /** Null gives company-wide access. An array limits access to those programmes. */
+  programmeIds: ProgrammeIds,
   state: z.enum(["pending", "accepted", "canceled", "expired"]),
   invitedBy: Person.nullable(),
   /** Accepting brings back a member who was removed, with their history. */
@@ -104,6 +107,7 @@ async function loadInvitations(context: Context, where: SQL | undefined) {
       roleIds: invitation.roleIds,
       status: invitation.status,
       companyId: invitation.companyId,
+      programmeIds: invitation.programmeIds,
       invitedById: invitation.invitedById,
       sentAt: invitation.sentAt,
       expiresAt: invitation.expiresAt,
@@ -163,6 +167,7 @@ async function loadInvitations(context: Context, where: SQL | undefined) {
       return found ? [found] : [];
     }),
     company: row.companyId ? (companyById.get(row.companyId) ?? null) : null,
+    programmeIds: row.programmeIds,
     state: inviteState(row),
     invitedBy:
       row.invitedById && row.inviterEmail
@@ -369,6 +374,7 @@ export const invitationProcedures = {
           contactId: z.uuid().optional(),
           roleIds: z.array(z.uuid()).min(1).max(20),
           companyId: z.uuid().optional(),
+          programmeIds: ProgrammeIds.optional(),
         })
         .refine((input) => input.email !== undefined || input.contactId !== undefined, {
           message: "Give an email address or select a contact.",
@@ -390,6 +396,7 @@ export const invitationProcedures = {
         ? await context.inWorkspace((tx) => selectContact(tx, contactId, input.companyId))
         : null;
       const companyId = selected?.companyId ?? input.companyId;
+      const requestedProgrammes = input.programmeIds ?? null;
       const address = selected ? selected.email : input.email;
       if (!address) {
         throw new ORPCError("BAD_REQUEST", {
@@ -404,16 +411,26 @@ export const invitationProcedures = {
             : "Only clients belong to a company.",
         });
       }
-      let companyName: string | null = null;
-      if (companyId) {
-        const [found] = await context.inWorkspace((tx) =>
-          tx.select({ name: company.name }).from(company).where(eq(company.id, companyId)),
-        );
-        if (!found) {
-          throw new ORPCError("BAD_REQUEST", { message: "No such company in this workspace." });
-        }
-        companyName = found.name;
+      if (!client && requestedProgrammes !== null) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: "Only client invites have programme access.",
+        });
       }
+      const { companyName, programmeIds } = companyId
+        ? await context.inWorkspace(async (tx) => {
+            const [found] = await tx
+              .select({ name: company.name })
+              .from(company)
+              .where(eq(company.id, companyId));
+            if (!found) {
+              throw new ORPCError("BAD_REQUEST", { message: "No such company in this workspace." });
+            }
+            return {
+              companyName: found.name,
+              programmeIds: await validateProgrammeIds(tx, companyId, requestedProgrammes),
+            };
+          })
+        : { companyName: null, programmeIds: null };
       const [member] = await context.database.db
         .select({ id: membership.id })
         .from(membership)
@@ -450,6 +467,7 @@ export const invitationProcedures = {
             client,
             roleIds: [...new Set(input.roleIds)],
             companyId: companyId ?? null,
+            programmeIds,
             status: "pending",
             inviterId: context.user.id,
             invitedById: context.membership.id,

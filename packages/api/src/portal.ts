@@ -1,10 +1,8 @@
 // The portal (CONTEXT.md, Portal): what a client member sees, on behalf of their company.
 //
-// Clients reach projects through their company (ADR 0003). They see their company's projects with
-// their status, each project's client channel (chat.ts, `clientReaches`), and the company's
-// invoices once sent, with what is paid and owed. Never tasks, the internal channel, other
-// companies, deals or the ledger's entries. Every query here also runs under row-level security
-// scoped to the client's company (`withWorkspace`), so a mistake here cannot widen it.
+// Clients reach projects through their company and membership's programme access (ADR 0003).
+// The portal shows project status, client channels, and sent invoices with what is paid and owed.
+// Queries run with row-level security scoped to the client's company and programmes.
 import type { Transaction } from "@basewyse/db";
 import { PRODUCTION_FORMATS, PRODUCTION_STAGES } from "@basewyse/db/schema";
 import {
@@ -13,6 +11,7 @@ import {
   invoice,
   invoiceFirstView,
   production,
+  programme,
   project,
   task,
   taskStatus,
@@ -21,7 +20,7 @@ import { ORPCError } from "@orpc/server";
 import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { z } from "zod";
 
-import { loadChannels } from "./chat.ts";
+import { Channel, loadChannels } from "./chat.ts";
 import {
   Amount,
   announceInvoice,
@@ -31,6 +30,7 @@ import {
   moneyReaders,
 } from "./money.ts";
 import { can, portalProcedure, requirePermission } from "./procedures.ts";
+import { ProgrammeRef } from "./programmes.ts";
 import type { Caller } from "./work.ts";
 import { CompanyRef } from "./work.ts";
 
@@ -40,6 +40,7 @@ export const PortalProject = z.object({
   id: z.uuid(),
   name: z.string(),
   status: ProjectStatus,
+  programme: ProgrammeRef.nullable(),
   /** The project's client channel, where the client talks with the agency. */
   channelId: z.uuid().nullable(),
   /** Unread messages in that channel. */
@@ -122,14 +123,20 @@ async function loadProjects(tx: Transaction, caller: Caller, where?: ReturnType<
       id: project.id,
       name: project.name,
       status: project.status,
+      programme: { id: programme.id, name: programme.name },
       productionStage: production.stage,
     })
     .from(project)
+    .leftJoin(programme, eq(programme.id, project.programmeId))
     .leftJoin(production, eq(production.projectId, project.id))
     .where(and(eq(project.companyId, companyId), where))
     // Running projects first, then on hold, then done; by name within each.
     .orderBy(asc(project.status), asc(sql`lower(${project.name})`));
-  const channels = await loadChannels(tx, caller, eq(channel.kind, "client"));
+  const channels = await loadChannels(
+    tx,
+    caller,
+    sql`${channel.kind} = 'client' and ${channel.projectId} is not null`,
+  );
   const byProject = new Map(channels.map((one) => [one.project?.id, one]));
   return rows.map((row) => {
     const found = byProject.get(row.id);
@@ -203,7 +210,9 @@ export const portalProcedures = {
     .output(
       z.object({
         company: CompanyRef.nullable(),
+        programmes: z.array(ProgrammeRef),
         projects: z.array(PortalProject),
+        channels: z.array(Channel),
         invoices: z.array(InvoiceSummary),
         owed: z.array(Amount),
       }),
@@ -212,19 +221,38 @@ export const portalProcedures = {
       context.inWorkspace(async (tx) => {
         const companyId = companyOf(context);
         if (!companyId) {
-          return { company: null, projects: [], invoices: [], owed: [] };
+          return {
+            company: null,
+            programmes: [],
+            projects: [],
+            channels: [],
+            invoices: [],
+            owed: [],
+          };
         }
         const [found] = await tx
           .select({ id: company.id, name: company.name })
           .from(company)
           .where(eq(company.id, companyId));
+        const programmes = await tx
+          .select({ id: programme.id, name: programme.name })
+          .from(programme)
+          .where(eq(programme.companyId, companyId))
+          .orderBy(asc(sql`lower(${programme.name})`), asc(programme.id));
+        const channels = await loadChannels(
+          tx,
+          context,
+          sql`${channel.kind} = 'client' and ${channel.projectId} is null and ${channel.programmeId} is not null`,
+        );
         // Each part shows only with its portal permission (the client's roles).
         const invoices = can(context, "portal.invoices.view")
           ? await loadInvoices(tx, portalInvoices(companyId))
           : [];
         return {
           company: found ?? null,
+          programmes,
           projects: can(context, "portal.projects") ? await loadProjects(tx, context) : [],
+          channels,
           invoices,
           owed: owedOf(invoices),
         };

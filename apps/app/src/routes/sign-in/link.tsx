@@ -6,7 +6,7 @@ import { z } from "zod";
 
 import { CenteredCard } from "#/components/centered-card.tsx";
 import { authClient } from "#/lib/auth-client.ts";
-import { portalInvoiceDestination } from "#/lib/portal-invoice-path.ts";
+import { resourceDestination } from "#/lib/resource-sign-in-path.ts";
 
 /**
  * Where the emailed link lands. The page, not the link itself, spends the one-time token, so
@@ -35,7 +35,7 @@ function MagicLinkLanding() {
   const { token, callbackURL, error, app } = Route.useSearch();
   const handoff = linkHandoff(token, callbackURL);
   if (error || handoff.kind === "none") {
-    return <Expired returnTo={portalInvoiceDestination(callbackURL)?.href} />;
+    return <Expired returnTo={resourceDestination(callbackURL)?.href} />;
   }
   if (handoff.kind === "phone") {
     return <OpenInApp handoff={handoff} missing={app === "missing"} />;
@@ -60,7 +60,7 @@ function VerifyForm({
   label: string;
   className: string;
 }) {
-  const returnTo = portalInvoiceDestination(handoff.callbackURL)?.href;
+  const returnTo = resourceDestination(handoff.callbackURL)?.href;
   const fields = returnTo
     ? {
         ...handoff.fields,
@@ -180,7 +180,7 @@ function WebSignIn({ handoff }: { handoff: Extract<LinkHandoff, { kind: "web" }>
   }, [handoff, navigate]);
 
   if (failed) {
-    return <Expired returnTo={portalInvoiceDestination(handoff.callbackURL)?.href} />;
+    return <Expired returnTo={resourceDestination(handoff.callbackURL)?.href} />;
   }
 
   return (

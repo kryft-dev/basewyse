@@ -1,3 +1,4 @@
+import { ProgrammeField, useProgrammes } from "#/components/work/programmes.tsx";
 // Invoices (docs/ux/README.md section 9, "Receivables and invoices"): every invoice as one row,
 // drafts first then the newest number, a page at a time as the list scrolls. Capsules pick the
 // state, F filters by client. C starts a draft, Space peeks, Enter opens; R, ⇧P, ⇧S and ⇧L act
@@ -351,6 +352,8 @@ function NewInvoice({
   const projects = useQuery(orpc.project.list.queryOptions());
   const [companyId, setCompanyId] = useState<string | null>(preset ?? null);
   const [projectId, setProjectId] = useState<string>("none");
+  const [programmeId, setProgrammeId] = useState<string | null>(null);
+  const programmes = useProgrammes(companyId);
   const [currency, setCurrency] = useState<string>(base);
   const theirs = (projects.data ?? []).filter((one) => one.company?.id === companyId);
   return (
@@ -367,6 +370,7 @@ function NewInvoice({
           const made = await client.invoice.create({
             companyId,
             projectId: projectId === "none" ? null : projectId,
+            programmeId: projectId === "none" ? programmeId : null,
             currency,
           });
           queryClient.setQueryData(orpc.invoice.get.queryKey({ input: { id: made.id } }), made);
@@ -387,6 +391,7 @@ function NewInvoice({
         onChange={(next) => {
           setCompanyId(next);
           setProjectId("none");
+          setProgrammeId(null);
         }}
       />
       <div className="grid grid-cols-[minmax(0,1fr)_110px] gap-3">
@@ -397,7 +402,10 @@ function NewInvoice({
             { value: "none", label: "No project" },
             ...theirs.map((one) => ({ value: one.id, label: one.name })),
           ]}
-          onChange={setProjectId}
+          onChange={(value) => {
+            setProjectId(value);
+            setProgrammeId(null);
+          }}
         />
         <ChoiceField
           label="Currency"
@@ -406,6 +414,19 @@ function NewInvoice({
           onChange={setCurrency}
         />
       </div>
+      {projectId === "none" ? (
+        <ProgrammeField
+          programmes={programmes.data?.programmes ?? []}
+          value={programmeId}
+          onChange={setProgrammeId}
+        />
+      ) : (
+        theirs.find((one) => one.id === projectId)?.programme && (
+          <p className="m-0 text-sm text-muted">
+            Programme · {theirs.find((one) => one.id === projectId)?.programme?.name}
+          </p>
+        )
+      )}
     </FormDialog>
   );
 }

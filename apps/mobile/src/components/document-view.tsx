@@ -30,16 +30,18 @@ export function DocumentView({
   signers,
   executedSha256,
   link,
+  browserPath,
 }: {
   document: Pick<DocumentSummary, "title" | "kind" | "company" | "executedAt"> & {
     status: DocumentStatus;
   };
   signers: ReadonlyArray<SignerLine>;
   executedSha256: string | null;
-  link: () => Promise<{ path: string }>;
+  link: () => Promise<{ path: string; requiresSession?: boolean }>;
+  browserPath?: string;
 }) {
   const styles = useStyles();
-  const { instance } = useSession();
+  const { instance, workspace } = useSession();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   return (
@@ -70,7 +72,13 @@ export function DocumentView({
             setBusy(true);
             setError(null);
             void link()
-              .then(({ path }) => openBrowserAsync(`${instance}${path}`))
+              .then(({ path, requiresSession }) => {
+                const destination =
+                  requiresSession && browserPath && workspace
+                    ? `${browserPath}?workspaceId=${workspace.id}`
+                    : path;
+                return openBrowserAsync(`${instance}${destination}`);
+              })
               .catch((error_: unknown) => setError(describeError(error_)))
               .finally(() => setBusy(false));
           }}

@@ -15,8 +15,11 @@ import {
   channel,
   clientAsk,
   company,
+  clientProgrammeAllows,
+  clientProjectAllows,
   membership,
   message,
+  programme,
   project,
   projectMember,
   projectRole,
@@ -51,6 +54,7 @@ import { z } from "zod";
 import type { ApiContext } from "./context.ts";
 import { createProjectChannels, readableBy } from "./channels.ts";
 import { holds } from "./access.ts";
+import { programmeOf } from "./programmes.ts";
 import { activeMember, can, requirePermission, teamProcedure } from "./procedures.ts";
 import type { RealtimeEvent } from "./realtime.ts";
 
@@ -74,15 +78,40 @@ export async function announce(context: Pick<ApiContext, "realtime">, event: Rea
  * The client members of a company: the people who see its projects, client channels and sent
  * invoices in the portal (ADR 0003). Events about those go to them too.
  */
-export async function clientsOf(tx: Transaction, companyId: string | null) {
+export async function clientsOf(
+  tx: Transaction,
+  companyId: string | null,
+  programmeId: string | null = null,
+) {
   if (!companyId) {
     return [];
   }
   const rows = await tx
     .select({ id: membership.id })
     .from(membership)
-    .where(and(activeMember, eq(membership.client, true), eq(membership.companyId, companyId)));
+    .where(
+      and(
+        activeMember,
+        eq(membership.client, true),
+        eq(membership.companyId, companyId),
+        clientProgrammeAllows(membership.id, companyId, programmeId),
+      ),
+    );
   return rows.map((one) => one.id);
+}
+
+export async function clientsOfProject(tx: Transaction, projectId: string) {
+  const rows = await tx
+    .select({ id: membership.id })
+    .from(membership)
+    .where(
+      and(
+        activeMember,
+        eq(membership.client, true),
+        clientProjectAllows(membership.id, membership.companyId, projectId),
+      ),
+    );
+  return rows.map((row) => row.id);
 }
 
 /**
@@ -183,6 +212,7 @@ export const ProjectSummary = z.object({
   name: z.string(),
   status: ProjectStatus,
   company: CompanyRef.nullable(),
+  programme: CompanyRef.nullable(),
   openTaskCount: z.number().int(),
   memberCount: z.number().int(),
   /** The caller's project role, or null when they see it through project.view.all. */
@@ -566,12 +596,14 @@ export async function projectSummaries(tx: Transaction, caller: Caller, where?: 
       createdAt: project.createdAt,
       companyId: company.id,
       companyName: company.name,
+      programme: { id: programme.id, name: programme.name },
       openTaskCount: sql<number>`coalesce(${openTasks.open}, 0)::int`,
       memberCount: sql<number>`coalesce(${members.members}, 0)::int`,
       myRole: projectMember.role,
     })
     .from(project)
     .leftJoin(company, eq(company.id, project.companyId))
+    .leftJoin(programme, eq(programme.id, project.programmeId))
     .leftJoin(openTasks, eq(openTasks.projectId, project.id))
     .leftJoin(members, eq(members.projectId, project.id))
     .leftJoin(
@@ -759,7 +791,13 @@ export const projectProcedures = {
   /** Starts a project, for a company or internal. Needs project.create; the caller manages it. */
   create: teamProcedure
     .route({ method: "POST", path: "/projects", summary: "Start a project" })
-    .input(z.object({ name: Name, companyId: z.uuid().nullable().optional() }))
+    .input(
+      z.object({
+        name: Name,
+        companyId: z.uuid().nullable().optional(),
+        programmeId: z.uuid().nullable().optional(),
+      }),
+    )
     .output(z.object({ id: z.uuid() }))
     .handler(async ({ input, context }) => {
       requirePermission(context, "project.create");
@@ -778,11 +816,13 @@ export const projectProcedures = {
               throw new ORPCError("BAD_REQUEST", { message: "No such company in this workspace." });
             }
           }
+          await programmeOf(tx, input.companyId ?? null, null, input.programmeId ?? null);
           const [row] = await tx
             .insert(project)
             .values({
               workspaceId: context.workspaceId,
               companyId: input.companyId ?? null,
+              programmeId: input.programmeId ?? null,
               name: input.name,
               createdById: context.membership.id,
             })
@@ -797,7 +837,10 @@ export const projectProcedures = {
             id: row.id,
             companyId: input.companyId ?? null,
           });
-          return { id: row.id, clients: await clientsOf(tx, input.companyId ?? null) };
+          return {
+            id: row.id,
+            clients: await clientsOf(tx, input.companyId ?? null, input.programmeId ?? null),
+          };
         },
         { membershipId: context.membership.id },
       );
@@ -808,23 +851,62 @@ export const projectProcedures = {
   /** Renames a project or changes its status. Its managers, or project.manage.all. */
   update: teamProcedure
     .route({ method: "POST", path: "/projects/{id}", summary: "Change a project" })
-    .input(z.object({ id: z.uuid(), name: Name.optional(), status: ProjectStatus.optional() }))
+    .input(
+      z.object({
+        id: z.uuid(),
+        name: Name.optional(),
+        status: ProjectStatus.optional(),
+        programmeId: z.uuid().nullable().optional(),
+      }),
+    )
     .output(z.object({ id: z.uuid() }))
     .handler(async ({ input, context }) => {
-      const clients = await context.inWorkspace(async (tx) => {
+      const { clients, changedScope } = await context.inWorkspace(async (tx) => {
         const access = await projectAccess(tx, context, input.id);
         if (!access.canManage) {
           throw new ORPCError("FORBIDDEN", { message: "Only the project's managers can do that." });
         }
-        if (input.name !== undefined || input.status !== undefined) {
+        const [row] = await tx
+          .select({
+            companyId: project.companyId,
+            programmeId: project.programmeId,
+          })
+          .from(project)
+          .where(eq(project.id, input.id))
+          .for("update");
+        const programmeId =
+          input.programmeId === undefined
+            ? row.programmeId
+            : (input.programmeId?.toLowerCase() ?? null);
+        const moving = programmeId !== row.programmeId;
+        if (moving) {
+          // Moving a project changes which clients can see the work already attached to it.
+          requirePermission(context, "company.manage.all");
+          await programmeOf(tx, row.companyId, null, programmeId);
+        }
+        if (input.name !== undefined || input.status !== undefined || moving) {
           await tx
             .update(project)
-            .set({ name: input.name, status: input.status })
+            .set({ name: input.name, status: input.status, programmeId })
             .where(eq(project.id, input.id));
         }
-        // Its name and status show in the portal.
-        return clientsOf(tx, access.row.companyId);
+        const clients = await clientsOf(tx, row.companyId, programmeId);
+        const previous = moving ? await clientsOf(tx, row.companyId, row.programmeId) : clients;
+        const after = new Set(clients);
+        const before = new Set(previous);
+        const changedScope = [
+          ...previous.filter((id) => !after.has(id)),
+          ...clients.filter((id) => !before.has(id)),
+        ];
+        return { clients, changedScope };
       });
+      if (changedScope.length > 0) {
+        await announce(context, {
+          type: "access.changed",
+          workspaceId: context.workspaceId,
+          membershipIds: changedScope,
+        });
+      }
       await announceProject(context, context.workspaceId, input.id, clients);
       return { id: input.id };
     }),

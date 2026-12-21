@@ -31,6 +31,7 @@ export async function findMembership(
       client: membership.client,
       name: user.name,
       companyId: membership.companyId,
+      programmeIds: membership.programmeIds,
     })
     .from(membership)
     .innerJoin(user, eq(user.id, membership.userId))

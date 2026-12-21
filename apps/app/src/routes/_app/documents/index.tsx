@@ -1,3 +1,4 @@
+import { ProgrammeField, useProgrammes } from "#/components/work/programmes.tsx";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -174,6 +175,8 @@ function NewDocument({
   const parties = useQuery(orpc.party.list.queryOptions({ input: {} }));
   const [versionId, setVersionId] = useState("");
   const [companyId, setCompanyId] = useState("");
+  const [programmeId, setProgrammeId] = useState<string | null>(null);
+  const programmes = useProgrammes(companyId);
   const [title, setTitle] = useState("");
   const [error, setError] = useState<string | null>(null);
   const list = templates.data?.templates ?? [];
@@ -272,7 +275,10 @@ function NewDocument({
               value: one.id,
               label: one.countryName ? `${one.name} · ${one.countryName}` : one.name,
             }))}
-            onChange={setCompanyId}
+            onChange={(value) => {
+              setCompanyId(value);
+              setProgrammeId(null);
+            }}
           />
           <Field>
             <FieldLabel className="label">Title</FieldLabel>
@@ -285,6 +291,14 @@ function NewDocument({
             />
           </Field>
         </div>
+      )}
+
+      {list.length > 0 && (
+        <ProgrammeField
+          programmes={programmes.data?.programmes ?? []}
+          value={programmeId}
+          onChange={setProgrammeId}
+        />
       )}
 
       {party && rules.data && (
@@ -321,6 +335,7 @@ function NewDocument({
                 const made = await client.document.create({
                   templateVersionId: versionId,
                   companyId: companyId || null,
+                  programmeId,
                   title: title.trim() || undefined,
                 });
                 await queryClient.invalidateQueries();
@@ -391,6 +406,8 @@ function UploadDocument({ onDone }: { onDone: () => void }) {
   const navigate = useNavigate();
   const parties = useQuery(orpc.party.list.queryOptions({ input: {} }));
   const [companyId, setCompanyId] = useState("");
+  const [programmeId, setProgrammeId] = useState<string | null>(null);
+  const programmes = useProgrammes(companyId);
   const [title, setTitle] = useState("");
   const [error, setError] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
@@ -428,7 +445,15 @@ function UploadDocument({ onDone }: { onDone: () => void }) {
           value={companyId}
           placeholder="Choose a party"
           options={(parties.data ?? []).map((one) => ({ value: one.id, label: one.name }))}
-          onChange={setCompanyId}
+          onChange={(value) => {
+            setCompanyId(value);
+            setProgrammeId(null);
+          }}
+        />
+        <ProgrammeField
+          programmes={programmes.data?.programmes ?? []}
+          value={programmeId}
+          onChange={setProgrammeId}
         />
         <label className="md:col-span-2">
           <span className="label">PDF</span>
@@ -455,6 +480,7 @@ function UploadDocument({ onDone }: { onDone: () => void }) {
                 title: title.trim(),
                 file: chosen,
                 companyId: companyId || null,
+                programmeId,
               });
               await queryClient.invalidateQueries();
               await navigate({ to: "/documents/$documentId", params: { documentId: made.id } });

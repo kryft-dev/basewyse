@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { describeError } from "./api";
+import { describeError, isAccessDenied } from "./api";
 import type { ApiClient } from "./api";
 import { useInbox } from "./inbox";
 import { useSession } from "./session";
@@ -32,6 +32,9 @@ export function useLiveQuery<T>(load: (api: ApiClient) => Promise<T>) {
       }
     } catch (error_) {
       if (call === latest.current) {
+        if (isAccessDenied(error_)) {
+          setData(null);
+        }
         setError(describeError(error_));
       }
     }

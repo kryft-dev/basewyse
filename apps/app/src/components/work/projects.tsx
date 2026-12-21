@@ -1,3 +1,4 @@
+import { ProgrammeField, useProgrammes } from "./programmes.tsx";
 // The pieces every project list shares (the Projects list, a client's page): the status glyph and
 // picker, optimistic changes with Undo, the row with its right-click menu and inline rename, the
 // peek, and the one line that starts a project.
@@ -620,6 +621,8 @@ export const NewProjectLine = forwardRef<
   const [text, setText] = useState("");
   const [pending, setPending] = useState(0);
   const [chosen, setChosen] = useState<string>(companyId ?? INTERNAL);
+  const [programmeId, setProgrammeId] = useState<string | null>(null);
+  const programmes = useProgrammes(chosen === INTERNAL ? null : chosen);
   const companies = useQuery({
     ...orpc.company.list.queryOptions(),
     enabled: !companyId && can(me, "company.view.all"),
@@ -647,6 +650,7 @@ export const NewProjectLine = forwardRef<
       ],
       onSelect: (value) => {
         setChosen(value);
+        setProgrammeId(null);
         requestAnimationFrame(() => input.current?.focus());
       },
     });
@@ -660,7 +664,7 @@ export const NewProjectLine = forwardRef<
     setText("");
     setPending((n) => n + 1);
     client.project
-      .create({ name, companyId: chosen === INTERNAL ? null : chosen })
+      .create({ name, companyId: chosen === INTERNAL ? null : chosen, programmeId })
       .then(
         () => {
           refreshProjects(queryClient);
@@ -711,6 +715,12 @@ export const NewProjectLine = forwardRef<
           <span className="truncate">{company?.name ?? "Internal"}</span>
         </button>
       )}
+      <ProgrammeField
+        programmes={programmes.data?.programmes ?? []}
+        value={programmeId}
+        onChange={setProgrammeId}
+        className="flex min-w-0 max-w-[40%] items-center gap-2 text-xs text-muted [&_select]:h-7 [&_select]:w-auto [&_select]:min-w-0 [&_select]:px-2"
+      />
       {text.trim() && (
         <span className="flex flex-none items-center gap-1 text-xs text-faint max-md:hidden">
           <Kbd>↵</Kbd> start

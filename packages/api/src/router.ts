@@ -34,6 +34,7 @@ import { exportProcedures, importProcedures } from "./exports.ts";
 import { billProcedures, expenseProcedures, subscriptionProcedures } from "./expenses.ts";
 import { invitationProcedures, listPeople } from "./invitations.ts";
 import { removeMember } from "./members.ts";
+import { programmeProcedures } from "./programmes.ts";
 import { portalProcedures } from "./portal.ts";
 import { productionCoreProcedures } from "./production.ts";
 import { projectCostProcedures } from "./project-costs.ts";
@@ -327,6 +328,7 @@ export const router = {
   },
   print: printProcedures,
   company: { ...companyProcedures, ...clientPageProcedures },
+  programme: programmeProcedures,
   contact: contactProcedures,
   project: projectProcedures,
   production: { ...productionCoreProcedures, ...projectCostProcedures },

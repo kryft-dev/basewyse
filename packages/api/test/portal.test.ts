@@ -132,6 +132,7 @@ describe("the portal", () => {
         "name",
         "production",
         "productionStage",
+        "programme",
         "status",
         "tasks",
         "unreadCount",
@@ -313,7 +314,7 @@ describe("client isolation", () => {
     await owner.invoice.update({ id: xDraft.id, notes: "Still a draft" });
     await owner.payment.record({ invoiceId: xInvoice.id, amountMinor: 100 });
     for (const event of events.slice(from)) {
-      hub.deliver(JSON.stringify(event));
+      await hub.deliver(JSON.stringify(event));
     }
     expect(received.get("staff")).toEqual(
       expect.arrayContaining([
@@ -336,6 +337,7 @@ describe("client isolation", () => {
       client: true,
       send: () => {},
     };
+    hub.add(peer);
     const before = received.get("b")!.length;
     await hub.receive(peer, JSON.stringify({ type: "typing", channelId: yClient }));
     expect(received.get("b")).toHaveLength(before);
@@ -345,13 +347,18 @@ describe("client isolation", () => {
   });
 
   it("does the same in row-level security, for a query that forgot to check", async () => {
-    const { ws, owner, x, y, px, xInvoice, xClient, xInternal, a } = await twoCompanies();
+    const { ws, owner, x, y, px, xInvoice, xClient, xInternal, a, b } = await twoCompanies();
     await owner.contact.create({ companyId: x.id, name: "Contact for Xeno" });
     await owner.contact.create({ companyId: y.id, name: "Contact for Yarrow" });
     const asClient = <T>(
       companyId: string | null,
       fn: Parameters<typeof database.withWorkspace<T>>[1],
-    ) => database.withWorkspace(ws.id, fn, { client: true, clientCompanyId: companyId });
+    ) =>
+      database.withWorkspace(ws.id, fn, {
+        client: true,
+        clientCompanyId: companyId,
+        membershipId: companyId === y.id ? b.id : a.id,
+      });
 
     const seen = await asClient(x.id, async (tx) => ({
       companies: await tx.select({ id: company.id }).from(company),
@@ -557,6 +564,20 @@ describe("the access matrix for client members", () => {
       ["company.get", () => errorCode(api.company.get({ id: f.x.id }))],
       ["company.owed", () => errorCode(api.company.owed())],
       ["company.create", () => errorCode(api.company.create({ name: "Another" }))],
+      ["programme.list", () => errorCode(api.programme.list({ companyId: f.x.id }))],
+      [
+        "programme.create",
+        () => errorCode(api.programme.create({ companyId: f.x.id, name: "Mine" })),
+      ],
+      ["programme.update", () => errorCode(api.programme.update({ id: f.x.id, name: "Mine" }))],
+      [
+        "programme.memberAccess",
+        () => errorCode(api.programme.memberAccess({ companyId: f.x.id })),
+      ],
+      [
+        "programme.setMemberAccess",
+        () => errorCode(api.programme.setMemberAccess({ membershipId: a.id, programmeIds: [] })),
+      ],
       ["contact.list", () => errorCode(api.contact.list({ companyId: f.x.id }))],
       ["contact.get", () => errorCode(api.contact.get({ id: ownContact.id }))],
       ["contact.create", () => errorCode(api.contact.create({ companyId: f.x.id, name: "Mine" }))],
@@ -600,6 +621,10 @@ describe("the access matrix for client members", () => {
       ["message.get", () => errorCode(api.message.get({ channelId: f.xClient, id: mine.id }))],
       ["message.list", () => errorCode(api.message.list({ channelId: f.xClient }))],
       ["message.flagAsk", () => errorCode(api.message.flagAsk({ id: mine.id }))],
+      [
+        "channel.createProgramme",
+        () => errorCode(api.channel.createProgramme({ programmeId: f.x.id })),
+      ],
       ["message.send", () => errorCode(api.message.send({ channelId: f.xClient, body: "Hello" }))],
       ["message.edit", () => errorCode(api.message.edit({ id: mine.id, body: "Edited" }))],
       ["message.delete", () => errorCode(api.message.delete({ id: mine.id }))],

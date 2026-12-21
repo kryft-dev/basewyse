@@ -17,7 +17,15 @@ import {
 import { PARTY_KINDS } from "../documents.ts";
 import type { JsonObject } from "../documents.ts";
 import { membership, workspace } from "./auth.ts";
-import { clientCompanyId, forClients, forStaff, inWorkspace, scopeOf } from "./rls.ts";
+import {
+  clientCompanyId,
+  clientProgrammeAllows,
+  currentMembershipId,
+  forClients,
+  forStaff,
+  inWorkspace,
+  scopeOf,
+} from "./rls.ts";
 
 const id = () =>
   uuid("id")
@@ -88,6 +96,34 @@ export const company = pgTable(
   ],
 );
 
+/** A programme groups a company's related work, such as a retainer or framework agreement. */
+export const programme = pgTable(
+  "programme",
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    companyId: uuid("company_id").notNull(),
+    name: text("name").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("programme_workspace_id_key").on(t.workspaceId, t.id),
+    unique("programme_workspace_company_id_key").on(t.workspaceId, t.companyId, t.id),
+    index("programme_company_idx").on(t.workspaceId, t.companyId),
+    foreignKey({
+      name: "programme_company_fk",
+      columns: [t.workspaceId, t.companyId],
+      foreignColumns: [company.workspaceId, company.id],
+    }),
+    inWorkspace("programme_in_workspace", t.workspaceId),
+    forClients(
+      "programme_client",
+      sql`${t.companyId} = ${clientCompanyId} and ${clientProgrammeAllows(currentMembershipId, t.companyId, t.id)}`,
+      sql`false`,
+    ),
+  ],
+);
+
 /** Where a project is: running, paused for now, or finished (CONTEXT.md, Project status). */
 export const projectStatus = pgEnum("project_status", ["active", "on_hold", "done"]);
 export type ProjectStatus = (typeof projectStatus.enumValues)[number];
@@ -100,6 +136,7 @@ export const project = pgTable(
     workspaceId: workspaceId(),
     /** The client's company. Client members reach the project through it (ADR 0003). */
     companyId: uuid("company_id"),
+    programmeId: uuid("programme_id"),
     name: text("name").notNull(),
     status: projectStatus("status").default("active").notNull(),
     /**
@@ -112,7 +149,12 @@ export const project = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
+    check(
+      "project_programme_company_check",
+      sql`${t.programmeId} is null or ${t.companyId} is not null`,
+    ),
     unique("project_workspace_id_key").on(t.workspaceId, t.id),
+    unique("project_workspace_company_id_key").on(t.workspaceId, t.companyId, t.id),
     index("project_workspace_company_idx").on(t.workspaceId, t.companyId),
     foreignKey({
       name: "project_company_fk",
@@ -124,9 +166,17 @@ export const project = pgTable(
       columns: [t.workspaceId, t.createdById],
       foreignColumns: [membership.workspaceId, membership.id],
     }),
+    foreignKey({
+      name: "project_programme_fk",
+      columns: [t.workspaceId, t.companyId, t.programmeId],
+      foreignColumns: [programme.workspaceId, programme.companyId, programme.id],
+    }),
     inWorkspace("project_in_workspace", t.workspaceId),
     // A client sees their own company's projects (ADR 0003).
-    forClients("project_client", sql`${t.companyId} = ${clientCompanyId}`),
+    forClients(
+      "project_client",
+      sql`${t.companyId} = ${clientCompanyId} and ${clientProgrammeAllows(currentMembershipId, t.companyId, t.programmeId)}`,
+    ),
     // Every project with project.view.all. With project.view.project, the projects they are on,
     // and the name of one a task of theirs or a deal they own is on, as the API shows it beside
     // those (docs/api.md, "Who sees what").

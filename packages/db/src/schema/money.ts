@@ -29,10 +29,11 @@ import type { AnyPgColumn } from "drizzle-orm/pg-core";
 
 import { membership, workspace } from "./auth.ts";
 import { deal } from "./deal.ts";
-import { company, project } from "./project.ts";
+import { company, programme, project } from "./project.ts";
 import {
   appRole,
   clientCompanyId,
+  clientResourceAllows,
   currentMembershipId,
   forClients,
   forStaff,
@@ -337,6 +338,7 @@ export const invoice = pgTable(
     number: integer("number"),
     companyId: uuid("company_id").notNull(),
     projectId: uuid("project_id"),
+    programmeId: uuid("programme_id"),
     /** The deal it bills, whose owner earns commission on what is paid against it. */
     dealId: uuid("deal_id"),
     currency: currency(),
@@ -413,11 +415,26 @@ export const invoice = pgTable(
       columns: [t.workspaceId, t.voidedById],
       foreignColumns: [membership.workspaceId, membership.id],
     }),
+    check(
+      "invoice_programme_owner_check",
+      sql`${t.programmeId} is null or (${t.companyId} is not null and ${t.projectId} is null)`,
+    ),
+    foreignKey({
+      name: "invoice_programme_fk",
+      columns: [t.workspaceId, t.companyId, t.programmeId],
+      foreignColumns: [programme.workspaceId, programme.companyId, programme.id],
+    }),
+    // Installed NOT VALID in 0049 so a mismatched historical reference cannot block upgrade.
+    foreignKey({
+      name: "invoice_project_company_fk",
+      columns: [t.workspaceId, t.companyId, t.projectId],
+      foreignColumns: [project.workspaceId, project.companyId, project.id],
+    }),
     inWorkspace("invoice_in_workspace", t.workspaceId),
     // A client sees their own company's invoices once sent: a number is given when it is sent.
     forClients(
       "invoice_client",
-      sql`${t.companyId} = ${clientCompanyId} and ${t.number} is not null`,
+      sql`${t.companyId} = ${clientCompanyId} and ${clientResourceAllows(t.companyId, t.projectId, t.programmeId)} and ${t.number} is not null`,
     ),
     // Every invoice with invoice.view.all; with invoice.view.project those of the projects they are on.
     forStaff(

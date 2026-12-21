@@ -3,7 +3,7 @@ import { createFileRoute, notFound, Outlet, redirect } from "@tanstack/react-rou
 
 import { PortalShell } from "#/components/portal-shell.tsx";
 import { client, orpc } from "#/lib/orpc.ts";
-import { portalInvoiceDestination } from "#/lib/portal-invoice-path.ts";
+import { resourceDestination } from "#/lib/resource-sign-in-path.ts";
 import { getMe } from "#/lib/session.ts";
 
 // The portal (CONTEXT.md, Portal): a client member's side of the workspace, at the same
@@ -11,20 +11,21 @@ import { getMe } from "#/lib/session.ts";
 export const Route = createFileRoute("/portal")({
   beforeLoad: async ({ context, location, preload }) => {
     let me = await getMe();
-    const invoice = portalInvoiceDestination(location.href);
+    const destination = resourceDestination(location.href);
+    const resource = destination?.client ? destination : undefined;
     if (!me) {
-      throw redirect({ to: "/sign-in", search: { returnTo: invoice?.href } });
+      throw redirect({ to: "/sign-in", search: { returnTo: resource?.href } });
     }
     // A fresh session has no active workspace. An emailed link can identify a workspace the
-    // caller already belongs to as a client. The invoice lookup still checks their company.
+    // caller already belongs to as a client. The resource lookup still checks their company and programme.
     if (
-      invoice &&
+      resource &&
       !preload &&
-      (!me.membership || (invoice.workspaceId && invoice.workspaceId !== me.activeWorkspaceId))
+      (!me.membership || (resource.workspaceId && resource.workspaceId !== me.activeWorkspaceId))
     ) {
       const workspaces = (await client.workspace.list()).filter((workspace) => workspace.client);
-      const target = invoice.workspaceId
-        ? workspaces.find((workspace) => workspace.id === invoice.workspaceId)
+      const target = resource.workspaceId
+        ? workspaces.find((workspace) => workspace.id === resource.workspaceId)
         : workspaces.length === 1
           ? workspaces[0]
           : undefined;
@@ -32,7 +33,7 @@ export const Route = createFileRoute("/portal")({
         await client.workspace.setActive({ workspaceId: target.id });
         context.queryClient.clear();
         me = await getMe();
-      } else if (invoice.workspaceId) {
+      } else if (resource.workspaceId) {
         throw notFound();
       }
     }

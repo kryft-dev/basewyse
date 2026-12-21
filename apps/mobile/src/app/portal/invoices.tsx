@@ -4,6 +4,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-nati
 import { Glass } from "@/components/glass";
 import { Icon } from "@/components/icon";
 import { InvoicePill } from "@/components/invoice-pill";
+import { ProgrammeGroups } from "@/components/programme-groups";
 import { Screen } from "@/components/screen";
 import { formatDay } from "@/lib/deals";
 import { useLiveQuery } from "@/lib/live-query";
@@ -46,33 +47,37 @@ export default function PortalInvoices() {
               <Text style={styles.emptyText}>Invoices the team sends you show up here.</Text>
             </Glass>
           ) : (
-            <Glass radius={28} style={styles.list}>
-              {invoices.map((invoice, index) => (
-                <Pressable
-                  key={invoice.id}
-                  accessibilityRole="link"
-                  onPress={() =>
-                    router.push({ pathname: "/invoices/[id]", params: { id: invoice.id } })
-                  }
-                  style={({ pressed }) => [
-                    styles.row,
-                    index > 0 ? styles.rule : null,
-                    pressed ? styles.pressed : null,
-                  ]}
-                >
-                  <View style={styles.text}>
-                    <Text style={styles.name}>{invoiceLabel(invoice)}</Text>
-                    <Text style={styles.sub} numberOfLines={1}>
-                      {formatAmount(invoice.totalMinor, invoice.currency)}
-                      {invoice.project ? ` · ${invoice.project.name}` : ""}
-                      {invoice.dueOn ? ` · due ${formatDay(invoice.dueOn)}` : ""}
-                    </Text>
-                  </View>
-                  <InvoicePill invoice={invoice} />
-                  <Icon name="chevron" size={18} color={colors.muted} />
-                </Pressable>
-              ))}
-            </Glass>
+            <ProgrammeGroups direct="Direct invoices" items={invoices}>
+              {(group) => (
+                <Glass radius={28} style={styles.list}>
+                  {group.map((invoice, index) => (
+                    <Pressable
+                      key={invoice.id}
+                      accessibilityRole="link"
+                      onPress={() =>
+                        router.push({ pathname: "/invoices/[id]", params: { id: invoice.id } })
+                      }
+                      style={({ pressed }) => [
+                        styles.row,
+                        index > 0 ? styles.rule : null,
+                        pressed ? styles.pressed : null,
+                      ]}
+                    >
+                      <View style={styles.text}>
+                        <Text style={styles.name}>{invoiceLabel(invoice)}</Text>
+                        <Text style={styles.sub} numberOfLines={1}>
+                          {formatAmount(invoice.totalMinor, invoice.currency)}
+                          {invoice.project ? ` · ${invoice.project.name}` : ""}
+                          {invoice.dueOn ? ` · due ${formatDay(invoice.dueOn)}` : ""}
+                        </Text>
+                      </View>
+                      <InvoicePill invoice={invoice} />
+                      <Icon name="chevron" size={18} color={colors.muted} />
+                    </Pressable>
+                  ))}
+                </Glass>
+              )}
+            </ProgrammeGroups>
           )}
         </>
       )}

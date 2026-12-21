@@ -1,7 +1,7 @@
 import { ORPCError } from "@orpc/client";
 import { randomUUID } from "expo-crypto";
 import { router } from "expo-router";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { Button } from "@/components/button";
@@ -64,6 +64,20 @@ export default function NewInvoice() {
   const choices = useLiveQuery(loadChoices);
   const [companyId, setCompanyId] = useState<string | null>(null);
   const [projectId, setProjectId] = useState<string | null>(null);
+  const [programmeId, setProgrammeId] = useState<string | null>(null);
+  const programmeList = useLiveQuery(
+    useCallback(
+      async (api: ApiClient) => {
+        return {
+          companyId,
+          programmes: companyId ? (await api.programme.list({ companyId })).programmes : [],
+        };
+      },
+      [companyId],
+    ),
+  );
+  const programmes =
+    programmeList.data?.companyId === companyId ? (programmeList.data?.programmes ?? []) : [];
   const [currency, setCurrency] = useState<string>("USD");
   const [dueIn, setDueIn] = useState<(typeof DUE_IN)[number]>(14);
   const [lines, setLines] = useState<Array<LineDraft>>([emptyLine(0)]);
@@ -126,6 +140,7 @@ export default function NewInvoice() {
       input: {
         companyId: company.id,
         projectId,
+        programmeId: projectId ? null : programmeId,
         currency,
         issuedOn,
         dueOn,
@@ -189,6 +204,7 @@ export default function NewInvoice() {
               const preview = await api.invoice.deliveryPreview({
                 companyId: details.review.companyId,
                 projectId: details.input.projectId ?? undefined,
+                programmeId: details.input.programmeId ?? undefined,
               });
               recipients = preview.recipients;
               const confirmed = await confirmInvoiceSend(details.review, recipients);
@@ -239,6 +255,7 @@ export default function NewInvoice() {
             onChange={(value) => {
               setCompanyId(value);
               setProjectId(null);
+              setProgrammeId(null);
               setError(null);
             }}
           />
@@ -250,7 +267,21 @@ export default function NewInvoice() {
                 ...projects.map((one) => ({ value: one.id, label: one.name })),
               ]}
               value={projectId}
-              onChange={setProjectId}
+              onChange={(next) => {
+                setProjectId(next);
+                setProgrammeId(null);
+              }}
+            />
+          ) : null}
+          {!projectId && programmes.length > 0 ? (
+            <Choices
+              label="Programme (optional)"
+              options={[
+                { value: null, label: "None" },
+                ...programmes.map((one) => ({ value: one.id, label: one.name })),
+              ]}
+              value={programmeId}
+              onChange={setProgrammeId}
             />
           ) : null}
           <Choices

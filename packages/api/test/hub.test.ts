@@ -19,24 +19,27 @@ function hubWithSockets() {
     database,
     publish: async (event) => {
       published.push(event);
-      hub.deliver(JSON.stringify(event));
+      await hub.deliver(JSON.stringify(event));
     },
   });
-  function connect(name: string, workspaceId: string, membershipId: string) {
+  function connect(name: string, workspaceId: string, membershipId: string, client = false) {
     const received: Array<Received> = [];
+    const closed: Array<string> = [];
     const peer = {
       id: `${name}-${crypto.randomUUID()}`,
       workspaceId,
       membershipId,
+      client,
       send: (data: string) => received.push(Received.parse(JSON.parse(data))),
+      close: () => closed.push(name),
     };
     hub.add(peer);
-    return { peer, received };
+    return { peer, received, closed };
   }
   /** Delivers what the API published since `from`, the way the app's Valkey subscriber does. */
-  function deliverSince(from: number) {
+  async function deliverSince(from: number) {
     for (const event of events.slice(from)) {
-      hub.deliver(JSON.stringify(event));
+      await hub.deliver(JSON.stringify(event));
     }
   }
   return { hub, published, connect, deliverSince };
@@ -62,6 +65,55 @@ async function studio() {
 }
 
 describe("socket delivery", () => {
+  it("revokes programme sockets and drops an older addressed event even after reconnection", async () => {
+    const team = await agency();
+    const { id: companyId } = await team.owner.company.create({ name: "Client" });
+    const { id: first } = await team.owner.programme.create({ companyId, name: "Website" });
+    const { id: next } = await team.owner.programme.create({ companyId, name: "Campaign" });
+    const limited = await team.join("scope changes", "client", companyId);
+    const allowed = await team.join("keeps access", "client", companyId);
+    await team.owner.programme.setMemberAccess({ membershipId: limited.id, programmeIds: [first] });
+    await team.owner.programme.setMemberAccess({ membershipId: allowed.id, programmeIds: [first] });
+    const { id: channelId } = await team.owner.channel.createProgramme({ programmeId: first });
+    const { hub, connect, deliverSince, published } = hubWithSockets();
+    const old = connect("old", team.ws.id, limited.id, true);
+    const peer = connect("allowed", team.ws.id, allowed.id, true);
+    const from = events.length;
+    const sent = await team.owner.message.send({ channelId, body: "Only the website is in scope" });
+    const change = events.findLast(
+      (event) => event.type === "message.created" && event.messageId === sent.id,
+    );
+    expect(change).toBeDefined();
+    const delayed = JSON.stringify(change);
+    await deliverSince(from);
+    expect(old.received.map((event) => event.type)).toEqual(["message.created"]);
+    expect(peer.received.map((event) => event.type)).toEqual(["message.created"]);
+    const typing = JSON.stringify({ type: "typing", channelId });
+    await hub.receive(old.peer, typing);
+    expect(peer.received.map((event) => event.type)).toEqual(["message.created", "typing"]);
+    const beforeAccessChange = events.length;
+    await team.owner.programme.setMemberAccess({ membershipId: limited.id, programmeIds: [next] });
+    // The live database gate holds even before the access-change event reaches this process.
+    await hub.deliver(delayed);
+    expect(old.received.map((event) => event.type)).toEqual(["message.created"]);
+    expect(peer.received.map((event) => event.type)).toEqual([
+      "message.created",
+      "typing",
+      "message.created",
+    ]);
+    await deliverSince(beforeAccessChange);
+    expect(old.closed).toEqual(["old"]);
+    expect(old.received.at(-1)).toEqual({ type: "access.changed", workspaceId: team.ws.id });
+    expect(peer.closed).toEqual([]);
+    expect(await hub.receive(old.peer, "ping")).toBeUndefined();
+    const reconnect = connect("reconnect", team.ws.id, limited.id, true);
+    await hub.deliver(delayed);
+    expect(reconnect.received).toEqual([]);
+    const publishedBefore = published.length;
+    await hub.receive(reconnect.peer, typing);
+    expect(published).toHaveLength(publishedBefore);
+  });
+
   it("sends a project channel's messages to its readers only, never to clients or staff off it", async () => {
     const team = await studio();
     const { connect, deliverSince } = hubWithSockets();
@@ -72,7 +124,7 @@ describe("socket delivery", () => {
 
     const from = events.length;
     const sent = await team.owner.message.send({ channelId: team.withClient, body: "Hi Oro" });
-    deliverSince(from);
+    await deliverSince(from);
 
     const expected = {
       type: "message.created",
@@ -101,7 +153,7 @@ describe("socket delivery", () => {
 
     const from = events.length;
     await team.on.api.message.send({ channelId: id, body: "Between us" });
-    deliverSince(from);
+    await deliverSince(from);
     expect(on.received.map((one) => one.type)).toEqual(["message.created"]);
     expect(off.received).toEqual([]);
   });
@@ -114,7 +166,7 @@ describe("socket delivery", () => {
     const stranger = connect("stranger", other.ws.id, other.ownerId);
     const from = events.length;
     await team.owner.company.create({ name: "Acme" });
-    deliverSince(from);
+    await deliverSince(from);
     expect(off.received.map((one) => one.type)).toEqual(["company.changed"]);
     expect(stranger.received).toEqual([]);
   });
@@ -189,12 +241,14 @@ describe("socket delivery", () => {
     const team = await studio();
     const { hub, connect } = hubWithSockets();
     const owner = connect("owner", team.ws.id, team.ownerId);
-    hub.deliver(
+    await hub.deliver(
       JSON.stringify({ type: "message.created", workspaceId: team.ws.id, to: "everyone" }),
     );
     // A chat event with no address at all is a bug, and goes nowhere rather than everywhere.
-    hub.deliver(JSON.stringify({ type: "message.created", workspaceId: team.ws.id }));
-    hub.deliver(JSON.stringify({ type: "typing", workspaceId: team.ws.id, membershipId: "x" }));
+    await hub.deliver(JSON.stringify({ type: "message.created", workspaceId: team.ws.id }));
+    await hub.deliver(
+      JSON.stringify({ type: "typing", workspaceId: team.ws.id, membershipId: "x" }),
+    );
     expect(owner.received).toEqual([]);
   });
 });

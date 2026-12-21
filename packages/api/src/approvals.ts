@@ -11,6 +11,7 @@ import {
   APPROVAL_STATES,
   approval,
   asset,
+  clientProjectAllows,
   membership,
   project,
   renderRunArchive,
@@ -18,7 +19,7 @@ import {
 } from "@basewyse/db/schema";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { ORPCError } from "@orpc/server";
-import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 
@@ -36,6 +37,17 @@ import { announce } from "./work.ts";
 type InWorkspace = <T>(fn: (tx: Transaction) => Promise<T>) => Promise<T>;
 
 const fileStore = (context: Pick<ApiContext, "files">) => context.files ?? defaultFileStore();
+
+/** An approval a client can see, used for portal reads, decisions, and realtime delivery. */
+export function approvalForClient(
+  memberId: string | AnyPgColumn,
+  companyId: string | AnyPgColumn | null,
+) {
+  return and(
+    eq(approval.approverId, memberId),
+    clientProjectAllows(memberId, companyId, approval.projectId),
+  );
+}
 
 const ApprovalKind = z.enum(["preview", "step", "other"]);
 const ApprovalStatus = z.enum(APPROVAL_STATES);
@@ -166,6 +178,11 @@ async function checkApprover(
       companyId: membership.companyId,
       mayApprove: holds(membership.id, "approval.decide"),
       mayApproveInPortal: holds(membership.id, "portal.approvals"),
+      maySeeProject: clientProjectAllows(
+        membership.id,
+        membership.companyId,
+        projectRow?.id ?? null,
+      ),
     })
     .from(membership)
     .where(and(activeMember, eq(membership.id, approverId)));
@@ -173,9 +190,9 @@ async function checkApprover(
     throw new ORPCError("BAD_REQUEST", { message: "No such member to ask." });
   }
   if (found.client) {
-    if (!projectRow?.companyId || found.companyId !== projectRow.companyId) {
+    if (!found.maySeeProject) {
       throw new ORPCError("BAD_REQUEST", {
-        message: "A client can approve only their own company's productions.",
+        message: "Choose a client who can see this production.",
       });
     }
     if (!found.mayApproveInPortal) {
@@ -199,8 +216,14 @@ async function decide(
   input: { id: string; decision: "approved" | "rejected"; note?: string },
 ) {
   await refuseAgent(context, "approve or reject anything");
+  const visible = and(
+    eq(approval.id, input.id),
+    context.membership.client
+      ? approvalForClient(context.membership.id, context.membership.companyId ?? null)
+      : undefined,
+  );
   const decided = await context.inWorkspace(async (tx) => {
-    const [row] = await tx.select().from(approval).where(eq(approval.id, input.id));
+    const [row] = await tx.select().from(approval).where(visible);
     if (!row) {
       throw new ORPCError("NOT_FOUND", { message: "No such approval." });
     }
@@ -212,28 +235,29 @@ async function decide(
     if (row.status !== "pending") {
       throw new ORPCError("CONFLICT", { message: `This approval is ${row.status} already.` });
     }
-    await tx
+    const [updated] = await tx
       .update(approval)
       .set({ status: input.decision, note: input.note ?? "", decidedAt: new Date() })
-      .where(eq(approval.id, input.id));
-    const [companyRow] = row.projectId
-      ? await tx
-          .select({ companyId: project.companyId })
-          .from(project)
-          .where(eq(project.id, row.projectId))
-      : [];
-    return { row, companyId: companyRow?.companyId ?? null };
+      .where(visible)
+      .returning({ id: approval.id });
+    if (!updated) {
+      throw new ORPCError("NOT_FOUND", { message: "No such approval." });
+    }
+    return row;
   });
-  if (decided.row.projectId) {
-    await announceProduction(context, decided.row.projectId, decided.companyId);
+  if (decided.projectId) {
+    await announceProduction(context, decided.projectId);
   }
   await announce(context, {
     type: "approval.changed",
     workspaceId: context.workspaceId,
     approvalId: input.id,
-    to: [decided.row.requestedById],
+    to: [decided.requestedById],
   });
-  const [one] = await context.inWorkspace((tx) => loadApprovals(tx, eq(approval.id, input.id)));
+  const [one] = await context.inWorkspace((tx) => loadApprovals(tx, visible));
+  if (!one) {
+    throw new ORPCError("NOT_FOUND", { message: "No such approval." });
+  }
   return one;
 }
 
@@ -331,10 +355,10 @@ export const approvalProcedures = {
             requestedById: context.membership.id,
           })
           .returning({ id: approval.id });
-        return { id: row.id, companyId: access?.project.companyId ?? null };
+        return { id: row.id };
       });
       if (input.projectId) {
-        await announceProduction(context, input.projectId, made.companyId);
+        await announceProduction(context, input.projectId);
       }
       await announce(context, {
         type: "approval.changed",
@@ -392,7 +416,10 @@ export const portalApprovalProcedures = {
     .handler(({ context }) => {
       requirePermission(context, "portal.approvals");
       return context.inWorkspace((tx) =>
-        loadApprovals(tx, eq(approval.approverId, context.membership.id)),
+        loadApprovals(
+          tx,
+          approvalForClient(context.membership.id, context.membership.companyId ?? null),
+        ),
       );
     }),
 
@@ -406,7 +433,10 @@ export const portalApprovalProcedures = {
       const [one] = await context.inWorkspace((tx) =>
         loadApprovals(
           tx,
-          and(eq(approval.id, input.id), eq(approval.approverId, context.membership.id)),
+          and(
+            eq(approval.id, input.id),
+            approvalForClient(context.membership.id, context.membership.companyId ?? null),
+          ),
         ),
       );
       if (!one) {
@@ -426,8 +456,18 @@ export const portalApprovalProcedures = {
         const [found] = await tx
           .select({ asset })
           .from(approval)
-          .innerJoin(asset, eq(asset.id, approval.assetId))
-          .where(and(eq(approval.id, input.id), eq(approval.approverId, context.membership.id)));
+          .innerJoin(
+            asset,
+            and(eq(asset.id, approval.assetId), eq(asset.projectId, approval.projectId)),
+          )
+          .where(
+            and(
+              eq(approval.id, input.id),
+              approvalForClient(context.membership.id, context.membership.companyId ?? null),
+              eq(asset.sharedWithClient, true),
+              isNull(asset.archivedAt),
+            ),
+          );
         return found?.asset;
       });
       const bytes = row ? await fileStore(context).get(row.fileKey) : null;

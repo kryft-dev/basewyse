@@ -32,6 +32,23 @@ A client member's transaction also sets `app.client_company_id` to their company
 
 `packages/api/test/portal.test.ts` checks these policies with raw queries as a client, apart from the API's own checks.
 
+Client programme scope further restricts programme-linked projects, channels, documents, and invoices. `membership.programme_ids` and `invitation.programme_ids` use `NULL` for whole-company access and an empty array for a restricted client with no programmes. The current membership supplies the scope for the transaction. Project-linked rows inherit its programme and file, attachment, approval, and invoice history policies follow the parent record. See `packages/api/test/programmes.test.ts` for raw reads, forbidden writes, and checks after a scope change.
+
+Migration 0049 leaves historical document and invoice records in place when their designated company differs from the linked project's company. The portal hides those records. New records and changes to these references must match. An authorized database maintainer can use the following read-only query with a bound workspace UUID to count inconsistencies without returning names, record IDs, or contents.
+
+```sql
+SELECT
+  (SELECT count(*) FROM invoice i
+    JOIN project p ON p.workspace_id = i.workspace_id AND p.id = i.project_id
+    WHERE i.workspace_id = $1 AND i.company_id IS DISTINCT FROM p.company_id) AS invoices,
+  (SELECT count(*) FROM document d
+    JOIN project p ON p.workspace_id = d.workspace_id AND p.id = d.project_id
+    WHERE d.workspace_id = $1 AND d.company_id IS NOT NULL
+      AND d.company_id IS DISTINCT FROM p.company_id) AS documents;
+```
+
+An authorized finance or documents administrator can confirm the intended company and project in the staff interface. Use the existing draft edit, invoice void and reissue, or document amendment workflow as appropriate. Keep the original history and verify access with an account for the intended company before sharing a new link.
+
 `membership.company_id` and `invitation.company_id` reference `company`, but those foreign keys are written by hand at the end of `0010_portal.sql` rather than in the schema: declaring them would make `auth.ts` and `project.ts` import each other. Keep them when regenerating migrations.
 
 ## Team members

@@ -40,6 +40,7 @@ import {
   documentVersion,
   invoice,
   membership,
+  programme,
   project,
   template,
   templateVersion,
@@ -53,12 +54,15 @@ import { z } from "zod";
 
 import { countryChecks } from "@basewyse/db/countries";
 
+import { clientResourceReaders } from "./client-resource.ts";
+import type { ClientResource } from "./client-resource.ts";
 import { selectContact } from "./contacts.ts";
 import type { ApiContext } from "./context.ts";
 import { agentBehind } from "./extensions.ts";
 import { endStage } from "./pipeline.ts";
 import { audit, countryName, loadParty, partyData, restrictedOf } from "./parties.ts";
 import { activeMember, can, requireAny, requirePermission, teamProcedure } from "./procedures.ts";
+import { programmeOf } from "./programmes.ts";
 import { agencyCountry, companyFacts } from "./records.ts";
 import type { Certificate, PartyData } from "./render.ts";
 import {
@@ -79,7 +83,7 @@ import {
 } from "./templates.ts";
 import { renderPdf } from "./typst.ts";
 import type { Caller } from "./work.ts";
-import { announce, clientsOf } from "./work.ts";
+import { announce } from "./work.ts";
 
 // ---------------------------------------------------------------------------------------------
 // Shapes
@@ -115,6 +119,9 @@ export const DocumentSummary = z.object({
   company: Ref.nullable(),
   deal: z.object({ id: z.uuid(), title: z.string() }).nullable(),
   project: Ref.nullable(),
+  programme: Ref.nullable(),
+  /** Direct attachment. Empty when inherited from the project. */
+  programmeId: z.uuid().nullable(),
   /** The template and version it was made from; null for an uploaded PDF. */
   template: z.object({ id: z.uuid(), name: z.string(), version: z.number().int() }).nullable(),
   /** `onPaper`: executed from a signed scan, so its signatures are on the paper, not counted here. */
@@ -390,6 +397,9 @@ export async function loadDocuments(tx: Transaction, where?: SQL): Promise<Array
       dealTitle: deal.title,
       projectId: project.id,
       projectName: project.name,
+      programmeId: document.programmeId,
+      effectiveProgrammeId: programme.id,
+      programmeName: programme.name,
       templateId: template.id,
       templateName: template.name,
       templateVersion: templateVersion.version,
@@ -406,6 +416,10 @@ export async function loadDocuments(tx: Transaction, where?: SQL): Promise<Array
     .leftJoin(company, eq(company.id, document.companyId))
     .leftJoin(deal, eq(deal.id, document.dealId))
     .leftJoin(project, eq(project.id, document.projectId))
+    .leftJoin(
+      programme,
+      eq(programme.id, sql`coalesce(${document.programmeId}, ${project.programmeId})`),
+    )
     .leftJoin(templateVersion, eq(templateVersion.id, document.templateVersionId))
     .leftJoin(template, eq(template.id, templateVersion.templateId))
     .where(where)
@@ -420,6 +434,10 @@ export async function loadDocuments(tx: Transaction, where?: SQL): Promise<Array
     company: row.companyId ? { id: row.companyId, name: row.companyName ?? "" } : null,
     deal: row.dealId ? { id: row.dealId, title: row.dealTitle ?? "" } : null,
     project: row.projectId ? { id: row.projectId, name: row.projectName ?? "" } : null,
+    programme: row.effectiveProgrammeId
+      ? { id: row.effectiveProgrammeId, name: row.programmeName ?? "" }
+      : null,
+    programmeId: row.programmeId,
     template:
       row.templateId && row.templateVersion
         ? { id: row.templateId, name: row.templateName ?? "", version: row.templateVersion }
@@ -438,9 +456,9 @@ export async function loadDocuments(tx: Transaction, where?: SQL): Promise<Array
 }
 
 /** One document's row, or NOT_FOUND if the transaction may not see it. */
-export async function documentRow(tx: Transaction, id: string, lock = false) {
+export async function documentRow(tx: Transaction, id: string, lock: boolean | "share" = false) {
   const query = tx.select().from(document).where(eq(document.id, id));
-  const [row] = lock ? await query.for("update") : await query;
+  const [row] = lock ? await query.for(lock === "share" ? "share" : "update") : await query;
   if (!row) {
     throw new ORPCError("NOT_FOUND", { message: "No such document." });
   }
@@ -976,7 +994,7 @@ export async function executeIfSigned(
             .set({ status: "partly_signed" })
             .where(eq(document.id, documentId));
         }
-        return { executed: false, companyId: row.companyId, dealId: row.dealId };
+        return { executed: false, scope: row, dealId: row.dealId };
       }
       const current = await versionBytes(tx, documentId, row.currentVersionId);
       const pages = await pdfPageCount(current.pdf);
@@ -1019,7 +1037,7 @@ export async function executeIfSigned(
         createdById: null,
       });
       await lockExecuted(tx, at, row, version, executedAt);
-      return { executed: true, companyId: row.companyId, dealId: row.dealId };
+      return { executed: true, scope: row, dealId: row.dealId };
     },
     { membershipId: actor.id },
   );
@@ -1081,10 +1099,10 @@ async function afterExecution(
   context: ApiContext,
   workspaceId: string,
   documentId: string,
-  outcome: { executed: boolean; companyId: string | null; dealId: string | null },
+  outcome: { executed: boolean; scope: ClientResource; dealId: string | null },
 ) {
   const clients = await context.database.withWorkspace(workspaceId, (tx) =>
-    clientsOf(tx, outcome.companyId),
+    clientResourceReaders(tx, outcome.scope, "portal.documents.view"),
   );
   await announceDocument(context, workspaceId, documentId, clients);
   if (outcome.executed && outcome.dealId) {
@@ -1253,6 +1271,7 @@ export async function createDocument(
     companyId?: string | null;
     dealId?: string | null;
     projectId?: string | null;
+    programmeId?: string | null;
     invoiceId?: string | null;
     amendsId?: string | null;
     supersedesId?: string | null;
@@ -1263,6 +1282,12 @@ export async function createDocument(
 ) {
   const version = await versionForRender(tx, input.templateVersionId);
   await checkLinks(tx, input);
+  await programmeOf(
+    tx,
+    input.companyId ?? null,
+    input.projectId ?? null,
+    input.programmeId ?? null,
+  );
   const fields = checkValues(version.fields, input.fields ?? {});
   // A first party field takes the document's company, if it has one and the field is empty.
   const firstParty = version.fields.find((one) => one.kind === "party");
@@ -1281,6 +1306,7 @@ export async function createDocument(
     companyId: input.companyId ?? null,
     dealId: input.dealId ?? null,
     projectId: input.projectId ?? null,
+    programmeId: input.programmeId ?? null,
     invoiceId: input.invoiceId ?? null,
     amendsId: input.amendsId ?? null,
     supersedesId: input.supersedesId ?? null,
@@ -1365,6 +1391,7 @@ export const documentProcedures = {
         companyId: z.uuid().nullable().optional(),
         dealId: z.uuid().nullable().optional(),
         projectId: z.uuid().nullable().optional(),
+        programmeId: z.uuid().nullable().optional(),
         invoiceId: z.uuid().nullable().optional(),
         amendsId: z.uuid().nullable().optional(),
         supersedesId: z.uuid().nullable().optional(),
@@ -1393,6 +1420,7 @@ export const documentProcedures = {
         companyId: z.uuid().nullable().optional(),
         dealId: z.uuid().nullable().optional(),
         projectId: z.uuid().nullable().optional(),
+        programmeId: z.uuid().nullable().optional(),
       }),
     )
     .output(DocumentPage)
@@ -1401,6 +1429,12 @@ export const documentProcedures = {
       const pdf = await readPdf(input.file);
       const page = await context.inWorkspace(async (tx) => {
         await checkLinks(tx, input);
+        await programmeOf(
+          tx,
+          input.companyId ?? null,
+          input.projectId ?? null,
+          input.programmeId ?? null,
+        );
         const id = crypto.randomUUID();
         await tx.insert(document).values({
           id,
@@ -1410,6 +1444,7 @@ export const documentProcedures = {
           companyId: input.companyId ?? null,
           dealId: input.dealId ?? null,
           projectId: input.projectId ?? null,
+          programmeId: input.programmeId ?? null,
           createdById: context.membership.id,
         });
         const version = await addVersion(tx, context.workspaceId, id, {
@@ -1440,6 +1475,7 @@ export const documentProcedures = {
         companyId: z.uuid().nullable().optional(),
         dealId: z.uuid().nullable().optional(),
         projectId: z.uuid().nullable().optional(),
+        programmeId: z.uuid().nullable().optional(),
         invoiceId: z.uuid().nullable().optional(),
         effectiveOn: Day.nullable().optional(),
         expiresOn: Day.nullable().optional(),
@@ -1454,6 +1490,18 @@ export const documentProcedures = {
         const row = await documentRow(tx, input.id);
         refuseUnlessEditable(row.status);
         await checkLinks(tx, input);
+        if (
+          input.companyId !== undefined ||
+          input.projectId !== undefined ||
+          input.programmeId !== undefined
+        ) {
+          await programmeOf(
+            tx,
+            input.companyId === undefined ? row.companyId : input.companyId,
+            input.projectId === undefined ? row.projectId : input.projectId,
+            input.programmeId === undefined ? row.programmeId : input.programmeId,
+          );
+        }
         let versionId = row.templateVersionId;
         if (input.templateVersionId && input.templateVersionId !== versionId) {
           const [now, next] = await Promise.all([
@@ -1484,6 +1532,7 @@ export const documentProcedures = {
             companyId: input.companyId,
             dealId: input.dealId,
             projectId: input.projectId,
+            programmeId: input.programmeId,
             invoiceId: input.invoiceId,
             effectiveOn: input.effectiveOn,
             expiresOn: input.expiresOn,
@@ -1714,7 +1763,7 @@ export const documentProcedures = {
         await documentEventLine(tx, context, input.id, "sent", { version: versionId });
         return {
           page: await loadPage(tx, context, input.id),
-          clients: await clientsOf(tx, row.companyId),
+          clients: await clientResourceReaders(tx, row, "portal.documents.view"),
         };
       });
       await announceDocument(context, context.workspaceId, input.id, page.clients);
@@ -1738,10 +1787,20 @@ export const documentProcedures = {
         await documentEventLine(tx, context, input.id, "withdrawn");
         return {
           page: await loadPage(tx, context, input.id),
-          clients: await clientsOf(tx, row.companyId),
+          clients:
+            row.status === "in_review"
+              ? []
+              : await clientResourceReaders(tx, row, "portal.documents.view"),
         };
       });
-      await announceDocument(context, context.workspaceId, input.id, result.clients);
+      await announceDocument(context, context.workspaceId, input.id);
+      if (result.clients.length > 0) {
+        await announce(context, {
+          type: "access.changed",
+          workspaceId: context.workspaceId,
+          membershipIds: result.clients,
+        });
+      }
       return result.page;
     }),
 
@@ -1810,7 +1869,7 @@ export const documentProcedures = {
           createdById: context.membership.id,
         });
         await lockExecuted(tx, context, row, version, new Date());
-        return { executed: true, companyId: row.companyId, dealId: row.dealId };
+        return { executed: true, scope: row, dealId: row.dealId };
       });
       await afterExecution(context, context.workspaceId, input.id, outcome);
       return context.inWorkspace((tx) => loadPage(tx, context, input.id));
@@ -1833,7 +1892,7 @@ export const documentProcedures = {
         await documentEventLine(tx, context, input.id, "voided", { reason: input.reason });
         return {
           page: await loadPage(tx, context, input.id),
-          clients: await clientsOf(tx, row.companyId),
+          clients: await clientResourceReaders(tx, row, "portal.documents.view"),
         };
       });
       await announceDocument(context, context.workspaceId, input.id, result.clients);
@@ -1854,7 +1913,7 @@ export const documentProcedures = {
         await documentEventLine(tx, context, input.id, "expired");
         return {
           page: await loadPage(tx, context, input.id),
-          clients: await clientsOf(tx, row.companyId),
+          clients: await clientResourceReaders(tx, row, "portal.documents.view"),
         };
       });
       await announceDocument(context, context.workspaceId, input.id, result.clients);
@@ -1972,6 +2031,7 @@ export const documentProcedures = {
           companyId: row.companyId,
           dealId: row.dealId,
           projectId: row.projectId,
+          programmeId: row.programmeId,
           kind: "sow",
           fields: row.fields,
         });

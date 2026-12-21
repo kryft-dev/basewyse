@@ -1,10 +1,24 @@
 // Fans realtime events out to the sockets on this app instance (ADR 0008), and takes what
 // clients send on theirs. The Nitro socket handler owns the sockets and Valkey; this decides who
 // gets what, so the rule that a channel's events reach only its readers lives here and is tested.
+import {
+  approval,
+  channel,
+  clientProjectAllows,
+  document,
+  invoice,
+  membership,
+} from "@basewyse/db/schema";
+import { and, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 
+import { holds } from "./access.ts";
+import { approvalForClient } from "./approvals.ts";
+import { channelForClient } from "./channels.ts";
 import { typingEvent } from "./chat.ts";
+import { clientResourceAccess } from "./client-resource.ts";
 import type { ApiContext } from "./context.ts";
+import { activeMember } from "./procedures.ts";
 import type { RealtimeEvent } from "./realtime.ts";
 
 export interface HubPeer {
@@ -26,6 +40,11 @@ const Published = z
     membershipId: z.string().optional(),
     membershipIds: z.array(z.string()).optional(),
     to: z.array(z.string()).optional(),
+    channelId: z.uuid().optional(),
+    projectId: z.uuid().optional(),
+    documentId: z.uuid().optional(),
+    invoiceId: z.uuid().optional(),
+    approvalId: z.uuid().optional(),
   })
   .loose();
 
@@ -43,6 +62,69 @@ const TYPING_EVERY = 2000;
  * for every message it sends.
  */
 const TYPING_BUDGET = 5;
+
+/** Check the current scope before delivering an addressed event to a client socket. */
+function clientAudience(event: z.infer<typeof Published>) {
+  const me = membership.id;
+  const companyId = membership.companyId;
+  if (event.type === "message.askChanged") {
+    return undefined;
+  }
+  if (event.channelId && /^(message\.|channel\.|typing$)/.test(event.type)) {
+    const visible = channelForClient(me, companyId);
+    return and(
+      holds(me, "portal.channel"),
+      sql`exists (select 1 from ${channel} where ${channel.id} = ${event.channelId} and ${visible})`,
+    );
+  }
+  if (event.type === "project.changed" && event.projectId) {
+    return and(holds(me, "portal.projects"), clientProjectAllows(me, companyId, event.projectId));
+  }
+  if (event.type === "approval.changed" && event.approvalId) {
+    const visible = approvalForClient(me, companyId);
+    return and(
+      holds(me, "portal.approvals"),
+      sql`exists (select 1 from ${approval} where ${approval.id} = ${event.approvalId} and ${visible})`,
+    );
+  }
+  if (event.type === "invoice.changed" && event.invoiceId) {
+    const visible = and(
+      eq(invoice.id, event.invoiceId),
+      isNotNull(invoice.number),
+      clientResourceAccess(
+        {
+          companyId: invoice.companyId,
+          programmeId: invoice.programmeId,
+          projectId: invoice.projectId,
+        },
+        me,
+      ),
+    );
+    return and(
+      holds(me, "portal.invoices.view"),
+      sql`exists (select 1 from ${invoice} where ${visible})`,
+    );
+  }
+  if (event.type === "document.changed" && event.documentId) {
+    const visible = and(
+      eq(document.id, event.documentId),
+      notInArray(document.status, ["draft", "in_review"]),
+      clientResourceAccess(
+        {
+          companyId: document.companyId,
+          programmeId: document.programmeId,
+          projectId: document.projectId,
+        },
+        me,
+      ),
+    );
+    return and(
+      holds(me, "portal.documents.view"),
+      sql`exists (select 1 from ${document} where ${visible})`,
+    );
+  }
+  return undefined;
+}
 
 export function createHub(options: {
   database: ApiContext["database"];
@@ -62,6 +144,20 @@ export function createHub(options: {
     }
   }
 
+  function remove(peer: Pick<HubPeer, "id" | "workspaceId">) {
+    const peers = peersByWorkspace.get(peer.workspaceId);
+    peers?.delete(peer.id);
+    if (peers?.size === 0) {
+      peersByWorkspace.delete(peer.workspaceId);
+    }
+    for (const key of lastTyping.keys()) {
+      if (key.startsWith(`${peer.id}:`)) {
+        lastTyping.delete(key);
+      }
+    }
+    typingWindow.delete(peer.id);
+  }
+
   return {
     add(peer: HubPeer) {
       const peers = peersByWorkspace.get(peer.workspaceId) ?? new Map<string, HubPeer>();
@@ -69,19 +165,7 @@ export function createHub(options: {
       peersByWorkspace.set(peer.workspaceId, peers);
     },
 
-    remove(peer: Pick<HubPeer, "id" | "workspaceId">) {
-      const peers = peersByWorkspace.get(peer.workspaceId);
-      peers?.delete(peer.id);
-      if (peers?.size === 0) {
-        peersByWorkspace.delete(peer.workspaceId);
-      }
-      for (const key of lastTyping.keys()) {
-        if (key.startsWith(`${peer.id}:`)) {
-          lastTyping.delete(key);
-        }
-      }
-      typingWindow.delete(peer.id);
-    },
+    remove,
 
     /**
      * Delivers one published event to this instance's sockets. Workspace events go to every
@@ -89,7 +173,7 @@ export function createHub(options: {
      * people who may see what they name, and go to their sockets only, without the list; a
      * typing event skips the typist's own sockets.
      */
-    deliver(raw: string) {
+    async deliver(raw: string) {
       let parsed: unknown;
       try {
         parsed = JSON.parse(raw);
@@ -129,6 +213,14 @@ export function createHub(options: {
         if (closing.size > 0) {
           for (const peer of peers.values()) {
             if (closing.has(peer.membershipId)) {
+              remove(peer);
+              if (peer.client) {
+                // Refetch at once without disclosing any other client memberships.
+                sendTo(
+                  peer,
+                  JSON.stringify({ type: "access.changed", workspaceId: event.workspaceId }),
+                );
+              }
               try {
                 peer.close?.();
               } catch (error) {
@@ -143,15 +235,54 @@ export function createHub(options: {
       const { to: _addressees, ...rest } = event;
       const data = JSON.stringify(rest);
       const typist = rest.type === "typing" ? rest.membershipId : undefined;
+      const clients: Array<HubPeer> = [];
       for (const peer of peers.values()) {
         if (to.has(peer.membershipId) && peer.membershipId !== typist) {
-          sendTo(peer, data);
+          if (peer.client) {
+            clients.push(peer);
+          } else {
+            sendTo(peer, data);
+          }
         }
+      }
+      const visible = clients.length > 0 ? clientAudience(event) : undefined;
+      if (!visible) {
+        return;
+      }
+      try {
+        const allowed = await options.database.withWorkspace(event.workspaceId, (tx) =>
+          tx
+            .select({ id: membership.id })
+            .from(membership)
+            .where(
+              and(
+                activeMember,
+                eq(membership.client, true),
+                inArray(
+                  membership.id,
+                  clients.map((one) => one.membershipId),
+                ),
+                visible,
+              ),
+            ),
+        );
+        const ids = new Set(allowed.map((one) => one.id));
+        for (const peer of clients) {
+          // An access change might have closed this socket while the read was in flight.
+          if (ids.has(peer.membershipId) && peers.get(peer.id) === peer) {
+            sendTo(peer, data);
+          }
+        }
+      } catch (error) {
+        console.error("Realtime: could not check client recipients", error);
       }
     },
 
     /** Handles text a client sent. Returns the reply to send back, if any. */
     async receive(peer: HubPeer, text: string): Promise<string | undefined> {
+      if (!peersByWorkspace.get(peer.workspaceId)?.has(peer.id)) {
+        return undefined;
+      }
       if (text === "ping") {
         return "pong";
       }

@@ -29,6 +29,7 @@ async function claimDelivery(tx: Transaction) {
       invoiceStatus: invoice.status,
       companyId: invoice.companyId,
       projectId: invoice.projectId,
+      programmeId: invoice.programmeId,
       number: invoice.number,
       workspaceName: workspace.name,
     })
@@ -49,7 +50,7 @@ async function claimDelivery(tx: Transaction) {
     row.invoiceStatus === "sent" &&
     row.number !== null &&
     row.recipient !== null &&
-    (await invoiceRecipients(tx, row.companyId)).includes(row.recipient);
+    (await invoiceRecipients(tx, row)).includes(row.recipient);
   const status = row.status === "sending" ? "unconfirmed" : shouldSend ? "sending" : "skipped";
   // Commit the claim before SMTP. A worker that dies with an in-flight message leaves it
   // unconfirmed when the lease expires, with no automatic attempt to send a duplicate.
