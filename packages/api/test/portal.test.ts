@@ -742,6 +742,26 @@ describe("the access matrix for client members", () => {
       ["fx.set", () => errorCode(api.fx.set({ currency: "EUR", on: "2026-01-01", rate: "1.1" }))],
       ["fx.remove", () => errorCode(api.fx.remove({ id: f.x.id }))],
       ["ledger.accounts.list", () => errorCode(api.ledger.accounts.list())],
+      [
+        "ledger.accounts.memberLiabilities",
+        () => errorCode(api.ledger.accounts.memberLiabilities()),
+      ],
+      [
+        "ledger.accounts.mapMember",
+        () =>
+          errorCode(
+            api.ledger.accounts.mapMember({
+              id: f.x.id,
+              memberId: null,
+              expectedMemberId: null,
+              reason: "Wrong account",
+            }),
+          ),
+      ],
+      [
+        "ledger.accounts.memberMappingHistory",
+        () => errorCode(api.ledger.accounts.memberMappingHistory({ id: f.x.id })),
+      ],
       ["ledger.accounts.seed", () => errorCode(api.ledger.accounts.seed({}))],
       [
         "ledger.accounts.create",

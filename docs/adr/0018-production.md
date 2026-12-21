@@ -12,7 +12,7 @@ A production is a project with a `production` row: its format (reel, edit, promo
 
 ## Files
 
-`FileStore` (`packages/api/src/storage.ts`) has two implementations, chosen by `FILES_STORE`: the local folder in `FILES_DIR` (the default) and any S3-compatible bucket. The S3 store signs requests itself with Signature Version 4 over `fetch`, so the core takes no cloud SDK and works with AWS S3, Cloudflare R2, Backblaze B2 and self-hosted gateways alike; the dev compose file has a small S3 gateway behind the `s3` profile, and the store's contract is tested against both (the bucket mocked). Receipts, statutory records and outreach proof move with the setting. The workspace logo stays a `data:` URL in its row: it is small, and the invite and sign-in pages read it before anyone signs in.
+`FileStore` (`packages/api/src/storage.ts`) has two implementations, chosen by `FILES_STORE`: the local folder in `FILES_DIR` (the default) and any S3-compatible bucket. The S3 store uses the official AWS SDK for JavaScript to sign and send object requests to AWS S3, Cloudflare R2, Backblaze B2 and self-hosted gateways. The dev Compose file provides a Versity gateway behind the `s3` profile for testing object operations and the API's file access rules. Receipts, statutory records and outreach proof move with the setting. The workspace logo stays a `data:` URL in its row so the invite and sign-in pages can load it before anyone signs in.
 
 - **Assets** are a production's files, or, with no project, the shared library of music, sound effects, fonts and footage. Each keeps its source, licence, licence link, expiry and the credit the licence asks for, with its SHA-256. A library asset is never shared with a client.
 - **The NDA flag is on the project.** An NDA project's assets are seen only by the people on it, whatever else they may see: an owner with every project in view sees none until added. Row-level security holds it (`asset_staff` reads `staff_on_project`), not just the API.
@@ -49,7 +49,6 @@ A message can carry a file (`message.sendFile`, up to 25 MB; `file.upload` for t
 
 - **Renting machines from Basewyse.** Rejected: cloud credentials, a box image and a reaper are infrastructure, not agency software, and every self-hosted instance would carry them.
 - **Approvals as a kind of document review.** Rejected: a review is a flag on a document before it goes out; an approval names one decider and gates work. They stay separate words.
-- **An AWS SDK for S3.** Rejected: one signed PUT and GET is a few dozen lines, and the SDK is large and AWS-shaped; the signing is checked against a real S3 gateway in development.
 - **NDA as a separate bucket.** Not yet: one store with row-level security on who sees the rows is enough while the bytes are reached only through the API. A per-project bucket can come later behind the same interface.
 
 ## Not yet

@@ -31,7 +31,7 @@ import {
 import type { Period } from "#/components/finance/common.tsx";
 import { useKeys } from "#/lib/keys/index.ts";
 import { client, orpc } from "#/lib/orpc.ts";
-import { Button } from "#/ui/button.tsx";
+import { Button, ButtonLink } from "#/ui/button.tsx";
 import { Capsules } from "#/ui/capsules.tsx";
 import { BigFigure, EmptyState } from "#/ui/content.tsx";
 import { PageHeader } from "#/ui/pane.tsx";
@@ -175,9 +175,16 @@ function Summary({ setDialog }: { setDialog: (node: ReactNode) => void }) {
           <Fig
             label="We owe"
             value={amount(o.owedByUsMinor, c, { whole: true })}
+            note="Payables and commission"
             onClick={() => go("/finance/spending")}
           />
-          <Fig label="Owed to members" value={amount(o.owedToMembersMinor, c, { whole: true })} />
+          <Fig
+            label="Owed to members"
+            value={amount(o.owedToMembersMinor, c)}
+            onClick={() =>
+              void router.navigate({ to: "/finance/overview", search: { view: "people" } })
+            }
+          />
           <Fig
             label="Tax to deposit"
             value={amount(o.taxPayableMinor, c, { whole: true })}
@@ -519,20 +526,18 @@ function People() {
   const thisYear = Number(todayIso().slice(0, 4));
   const [year, setYear] = useState(thisYear);
   const people = useQuery(orpc.report.people.queryOptions({ input: { year } }));
+  const { may } = useMay();
   const { base: c } = useBooks();
   const data = people.data;
   return (
     <div className="pb-28">
-      <div className="px-[22px] pt-4 pb-3">
-        <Capsules
-          label="Year"
-          value={String(year)}
-          onChange={(next) => setYear(Number(next))}
-          items={[thisYear - 2, thisYear - 1, thisYear].map((one) => ({
-            value: String(one),
-            label: String(one),
-          }))}
-        />
+      <div className="flex flex-wrap items-center justify-between gap-3 px-[22px] pt-4 pb-3">
+        <p className="m-0 text-sm text-muted">Current balances from linked liability accounts.</p>
+        {may("ledger.accounts.manage") && (
+          <ButtonLink to="/finance/ledger" search={{ view: "member-liabilities" }}>
+            Review member liabilities
+          </ButtonLink>
+        )}
       </div>
       {people.isPending ? (
         <TableSkeleton rows={8} />
@@ -552,7 +557,7 @@ function People() {
             </div>
             {data.owedToMembers.length === 0 ? (
               <div className="tr">
-                <span className="c muted">Nobody is owed anything.</span>
+                <span className="c muted">No linked member balances.</span>
                 <span />
               </div>
             ) : (
@@ -563,6 +568,31 @@ function People() {
                 </div>
               ))
             )}
+            <div className="tr font-semibold">
+              <span className="c">Total owed to members</span>
+              <span className="num">
+                {amount(
+                  data.owedToMembers.reduce((sum, one) => sum + one.minor, 0),
+                  c,
+                )}
+              </span>
+            </div>
+          </div>
+          <div className="mt-8 px-[22px] pb-3">
+            <Capsules
+              label="Year"
+              value={String(year)}
+              onChange={(next) => setYear(Number(next))}
+              items={[thisYear - 2, thisYear - 1, thisYear].map((one) => ({
+                value: String(one),
+                label: String(one),
+              }))}
+            />
+          </div>
+          <div
+            className="bw-table [--cols:minmax(0,1fr)_minmax(130px,auto)]"
+            aria-label="Commission"
+          >
             <div className="tr">
               <span className="c">Commission expensed in {year}</span>
               <span className="num">{amount(data.commissionThisYearMinor, c)}</span>
