@@ -4,6 +4,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 
 
 import { Glass } from "@/components/glass";
 import { Icon } from "@/components/icon";
+import { ProjectDelivery } from "@/components/project-delivery";
 import { Screen } from "@/components/screen";
 import { StatusPill } from "@/components/status-pill";
 import { TaskRow } from "@/components/task-row";
@@ -120,6 +121,8 @@ export default function ProjectScreen() {
           </Pressable>
         ))}
       </View>
+
+      <ProjectDelivery project={project} />
 
       {project.canWork ? (
         <AddTask

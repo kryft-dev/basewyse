@@ -7,6 +7,8 @@ import { eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 
 import { Contact, loadContacts } from "./contacts.ts";
+import { ClientRequest } from "./client-request-schemas.ts";
+import { canCreateCompanyRequest, loadClientRequests } from "./client-requests.ts";
 import { loadInvoices } from "./money.ts";
 import { Deal, loadDeals } from "./pipeline.ts";
 import { can, requirePermission, teamProcedure } from "./procedures.ts";
@@ -17,6 +19,8 @@ const ClientPage = z.object({
   name: z.string(),
   createdAt: z.date(),
   contacts: z.array(Contact),
+  clientRequests: z.array(ClientRequest),
+  canCreateClientRequest: z.boolean(),
   /** The client's projects the caller can see. */
   projects: z.array(ProjectSummary),
   /** The client's deals the caller can see; empty without deal.view.own. */
@@ -57,7 +61,14 @@ export const clientPageProcedures = {
           ? await loadDeals(tx, context, eq(deal.companyId, input.id))
           : [];
         const contacts = can(context, "contact.view.all") ? await loadContacts(tx, input.id) : [];
-        return { ...found, projects, deals, contacts };
+        return {
+          ...found,
+          projects,
+          deals,
+          contacts,
+          clientRequests: await loadClientRequests(tx, context, { companyId: input.id }),
+          canCreateClientRequest: canCreateCompanyRequest(context),
+        };
       });
     }),
 

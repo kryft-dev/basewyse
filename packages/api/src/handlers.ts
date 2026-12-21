@@ -31,8 +31,16 @@ export const openApiHandler = new OpenAPIHandler<ApiContext>(router, {
     // The OpenAPI document is embedded in the page, so it renders the same.
     async (options) => {
       const result = await options.next();
-      if (result.matched && options.request.url.pathname.replace(/\/$/, "").endsWith("/docs")) {
+      const path = options.request.url.pathname.replace(/\/$/, "");
+      if (result.matched && path.endsWith("/docs")) {
         result.response.headers["content-security-policy"] = "sandbox allow-scripts allow-popups";
+      }
+      if (
+        result.matched &&
+        options.request.method === "GET" &&
+        /\/project-files\/[^/]+$/.test(path)
+      ) {
+        result.response.headers["cache-control"] = "private, no-store";
       }
       return result;
     },

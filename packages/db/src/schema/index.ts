@@ -2,6 +2,7 @@
 // Every workspace table carries workspace_id and a row-level security policy for the app role (see rls.ts).
 import { membershipRole, role } from "./access.ts";
 import { account, invitation, membership, user, workspace } from "./auth.ts";
+import { clientRequest, clientRequestPrivate, clientRequestReminder } from "./client-requests.ts";
 import {
   channel,
   channelKind,
@@ -57,14 +58,18 @@ import {
   revenueTarget,
 } from "./finance.ts";
 import { auditEvent, partyRestricted, restrictedKind } from "./parties.ts";
+import { projectFile, projectMilestone, projectMilestoneKind } from "./project-delivery.ts";
 import {
   company,
   partyKind,
   programme,
   project,
+  projectHealth,
   projectMember,
   projectRole,
   projectStatus,
+  projectType,
+  projectUpdate,
 } from "./project.ts";
 import {
   factCategory,
@@ -101,6 +106,7 @@ import { template, templateFile, templateKind, templateVersion } from "./templat
 export * from "./access.ts";
 export * from "./auth.ts";
 export * from "./chat.ts";
+export * from "./client-requests.ts";
 export * from "./commission.ts";
 export * from "./contacts.ts";
 export * from "./deal.ts";
@@ -110,6 +116,7 @@ export * from "./finance.ts";
 export * from "./money.ts";
 export * from "./parties.ts";
 export * from "./production.ts";
+export * from "./project-delivery.ts";
 export * from "./project.ts";
 export * from "./rls.ts";
 export * from "./records.ts";
@@ -134,9 +141,15 @@ export const schema = {
   auditEvent,
   programme,
   project,
+  projectHealth,
   projectMember,
   projectRole,
   projectStatus,
+  projectType,
+  projectUpdate,
+  projectFile,
+  projectMilestone,
+  projectMilestoneKind,
   production,
   productionFormat,
   productionStage,
@@ -170,6 +183,9 @@ export const schema = {
   channelMember,
   channelRead,
   clientAsk,
+  clientRequest,
+  clientRequestPrivate,
+  clientRequestReminder,
   message,
   messageMention,
   messageAttachment,

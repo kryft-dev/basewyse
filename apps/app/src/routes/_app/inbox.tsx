@@ -16,9 +16,11 @@ import { z } from "zod";
 
 import { QuickAdd } from "#/components/work/quick-add.tsx";
 import type { QuickAddHandle } from "#/components/work/quick-add.tsx";
+import { StaffClientRequest, useResolveClientRequest } from "#/components/work/client-requests.tsx";
 import { openTask } from "#/components/work/task-list.tsx";
 import { TaskView } from "#/components/work/task-view.tsx";
 import { glyphOf } from "#/components/work/inbox-glyph.tsx";
+import { clientRequestHref } from "#/lib/client-requests.ts";
 import { dueDay, invoiceKey, money } from "#/lib/format.ts";
 import {
   entryWords,
@@ -57,6 +59,7 @@ const VIEWS = [
   "sign",
   "review",
   "clientAsk",
+  "clientRequest",
   "mention",
   "task",
   "money",
@@ -115,6 +118,8 @@ function hrefOf(entry: InboxEntry): string {
       return `/channels/${entry.mention.channel.id}`;
     case "clientAsk":
       return `/channels/${entry.ask.channel.id}?messageId=${entry.ask.messageId}`;
+    case "clientRequest":
+      return clientRequestHref(entry.request);
     case "invoice":
       return `/money/${entry.invoice.id}`;
     case "deal":
@@ -123,6 +128,9 @@ function hrefOf(entry: InboxEntry): string {
       return `/sales/leads/${entry.brief.lead.id}`;
   }
 }
+
+const canMarkDone = (entry: InboxEntry) =>
+  entry.source !== "clientRequest" || entry.request.canManage;
 
 const labelOf = (entries: ReadonlyArray<InboxEntry>) =>
   entries.length === 1 && entries[0]
@@ -157,6 +165,7 @@ function InboxPage() {
   const view: View = search.view ?? "all";
   const inbox = useQuery(orpc.inbox.list.queryOptions());
   const actions = useTaskActions();
+  const resolveRequest = useResolveClientRequest();
   const cleared = inboxCleared.use();
   const snoozed = inboxSnoozed.use();
   const read = inboxRead.use();
@@ -282,7 +291,7 @@ function InboxPage() {
   const [chosen] = targets();
   const chosenAsk = targets().length === 1 && chosen?.source === "clientAsk" ? chosen.ask : null;
   const done = (entries: ReadonlyArray<InboxEntry>) => {
-    nextAfter(entries);
+    nextAfter(entries.filter(canMarkDone));
     const tasks = entries.flatMap((entry) =>
       entry.source === "task" && !entry.waiting ? [entry.task] : [],
     );
@@ -305,6 +314,8 @@ function InboxPage() {
             () => toast({ message: "Couldn't dismiss the client ask.", tone: "bad" }),
           )
           .finally(refreshAsks);
+      } else if (entry.source === "clientRequest" && entry.request.canManage) {
+        resolveRequest.mutate(entry.request.id);
       }
     }
     const briefs = entries.flatMap((entry) => (entry.source === "brief" ? [entry] : []));
@@ -433,7 +444,7 @@ function InboxPage() {
       scope: "list",
       subject: true,
       icon: <Status status="done" label="" />,
-      enabled: targets().length > 0,
+      enabled: targets().some(canMarkDone),
       run: () => done(targets()),
     },
     {
@@ -530,13 +541,21 @@ function InboxPage() {
         onSelect: () => goTo(entry),
       },
       { kind: "separator", id: "s0" },
-      {
-        id: "done",
-        label: these.every((one) => one.source === "clientAsk") ? "Dismiss" : "Done",
-        icon: <Status status="done" label="" />,
-        keys: "e",
-        onSelect: () => done(these),
-      },
+      ...(these.some(canMarkDone)
+        ? [
+            {
+              id: "done",
+              label: these.every((one) => one.source === "clientAsk")
+                ? "Dismiss"
+                : these.every((one) => one.source === "clientRequest")
+                  ? "Mark resolved"
+                  : "Done",
+              icon: <Status status="done" label="" />,
+              keys: "e",
+              onSelect: () => done(these),
+            } satisfies MenuEntry,
+          ]
+        : []),
       ...(entry.source === "clientAsk" && entry.ask.canConvert && these.length === 1
         ? [
             {
@@ -844,9 +863,11 @@ function OpenItem({
 }) {
   const settle = (
     <>
-      <Button icon="check" keys="e" onClick={onDone}>
-        {entry.source === "clientAsk" ? "Dismiss" : "Done"}
-      </Button>
+      {entry.source !== "clientRequest" && (
+        <Button icon="check" keys="e" onClick={onDone}>
+          {entry.source === "clientAsk" ? "Dismiss" : "Done"}
+        </Button>
+      )}
       <Button tone="quiet" icon="clock" keys="h" onClick={(event) => onSnooze(event.currentTarget)}>
         Snooze
       </Button>
@@ -1055,6 +1076,8 @@ function ItemBody({
         </>
       );
     }
+    case "clientRequest":
+      return <StaffClientRequest request={entry.request} />;
     case "mention": {
       const { mention } = entry;
       return (

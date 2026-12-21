@@ -34,6 +34,8 @@ A client member's transaction also sets `app.client_company_id` to their company
 
 Client programme scope further restricts programme-linked projects, channels, documents, and invoices. `membership.programme_ids` and `invitation.programme_ids` use `NULL` for whole-company access and an empty array for a restricted client with no programmes. The current membership supplies the scope for the transaction. Project-linked rows inherit its programme and file, attachment, approval, and invoice history policies follow the parent record. See `packages/api/test/programmes.test.ts` for raw reads, forbidden writes, and checks after a scope change.
 
+Client requests use the current company and programme scope, the assigned active membership, and the contact's active email match. The recipient also needs `portal.projects` and `portal.requests`. The contact directory, request private notes and reminder history are staff-only. The reminder worker discovers workspace IDs across its outbox and reads recipient details only after entering the job's workspace.
+
 Migration 0049 leaves historical document and invoice records in place when their designated company differs from the linked project's company. The portal hides those records. New records and changes to these references must match. An authorized database maintainer can use the following read-only query with a bound workspace UUID to count inconsistencies without returning names, record IDs, or contents.
 
 ```sql

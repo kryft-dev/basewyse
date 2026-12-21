@@ -8,9 +8,11 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { glyphOf } from "#/components/work/inbox-glyph.tsx";
+import { ClientRequestRemind } from "#/components/work/client-requests.tsx";
 import { ListSkeleton, openTask, TaskPeek, TaskRow } from "#/components/work/task-list.tsx";
 import type { ListTask } from "#/components/work/task-list.tsx";
-import { age, count, money, parseDay, taskKey } from "#/lib/format.ts";
+import { clientRequestHref } from "#/lib/client-requests.ts";
+import { age, count, dueDay, money, parseDay, taskKey } from "#/lib/format.ts";
 import { entryWords, inboxCleared, inboxEntries, inboxSnoozed, isShown } from "#/lib/inbox.ts";
 import { useKeys, useListNav } from "#/lib/keys/index.ts";
 import { hrefFor } from "#/lib/objects.ts";
@@ -338,6 +340,8 @@ function WaitingLine({ group }: { group: Week["waitingOnClients"][number] }) {
     null,
   );
   const clientHref = hrefFor(router, "client", group.company);
+  const requests = group.items.filter((item) => item.kind === "request");
+  const otherItems = group.items.filter((item) => item.kind !== "request");
   const itemHref = (item: Week["waitingOnClients"][number]["items"][number]) =>
     item.kind === "document"
       ? `/documents/${item.id}`
@@ -345,29 +349,61 @@ function WaitingLine({ group }: { group: Week["waitingOnClients"][number] }) {
         ? `/production/${item.projectId}`
         : "/production";
   return (
-    <li className="flex items-baseline gap-3 rounded-[12px] px-2 py-1.5 -mx-2 hover:bg-hover">
-      <span className="w-[150px] shrink-0 truncate text-base font-medium">
-        {clientHref ? (
-          <a href={clientHref} className="text-inherit no-underline hover:underline">
-            {group.company.name}
-          </a>
-        ) : (
-          group.company.name
-        )}
-      </span>
-      <span className="min-w-0 flex-1 truncate text-base text-muted">
-        {group.items.map((item, index) => (
-          <span key={item.id}>
-            {index > 0 && ", "}
-            <a href={itemHref(item)} className="text-inherit no-underline hover:text-ink">
-              {item.kind === "approval" ? "approve" : "sign"} {item.title}
+    <li className="-mx-2 rounded-[12px] px-2 py-1.5 hover:bg-hover">
+      <div className="flex flex-wrap items-baseline gap-x-3">
+        <span className="w-[150px] shrink-0 truncate text-base font-medium">
+          {clientHref ? (
+            <a href={clientHref} className="text-inherit no-underline hover:underline">
+              {group.company.name}
             </a>
-          </span>
-        ))}
-      </span>
-      <span className="shrink-0 font-mono text-xs text-faint" title="Waiting since the oldest">
-        {oldest && age(oldest)}
-      </span>
+          ) : (
+            group.company.name
+          )}
+        </span>
+        <span className="min-w-0 flex-1 truncate text-base text-muted">
+          {otherItems.map((item, index) => (
+            <span key={item.id}>
+              {index > 0 && ", "}
+              <a href={itemHref(item)} className="text-inherit no-underline hover:text-ink">
+                {item.kind === "approval" ? "approve" : "sign"} {item.title}
+              </a>
+            </span>
+          ))}
+        </span>
+        <span className="shrink-0 font-mono text-xs text-faint" title="Waiting since the oldest">
+          {oldest && age(oldest)}
+        </span>
+      </div>
+      {requests.length > 0 && (
+        <ul className="m-0 mt-1 list-none p-0 sm:pl-[162px]">
+          {requests.map((item) => {
+            const due = dueDay(item.dueOn);
+            const href = clientRequestHref({
+              id: item.id,
+              company: group.company,
+              project: item.projectId ? { id: item.projectId } : null,
+            });
+            return (
+              <li className="flex items-center gap-2 py-1" key={item.id}>
+                <Status status="waiting" />
+                <div className="min-w-0 flex-1">
+                  <a
+                    href={href}
+                    className="text-sm font-medium break-words text-ink no-underline hover:underline"
+                  >
+                    {item.title}
+                  </a>
+                  <p className="m-0 text-xs text-muted">
+                    {item.on} · {age(item.since)}
+                    {due.label && ` · ${due.tone === "late" ? due.label : `due ${due.label}`}`}
+                  </p>
+                </div>
+                {item.canManage && <ClientRequestRemind id={item.id} />}
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </li>
   );
 }

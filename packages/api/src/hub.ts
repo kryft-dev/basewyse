@@ -4,6 +4,8 @@
 import {
   approval,
   channel,
+  clientRequest,
+  clientRequestRecipientAllows,
   clientProjectAllows,
   document,
   invoice,
@@ -45,6 +47,7 @@ const Published = z
     documentId: z.uuid().optional(),
     invoiceId: z.uuid().optional(),
     approvalId: z.uuid().optional(),
+    requestId: z.uuid().optional(),
   })
   .loose();
 
@@ -79,6 +82,18 @@ function clientAudience(event: z.infer<typeof Published>) {
   }
   if (event.type === "project.changed" && event.projectId) {
     return and(holds(me, "portal.projects"), clientProjectAllows(me, companyId, event.projectId));
+  }
+  if (event.type === "clientRequest.changed" && event.requestId) {
+    return sql`exists (
+      select 1 from ${clientRequest}
+      where ${clientRequest.id} = ${event.requestId} and ${clientRequest.ownerId} = ${me}
+        and ${clientRequestRecipientAllows(
+          me,
+          clientRequest.companyId,
+          clientRequest.projectId,
+          clientRequest.contactId,
+        )}
+    )`;
   }
   if (event.type === "approval.changed" && event.approvalId) {
     const visible = approvalForClient(me, companyId);

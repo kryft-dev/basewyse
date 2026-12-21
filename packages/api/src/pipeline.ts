@@ -395,6 +395,7 @@ async function projectForWonDeal(
       companyId: row.companyId,
       name: choice.name ?? row.title,
       createdById: caller.membership.id,
+      leadId: caller.membership.id,
     })
     .returning({ id: project.id });
   const projectId = created.id;

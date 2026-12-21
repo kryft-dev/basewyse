@@ -180,24 +180,38 @@ export async function channelAccess(
 }
 
 /**
- * Everyone who may read a channel, by membership. Realtime events about it go to these people
- * and nobody else, and only they can be mentioned in it.
+ * Channel readers are the realtime audience. The client directory limits project staff names
+ * and mention choices to people already visible in the conversation when disclosure is off.
  */
 export async function channelReaders(
   tx: Transaction,
   row: Pick<typeof channel.$inferSelect, "id" | "kind" | "isPrivate" | "projectId" | "programmeId">,
-  teamOnly = false,
+  options: { teamOnly?: boolean; clientDirectory?: boolean } = {},
 ): Promise<Array<{ id: string; name: string }>> {
   const clientScope =
-    row.kind !== "client" || teamOnly
+    row.kind !== "client" || options.teamOnly
       ? sql`false`
       : row.projectId
         ? clientProjectAllows(membership.id, membership.companyId, row.projectId)
         : clientProgrammeAllows(membership.id, membership.companyId, row.programmeId);
   const inChannel = sql<boolean>`exists (select 1 from ${channelMember} where ${channelMember.channelId} = ${row.id} and ${channelMember.membershipId} = ${membership.id})`;
   const onProject = row.projectId
-    ? sql<boolean>`exists (select 1 from ${projectMember} where ${projectMember.projectId} = ${row.projectId} and ${projectMember.membershipId} = ${membership.id})`
+    ? sql<boolean>`exists (select 1 from ${projectMember} where ${projectMember.projectId} = ${row.projectId} and ${projectMember.membershipId} = ${membership.id})
+        or (${row.kind === "client"} and client_project_channel_staff(${row.id}, ${membership.id}))`
     : sql<boolean>`false`;
+  const staffVisible =
+    options.clientDirectory && row.kind === "client" && row.projectId
+      ? sql<boolean>`exists (
+          select 1 from ${project} where ${project.id} = ${row.projectId} and ${project.clientTeamVisible}
+        ) or exists (
+          select 1 from ${message} where ${message.channelId} = ${row.id} and ${message.deletedAt} is null
+            and (${message.authorId} = ${membership.id} or exists (
+              select 1 from ${messageMention}
+                where ${messageMention.messageId} = ${message.id}
+                  and ${messageMention.membershipId} = ${membership.id}
+            ))
+        )`
+      : sql<boolean>`true`;
   const rows = await tx
     .select({
       id: membership.id,
@@ -208,10 +222,11 @@ export async function channelReaders(
       email: user.email,
       inChannel,
       onProject,
+      staffVisible,
     })
     .from(membership)
     .innerJoin(user, eq(user.id, membership.userId))
-    .where(and(activeMember, teamOnly ? eq(membership.client, false) : undefined))
+    .where(and(activeMember, options.teamOnly ? eq(membership.client, false) : undefined))
     .orderBy(asc(membership.createdAt));
   return rows
     .filter((one) => {
@@ -221,7 +236,7 @@ export async function channelReaders(
       if (row.kind === "general") {
         return !row.isPrivate || one.inChannel;
       }
-      return one.onProject || one.seesAllProjects;
+      return one.staffVisible && (one.onProject || one.seesAllProjects);
     })
     .map((one) => ({ id: one.id, name: displayName(one.name, one.email) }));
 }
@@ -240,7 +255,7 @@ async function announceToReaders(
   row: typeof channel.$inferSelect,
   body: ChannelEventBody,
 ): Promise<ChannelEvent> {
-  const to = (await channelReaders(tx, row, body.type === "message.askChanged")).map(
+  const to = (await channelReaders(tx, row, { teamOnly: body.type === "message.askChanged" })).map(
     (one) => one.id,
   );
   return { ...body, workspaceId: context.workspaceId, channelId: row.id, to };
@@ -529,14 +544,16 @@ export async function clientAsksFor(tx: Transaction, caller: Caller) {
 async function checkMentions(
   tx: Transaction,
   row: typeof channel.$inferSelect,
-  authorId: string,
+  author: Caller["membership"],
   ids: ReadonlyArray<string> | undefined,
 ) {
   if (!ids || ids.length === 0) {
     return [];
   }
-  const readers = new Set((await channelReaders(tx, row)).map((one) => one.id));
-  return [...new Set(ids)].filter((id) => id !== authorId && readers.has(id));
+  const readers = new Set(
+    (await channelReaders(tx, row, { clientDirectory: author.client })).map((one) => one.id),
+  );
+  return [...new Set(ids)].filter((id) => id !== author.id && readers.has(id));
 }
 
 async function setMentions(
@@ -755,7 +772,9 @@ export const channelProcedures = {
           ...summary,
           joined: access.joined,
           canPost: access.canPost,
-          people: await channelReaders(tx, access.row),
+          people: await channelReaders(tx, access.row, {
+            clientDirectory: context.membership.client,
+          }),
         };
       }),
     ),
@@ -1087,12 +1106,7 @@ export const messageProcedures = {
             body: input.body,
           })
           .returning({ id: message.id });
-        const mentions = await checkMentions(
-          tx,
-          access.row,
-          context.membership.id,
-          input.mentionIds,
-        );
+        const mentions = await checkMentions(tx, access.row, context.membership, input.mentionIds);
         await setMentions(tx, context.workspaceId, row.id, mentions);
         // Writing in a channel means having read it.
         await markRead(tx, context, input.channelId);
@@ -1220,12 +1234,7 @@ export const messageProcedures = {
           .update(message)
           .set({ body: input.body, editedAt: new Date() })
           .where(eq(message.id, row.id));
-        const mentions = await checkMentions(
-          tx,
-          access.row,
-          context.membership.id,
-          input.mentionIds,
-        );
+        const mentions = await checkMentions(tx, access.row, context.membership, input.mentionIds);
         await setMentions(tx, context.workspaceId, row.id, mentions);
         return {
           edited: await oneMessage(tx, row.id),

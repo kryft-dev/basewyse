@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-nati
 
 import { Glass } from "@/components/glass";
 import { Icon } from "@/components/icon";
+import { PortalWaitingOnYou } from "@/components/portal-waiting-on-you";
 import { ProgrammeGroups } from "@/components/programme-groups";
 import { Screen } from "@/components/screen";
 import { StatusPill } from "@/components/status-pill";
@@ -50,7 +51,9 @@ export default function PortalProjects() {
         </Glass>
       ) : (
         <>
-          {waiting.length > 0 ? <WaitingOnYou approvals={waiting} /> : null}
+          <PortalWaitingOnYou requests={data.clientRequests} showProject>
+            {waiting.length > 0 ? <WaitingApprovals approvals={waiting} /> : null}
+          </PortalWaitingOnYou>
           {data.owed.length > 0 ? (
             <Pressable accessibilityRole="link" onPress={() => router.push("/portal/invoices")}>
               <Glass radius={28} style={styles.owed}>
@@ -83,13 +86,12 @@ export default function PortalProjects() {
 const loadApprovals = (client: ApiClient) =>
   client.portal.approvals.list().catch((): Array<PortalApproval> => []);
 
-function WaitingOnYou({ approvals }: { approvals: ReadonlyArray<PortalApproval> }) {
+function WaitingApprovals({ approvals }: { approvals: ReadonlyArray<PortalApproval> }) {
   const styles = useStyles();
   const colors = usePalette();
   const { accent } = useBrand();
   return (
-    <Glass radius={28} style={styles.waiting}>
-      <Text style={styles.waitingTitle}>Waiting on you</Text>
+    <View style={styles.waiting}>
       {approvals.map((one) => (
         <Pressable
           key={one.id}
@@ -112,7 +114,7 @@ function WaitingOnYou({ approvals }: { approvals: ReadonlyArray<PortalApproval> 
           <Icon name="chevron" size={18} color={colors.muted} />
         </Pressable>
       ))}
-    </Glass>
+    </View>
   );
 }
 
@@ -121,52 +123,56 @@ function ProjectCard({ project }: { project: PortalHome["projects"][number] }) {
   const colors = usePalette();
   const unread = project.unreadCount > 0;
   const { accent } = useBrand();
+  const { channelId } = project;
   return (
-    <Pressable
-      accessibilityRole="link"
-      accessibilityLabel={`${project.name}, ${project.status.replace("_", " ")}${unread ? `, ${project.unreadCount} unread` : ""}`}
-      disabled={!project.channelId}
-      onPress={() =>
-        project.channelId
-          ? router.push({ pathname: "/channels/[id]", params: { id: project.channelId } })
-          : undefined
-      }
-      style={({ pressed }) => (pressed ? styles.pressed : null)}
-    >
-      <Glass radius={28} style={styles.card}>
-        <View style={styles.cardTop}>
-          <View style={styles.initial}>
-            <Text style={styles.initialText}>{project.name.trim().charAt(0).toUpperCase()}</Text>
-          </View>
-          <View style={styles.cardText}>
-            <Text style={styles.name} numberOfLines={1}>
-              {project.name}
-            </Text>
-            <View style={styles.pill}>
-              <StatusPill status={project.status} />
-            </View>
-            {project.productionStage ? (
-              <View
-                style={styles.stages}
-                accessibilityLabel={`At ${stageWords[project.productionStage]}`}
-              >
-                {STAGES.map((stage, index) => (
-                  <View
-                    key={stage}
-                    style={[
-                      styles.stage,
-                      index <= STAGES.indexOf(project.productionStage ?? "brief")
-                        ? { backgroundColor: accent }
-                        : null,
-                    ]}
-                  />
-                ))}
-                <Text style={styles.stageText}>{stageWords[project.productionStage]}</Text>
-              </View>
-            ) : null}
-          </View>
+    <Glass radius={28} style={styles.card}>
+      <Pressable
+        accessibilityRole="link"
+        accessibilityLabel={`Open project ${project.name}, ${project.status.replaceAll("_", " ")}`}
+        onPress={() =>
+          router.push({ pathname: "/portal-project/[id]", params: { id: project.id } })
+        }
+        style={({ pressed }) => [styles.cardTop, pressed ? styles.pressed : null]}
+      >
+        <View style={styles.initial}>
+          <Text style={styles.initialText}>{project.name.trim().charAt(0).toUpperCase()}</Text>
         </View>
-        <View style={styles.cardBottom}>
+        <View style={styles.cardText}>
+          <Text style={styles.name} numberOfLines={1}>
+            {project.name}
+          </Text>
+          <View style={styles.pill}>
+            <StatusPill status={project.status} />
+          </View>
+          {project.productionStage ? (
+            <View
+              style={styles.stages}
+              accessibilityLabel={`At ${stageWords[project.productionStage]}`}
+            >
+              {STAGES.map((stage, index) => (
+                <View
+                  key={stage}
+                  style={[
+                    styles.stage,
+                    index <= STAGES.indexOf(project.productionStage ?? "brief")
+                      ? { backgroundColor: accent }
+                      : null,
+                  ]}
+                />
+              ))}
+              <Text style={styles.stageText}>{stageWords[project.productionStage]}</Text>
+            </View>
+          ) : null}
+        </View>
+        <Icon name="chevron" size={18} color={colors.muted} />
+      </Pressable>
+      {channelId ? (
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel={`Conversation with the team${unread ? `, ${project.unreadCount} unread` : ""}`}
+          onPress={() => router.push({ pathname: "/channels/[id]", params: { id: channelId } })}
+          style={({ pressed }) => [styles.cardBottom, pressed ? styles.pressed : null]}
+        >
           <Icon name="chat" size={17} color={colors.muted} />
           <Text style={styles.talk}>Conversation with the team</Text>
           {unread ? (
@@ -176,9 +182,9 @@ function ProjectCard({ project }: { project: PortalHome["projects"][number] }) {
           ) : (
             <Icon name="chevron" size={18} color={colors.muted} />
           )}
-        </View>
-      </Glass>
-    </Pressable>
+        </Pressable>
+      ) : null}
+    </Glass>
   );
 }
 
@@ -192,8 +198,7 @@ const useStyles = themed((colors) =>
     owedLabel: { fontSize: 13, fontWeight: "600", color: colors.muted },
     owedValue: { fontSize: 24, fontWeight: "700", color: colors.ink, letterSpacing: -0.3 },
     pressed: { opacity: 0.85, transform: [{ scale: 0.99 }] },
-    waiting: { padding: 18, gap: 10 },
-    waitingTitle: { fontSize: 17, fontWeight: "700", color: colors.ink },
+    waiting: { gap: 10 },
     waitingRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 4 },
     waitingDot: {
       width: 38,

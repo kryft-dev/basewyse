@@ -10,6 +10,7 @@ import { Icon } from "#/components/icons.tsx";
 import { formatAmounts, invoiceLabel, StatePill } from "#/components/money.tsx";
 import { StatusPill } from "#/components/project-status.tsx";
 import { DocumentStatusPill, kindLabel } from "#/components/documents.tsx";
+import { PortalClientRequestList } from "#/components/work/client-requests.tsx";
 import { orpc } from "#/lib/orpc.ts";
 import { can } from "#/lib/session.ts";
 
@@ -34,7 +35,7 @@ function PortalHome() {
   if (home.isError || !home.data) {
     return null;
   }
-  const { company, projects, invoices, owed, channels } = home.data;
+  const { company, projects, invoices, owed, channels, clientRequests } = home.data;
 
   if (!company) {
     return (
@@ -59,33 +60,38 @@ function PortalHome() {
         <LiveBadge />
       </header>
 
-      {waiting.length > 0 && (
+      {(waiting.length > 0 || clientRequests.length > 0) && (
         <section aria-label="Waiting on you" className="glass glass-card flex flex-col gap-2 p-5">
           <h2 className="m-0 text-[17px] font-bold">Waiting on you</h2>
-          <ul className="m-0 flex list-none flex-col gap-1 p-0">
-            {waiting.map((one) => (
-              <li key={one.id}>
-                <Link
-                  to="/portal/approvals/$approvalId"
-                  params={{ approvalId: one.id }}
-                  className="-mx-2 flex items-center gap-3 rounded-[18px] px-3 py-2.5 text-ink no-underline hover:bg-[rgb(255_255_255/0.55)]"
-                >
-                  <span className="grid size-10 flex-none place-items-center rounded-full bg-accent text-[var(--bw-on-accent)]">
-                    <Icon name="check" size={18} />
-                  </span>
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="text-[15px] font-semibold">{one.title}</span>
-                    <span className="text-[13px] text-muted">
-                      {[one.project?.name, `asked by ${one.requestedBy.name}`]
-                        .filter(Boolean)
-                        .join(" · ")}
+          {clientRequests.length > 0 && (
+            <PortalClientRequestList requests={clientRequests} showProject />
+          )}
+          {waiting.length > 0 && (
+            <ul className="m-0 flex list-none flex-col gap-1 p-0">
+              {waiting.map((one) => (
+                <li key={one.id}>
+                  <Link
+                    to="/portal/approvals/$approvalId"
+                    params={{ approvalId: one.id }}
+                    className="-mx-2 flex items-center gap-3 rounded-[18px] px-3 py-2.5 text-ink no-underline hover:bg-[rgb(255_255_255/0.55)]"
+                  >
+                    <span className="grid size-10 flex-none place-items-center rounded-full bg-accent text-[var(--bw-on-accent)]">
+                      <Icon name="check" size={18} />
                     </span>
-                  </span>
-                  <Icon name="chevron" size={16} color="var(--bw-muted)" />
-                </Link>
-              </li>
-            ))}
-          </ul>
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="text-[15px] font-semibold">{one.title}</span>
+                      <span className="text-[13px] text-muted">
+                        {[one.project?.name, `asked by ${one.requestedBy.name}`]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    </span>
+                    <Icon name="chevron" size={16} color="var(--bw-muted)" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       )}
 

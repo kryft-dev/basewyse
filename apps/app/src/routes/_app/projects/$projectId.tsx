@@ -1,13 +1,17 @@
-import { useProgrammes } from "#/components/work/programmes.tsx";
-// A project's page (docs/ux/README.md section 9, "Project page"; canvas frame 03): the thread from
-// its client, view capsules (Overview, Money, Chat), New task. Overview: kind, status and progress
-// on one line, the name, then its tasks grouped by status as the same rows My work uses. The rail
-// holds status, lead, team, dates, client, money and channels. Esc goes back to Projects.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { z } from "zod";
 
+import { formatFullDay } from "#/components/money.tsx";
+import { ProjectClientRequests } from "#/components/work/client-requests.tsx";
+import { useProgrammes } from "#/components/work/programmes.tsx";
+import {
+  ProjectHealth,
+  ProjectOverviewDetails,
+  ProjectSettings,
+} from "#/components/work/project-overview.tsx";
+import { StaffProjectFiles, StaffProjectMilestones } from "#/components/work/project-sharing.tsx";
 import {
   leadOf,
   Person,
@@ -16,6 +20,7 @@ import {
   projectQuery,
   ProjectSkeleton,
   projectStatusWords,
+  projectTypeWords,
   refreshProjects,
   RenameField,
   useProjectActions,
@@ -59,8 +64,16 @@ import { Thread } from "#/ui/thread.tsx";
 import type { ThreadStepData } from "#/ui/thread.tsx";
 import { toast } from "#/ui/toast.tsx";
 
-const TABS = ["overview", "money"] as const;
+const TABS = ["overview", "tasks", "files", "chat", "money", "settings"] as const;
 type Tab = (typeof TABS)[number];
+const tabWords: Record<Tab, string> = {
+  overview: "Overview",
+  tasks: "Tasks",
+  files: "Files",
+  chat: "Chat",
+  money: "Money",
+  settings: "Settings",
+};
 
 export const Route = createFileRoute("/_app/projects/$projectId")({
   staticData: { pane: "bare", dashboard: "work" },
@@ -132,7 +145,6 @@ function ProjectBody({ project }: { project: ProjectPage }) {
   const navigate = useNavigate({ from: "/projects/$projectId" });
   const { me } = Route.useRouteContext();
   const search = Route.useSearch();
-  const tab: Tab = search.tab ?? "overview";
   const actions = useProjectActions();
   const team = useTeam(project);
   const [sheet, setSheet] = useState(false);
@@ -140,6 +152,10 @@ function ProjectBody({ project }: { project: ProjectPage }) {
   const quickAdd = useRef<QuickAddHandle>(null);
   const seeMoney = can(me, "invoice.view.project");
   const manage = actions.mayManage(project);
+  const tabs = TABS.filter((value) =>
+    value === "money" ? seeMoney : value === "settings" ? manage : true,
+  );
+  const tab = search.tab && tabs.includes(search.tab) ? search.tab : "overview";
 
   const siblings = useQuery({
     ...orpc.project.list.queryOptions(),
@@ -172,14 +188,15 @@ function ProjectBody({ project }: { project: ProjectPage }) {
   });
 
   const internal = project.channels.find((one) => one.kind === "project");
-  const withClient = project.channels.find((one) => one.kind === "client");
   const setTab = (next: Tab) =>
-    void navigate({ search: (prev) => ({ ...prev, tab: next === "overview" ? undefined : next }) });
+    navigate({ search: (prev) => ({ ...prev, tab: next === "overview" ? undefined : next }) });
+  const focusQuickAdd = () => requestAnimationFrame(() => quickAdd.current?.focus());
   const newTask = () => {
-    if (tab !== "overview") {
-      setTab("overview");
+    if (tab === "overview" || tab === "tasks") {
+      focusQuickAdd();
+    } else {
+      void setTab("tasks").then(focusQuickAdd);
     }
-    requestAnimationFrame(() => quickAdd.current?.focus());
   };
 
   useKeys([
@@ -228,19 +245,13 @@ function ProjectBody({ project }: { project: ProjectPage }) {
       enabled: manage,
       run: () => team.pick(propAnchor("Team")),
     },
-    ...TABS.flatMap((value, index) =>
-      value === "money" && !seeMoney
-        ? []
-        : [
-            {
-              id: `project-page.tab-${value}`,
-              title: value === "overview" ? "Show the overview" : "Show the project's money",
-              group: "View",
-              keys: `alt+${index + 1}`,
-              run: () => setTab(value),
-            },
-          ],
-    ),
+    ...tabs.map((value, index) => ({
+      id: `project-page.tab-${value}`,
+      title: `Show project ${tabWords[value].toLowerCase()}`,
+      group: "View",
+      keys: `alt+${index + 1}`,
+      run: () => void setTab(value),
+    })),
     ...(internal
       ? [
           {
@@ -263,26 +274,11 @@ function ProjectBody({ project }: { project: ProjectPage }) {
       <PageHeader
         thread={<Thread steps={steps} />}
         views={
-          <Capsules<string>
+          <Capsules<Tab>
             label="Project"
             value={tab}
-            onChange={(next) => setTab(next === "money" ? "money" : "overview")}
-            items={[
-              { value: "overview", label: "Overview" },
-              ...(seeMoney ? [{ value: "money", label: "Money" }] : []),
-              ...(internal
-                ? [{ value: "chat", label: "Chat", href: `/channels/${internal.id}` }]
-                : []),
-              ...(withClient
-                ? [
-                    {
-                      value: "client-chat",
-                      label: "Client chat",
-                      href: `/channels/${withClient.id}`,
-                    },
-                  ]
-                : []),
-            ]}
+            onChange={(next) => void setTab(next)}
+            items={tabs.map((value) => ({ value, label: tabWords[value] }))}
           />
         }
         actions={
@@ -296,7 +292,9 @@ function ProjectBody({ project }: { project: ProjectPage }) {
       <div className="@container flex h-full min-h-0">
         <div className="min-w-0 flex-1">
           <header className="px-[30px] pt-6 pb-3 max-md:px-4 max-md:pt-3">
-            <p className="m-0 flex flex-wrap items-center gap-x-2 text-sm text-muted">
+            <p className="m-0 flex flex-wrap items-center gap-2 text-sm text-muted">
+              <span>{projectTypeWords[project.type]}</span>
+              <span aria-hidden="true">·</span>
               {project.company ? (
                 <HrefLink
                   href={hrefFor(router, "client", { id: project.company.id }) ?? "/clients"}
@@ -313,7 +311,7 @@ function ProjectBody({ project }: { project: ProjectPage }) {
                 {projectStatusWords[project.status]}
               </span>
               <span aria-hidden="true">·</span>
-              <span>Since {DATE.format(project.createdAt)}</span>
+              <ProjectHealth health={project.updates[0]?.health} />
             </p>
             <h1 className="m-0 mt-1.5 text-xl leading-[1.25] font-semibold tracking-[-0.02em]">
               {renaming ? (
@@ -337,6 +335,15 @@ function ProjectBody({ project }: { project: ProjectPage }) {
               )}
             </h1>
             <Summary project={project} />
+            <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-sm text-muted @[1000px]:hidden">
+              <span>
+                Started{" "}
+                {project.startedOn
+                  ? formatFullDay(project.startedOn)
+                  : DATE.format(project.createdAt)}
+              </span>
+              {project.dueOn && <span>Due {formatFullDay(project.dueOn)}</span>}
+            </div>
             <InlineProps
               project={project}
               actions={actions}
@@ -344,11 +351,33 @@ function ProjectBody({ project }: { project: ProjectPage }) {
               onMore={() => setSheet(true)}
             />
           </header>
-          {tab === "money" && seeMoney ? (
-            <ProjectMoney projectId={project.id} />
-          ) : (
+          {tab === "overview" && (
+            <div className="grid gap-4 px-[30px] pb-5 max-md:px-4">
+              <ProjectOverviewDetails
+                project={project}
+                canManage={manage}
+                canViewProduction={can(me, "production.view.project")}
+              />
+              <StaffProjectMilestones project={project} />
+              <ProjectClientRequests
+                projectId={project.id}
+                companyId={project.company?.id ?? null}
+                requests={project.clientRequests}
+                canCreate={project.canCreateClientRequest}
+              />
+            </div>
+          )}
+          {(tab === "overview" || tab === "tasks") && (
             <ProjectTasks project={project} quickAdd={quickAdd} />
           )}
+          {tab === "files" && (
+            <div className="px-[30px] pb-8 max-md:px-4">
+              <StaffProjectFiles project={project} />
+            </div>
+          )}
+          {tab === "chat" && <ProjectChat project={project} />}
+          {tab === "money" && <ProjectMoney projectId={project.id} />}
+          {tab === "settings" && <ProjectSettings project={project} />}
         </div>
         <div className="hidden @[1000px]:flex">
           <ProjectRail project={project} actions={actions} team={team} />
@@ -362,6 +391,27 @@ function ProjectBody({ project }: { project: ProjectPage }) {
         </Sheet>
       )}
     </>
+  );
+}
+
+function ProjectChat({ project }: { project: ProjectPage }) {
+  if (project.channels.length === 0) {
+    return <EmptyState>No conversations on this project yet.</EmptyState>;
+  }
+  return (
+    <ul
+      aria-label="Project conversations"
+      className="m-0 flex list-none flex-wrap gap-2 px-[30px] pb-6 max-md:px-4"
+    >
+      {project.channels.map((channel) => (
+        <li key={channel.id}>
+          <Link to="/channels/$channelId" params={{ channelId: channel.id }} className="bw-btn">
+            <Glyph name="chat" size={14} />
+            {channel.kind === "client" ? "Client chat" : "Team chat"}
+          </Link>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -599,6 +649,9 @@ function ProjectRail({
       <PropRow label="Lead" empty="No lead">
         {lead && <Person name={lead.name} />}
       </PropRow>
+      <PropRow label="Health">
+        <ProjectHealth health={project.updates[0]?.health} />
+      </PropRow>
       <PropRow
         label="Team"
         empty="Nobody yet"
@@ -616,7 +669,12 @@ function ProjectRail({
           </span>
         )}
       </PropRow>
-      <PropRow label="Started">{DATE.format(project.createdAt)}</PropRow>
+      <PropRow label="Started">
+        {project.startedOn ? formatFullDay(project.startedOn) : DATE.format(project.createdAt)}
+      </PropRow>
+      <PropRow label="Due" empty="No due date">
+        {project.dueOn ? formatFullDay(project.dueOn) : null}
+      </PropRow>
       <PropRow label="Open tasks">{open > 0 ? String(open) : "None"}</PropRow>
 
       <RailLabel>Client</RailLabel>
@@ -630,6 +688,9 @@ function ProjectRail({
             project.company.name
           ))}
       </PropRow>
+      {project.company && (
+        <PropRow label="Client sees the team">{project.clientTeamVisible ? "On" : "Off"}</PropRow>
+      )}
       {project.company &&
         (project.programme ||
           (mayMoveProgramme && (programmes.data?.programmes.length ?? 0) > 0)) && (
@@ -718,7 +779,7 @@ function ProjectRail({
           "You see it as someone who sees every project"
         )}
         <br />
-        Started · {DATE.format(project.createdAt)}
+        Created · {DATE.format(project.createdAt)}
       </RailFoot>
     </Rail>
   );

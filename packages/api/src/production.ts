@@ -356,6 +356,8 @@ export const productionCoreProcedures = {
                 workspaceId: context.workspaceId,
                 companyId: input.companyId ?? null,
                 name: input.name,
+                type: "video",
+                leadId: context.membership.id,
                 createdById: context.membership.id,
               })
               .returning({ id: project.id });
@@ -387,9 +389,10 @@ export const productionCoreProcedures = {
             dueOn: input.dueOn ?? null,
             createdById: context.membership.id,
           });
-          if (input.nda !== undefined) {
-            await tx.update(project).set({ nda: input.nda }).where(eq(project.id, projectId));
-          }
+          await tx
+            .update(project)
+            .set({ type: "video", nda: input.nda })
+            .where(eq(project.id, projectId));
           const deliverables = input.deliverables ?? STARTER_DELIVERABLES;
           if (deliverables.length > 0) {
             await tx.insert(deliverable).values(

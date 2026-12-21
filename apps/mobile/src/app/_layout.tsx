@@ -60,6 +60,7 @@ function RootStack() {
           {/* A client member gets the portal: their company's projects, invoices and client channels. */}
           <Stack.Protected guard={status === "ready" && client}>
             <Stack.Screen name="portal" />
+            <Stack.Screen name="portal-project/[id]" />
             <Stack.Screen name="invoices/[id]" />
             <Stack.Screen name="sign/[id]" />
           </Stack.Protected>

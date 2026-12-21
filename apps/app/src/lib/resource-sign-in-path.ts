@@ -2,10 +2,14 @@ import { z } from "zod";
 
 const uuid = z.uuid();
 
-/** Only supported invoice, document and portal chat destinations can be carried through web sign-in. */
+/** Keeps supported resource and portal destinations through web sign-in. */
 export function resourceDestination(href: string | undefined) {
+  const portal = /^\/portal\?workspaceId=([a-f0-9-]+)$/i.exec(href ?? "");
+  if (portal && uuid.safeParse(portal[1]).success) {
+    return { href: portal[0], workspaceId: portal[1], client: true };
+  }
   const match =
-    /^\/(portal\/(?:invoices|documents|channels)|finance\/invoices|documents)\/([a-f0-9-]+)(?:\?workspaceId=([a-f0-9-]+))?$/i.exec(
+    /^\/(portal\/(?:projects|invoices|documents|channels)|projects|finance\/invoices|documents)\/([a-f0-9-]+)(?:\?workspaceId=([a-f0-9-]+))?$/i.exec(
       href ?? "",
     );
   if (!match || !uuid.safeParse(match[2]).success) {

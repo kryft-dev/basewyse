@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
+import { refreshClientRequests } from "./client-requests.ts";
 import { orpc } from "./orpc.ts";
 
 export type LiveState = "connecting" | "live" | "offline";
@@ -101,6 +102,8 @@ export function useLive(): LiveState {
             void queryClient.invalidateQueries();
           }
           void router.invalidate();
+        } else if (event.type === "clientRequest.changed") {
+          void refreshClientRequests(queryClient);
         } else if (
           /^((task|project|company|deal|invoice|document|invitation|approval)\.changed|member\.(removed|joined))$/.test(
             event.type,

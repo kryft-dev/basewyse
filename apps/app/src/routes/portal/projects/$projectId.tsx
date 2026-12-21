@@ -8,6 +8,8 @@ import { Icon } from "#/components/icons.tsx";
 import { invoiceLabel, StatePill } from "#/components/money.tsx";
 import { StatusPill } from "#/components/project-status.tsx";
 import { formatWords, Pill, StageTrack } from "#/components/production.tsx";
+import { PortalProjectClientRequests } from "#/components/work/client-requests.tsx";
+import { PortalProjectSharing } from "#/components/work/project-sharing.tsx";
 import { orpc } from "#/lib/orpc.ts";
 import { isClosed, statusWords } from "#/lib/tasks.ts";
 
@@ -74,6 +76,21 @@ function PortalProject() {
         <LiveBadge />
       </header>
 
+      {project.clientTeam.length > 0 && (
+        <section aria-labelledby="project-team" className="glass glass-card p-5">
+          <h2 id="project-team" className="m-0 text-[17px] font-bold">
+            Project team
+          </h2>
+          <ul className="m-0 mt-2 flex list-none flex-wrap gap-2 p-0">
+            {project.clientTeam.map((name, index) => (
+              <li key={`${name}-${index}`}>
+                <Pill>{name}</Pill>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {project.production && (
         <section aria-label="Where it is" className="glass glass-card flex flex-col gap-3 p-5">
           <div className="flex flex-wrap items-center gap-2">
@@ -85,6 +102,9 @@ function PortalProject() {
           <StageTrack stage={project.production.stage} />
         </section>
       )}
+
+      <PortalProjectSharing project={project} />
+      <PortalProjectClientRequests requests={project.clientRequests} />
 
       {project.tasks.length > 0 && (
         <section
