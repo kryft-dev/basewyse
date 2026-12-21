@@ -42,7 +42,7 @@ The sales module ([ADR 0017](0017-sales-and-outreach.md)) turned these reserved 
 
 ## Amended when production was built (December 2026)
 
-The production module ([ADR 0018](0018-production.md)) turned these reserved names into working permissions: `production.view.project` and `.all`, `production.manage`, `brandkit.manage`, `render.run`, `task.client_visible` and `portal.tasks`, and added `asset.upload`, `asset.library.manage`, `approval.request`, `approval.decide` and `portal.approvals`. No new visibility setting: productions, runs, costs and approvals follow their project, and an NDA project's assets reach only the people on it. Migration 0037 added the new permissions to the presets in existing workspaces, as `PRESET_ROLES` now has them.
+The production module ([ADR 0018](0018-production.md)) turned these reserved names into working permissions: `production.view.project` and `.all`, `production.manage`, `brandkit.manage`, `task.client_visible` and `portal.tasks`, and added `asset.upload`, `asset.library.manage`, `approval.request`, `approval.decide` and `portal.approvals`. No new visibility setting: productions, costs and approvals follow their project, and an NDA project's assets reach only the people on it. Migration 0037 added the new permissions to the presets in existing workspaces, as `PRESET_ROLES` now has them.
 
 ## Company contacts
 

@@ -11,6 +11,7 @@ import {
   channel,
   company,
   invoice,
+  invoiceFirstView,
   production,
   project,
   task,
@@ -21,7 +22,14 @@ import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { loadChannels } from "./chat.ts";
-import { Amount, InvoiceSummary, loadInvoices, loadPage } from "./money.ts";
+import {
+  Amount,
+  announceInvoice,
+  InvoiceSummary,
+  loadInvoices,
+  loadPage,
+  moneyReaders,
+} from "./money.ts";
 import { can, portalProcedure, requirePermission } from "./procedures.ts";
 import type { Caller } from "./work.ts";
 import { CompanyRef } from "./work.ts";
@@ -169,6 +177,9 @@ export async function portalInvoicePage(
     entries: _entries,
     createdBy: _createdBy,
     voidReason: _reason,
+    reminders: _reminders,
+    delivery: _delivery,
+    firstViewedAt: _firstViewedAt,
     ...page
   } = await loadPage(tx, invoiceId);
   return {
@@ -284,8 +295,31 @@ export const portalProcedures = {
     .route({ method: "GET", path: "/portal/invoices/{id}", summary: "An invoice in the portal" })
     .input(z.object({ id: z.uuid() }))
     .output(PortalInvoicePage)
-    .handler(({ input, context }) => {
+    .handler(async ({ input, context }) => {
       requirePermission(context, "portal.invoices.view");
-      return context.inWorkspace((tx) => portalInvoicePage(tx, companyOf(context), input.id));
+      const { page, firstView } = await context.inWorkspace(async (tx) => {
+        const page = await portalInvoicePage(tx, companyOf(context), input.id);
+        const [firstView] = await tx
+          .insert(invoiceFirstView)
+          .values({
+            workspaceId: context.workspaceId,
+            invoiceId: input.id,
+            viewedById: context.membership.id,
+          })
+          .onConflictDoNothing()
+          .returning({ invoiceId: invoiceFirstView.invoiceId });
+        return { page, firstView };
+      });
+      if (firstView) {
+        try {
+          const to = await context.database.withWorkspace(context.workspaceId, (tx) =>
+            moneyReaders(tx, page.project?.id ?? null),
+          );
+          await announceInvoice(context, input.id, to);
+        } catch {
+          console.error("Could not notify staff of the first portal invoice view");
+        }
+      }
+      return page;
     }),
 };

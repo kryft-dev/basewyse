@@ -16,6 +16,7 @@ export function glyphOf(entry: InboxEntry): ReactNode {
     case "signature":
       return <Glyph name="compose" size={14} />;
     case "mention":
+    case "clientAsk":
       return <Glyph name="chat" size={14} />;
     case "invoice":
       return <Glyph name="invoice" size={14} />;

@@ -13,7 +13,6 @@ import {
   formatBytes,
   formatWords,
   Pill,
-  runStatusWords,
   StageTrack,
 } from "#/components/production.tsx";
 import type { Stage } from "#/components/production.tsx";
@@ -119,7 +118,7 @@ function ProductionPage() {
             deliverables={production.deliverables}
             canManage={production.canManage}
           />
-          <Runs projectId={projectId} seesBudget={can(me, "project.budget.view")} />
+          {can(me, "project.budget.view") && <ProjectMargin projectId={projectId} />}
         </div>
         <div className="flex min-w-0 flex-col gap-5">
           <Approvals
@@ -468,14 +467,7 @@ function Assets({
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate text-[15px] font-semibold">{one.name}</span>
                 <span className="text-[13px] text-muted">
-                  {[
-                    one.kind,
-                    formatBytes(one.sizeBytes),
-                    one.renderRunId && "from a render",
-                    one.licence,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
+                  {[one.kind, formatBytes(one.sizeBytes), one.licence].filter(Boolean).join(" · ")}
                 </span>
               </span>
               {one.sharedWithClient && <Pill tone="wait">Client sees it</Pill>}
@@ -539,129 +531,16 @@ function Assets({
   );
 }
 
-function Runs({ projectId, seesBudget }: { projectId: string; seesBudget: boolean }) {
-  const runs = useQuery(orpc.renderRun.list.queryOptions({ input: { projectId } }));
-  const margin = useQuery({
-    ...orpc.production.margin.queryOptions({ input: { projectId } }),
-    enabled: seesBudget,
-  });
-  const list = runs.data ?? [];
+function ProjectMargin({ projectId }: { projectId: string }) {
+  const margin = useQuery(orpc.production.margin.queryOptions({ input: { projectId } }));
   return (
-    <Card
-      title="Render runs"
-      aside={<span className="text-[13px] text-muted">Reported by the render runner</span>}
-    >
-      {list.length === 0 ? (
-        <p className="m-0 text-[15px] text-muted">
-          No renders yet. The render runner reports each one here: its machine, minutes and cost.
-        </p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[560px] border-collapse text-left text-[14px]">
-            <thead>
-              <tr className="text-[12px] text-muted">
-                <th className="pb-2 font-semibold">Run</th>
-                <th className="pb-2 font-semibold">Machine</th>
-                <th className="pb-2 pr-3 text-right font-semibold">Minutes</th>
-                <th className="pb-2 pr-3 text-right font-semibold">Cost</th>
-                <th className="pb-2 font-semibold">Outputs</th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.map((run) => (
-                <tr key={run.id} className="border-t border-line align-top">
-                  <td className="py-2.5 pr-3">
-                    <span className="flex flex-col gap-1">
-                      <span className="font-semibold">
-                        {run.kind === "final" ? "Final" : "Preview"}
-                        {run.deliverable ? ` · ${run.deliverable.name}` : ""}
-                      </span>
-                      <span>
-                        <Pill
-                          tone={
-                            run.status === "succeeded"
-                              ? "good"
-                              : run.status === "failed"
-                                ? "bad"
-                                : run.status === "cancelled"
-                                  ? "plain"
-                                  : "wait"
-                          }
-                        >
-                          {runStatusWords[run.status]}
-                        </Pill>
-                      </span>
-                    </span>
-                  </td>
-                  <td className="py-2.5 pr-3">
-                    <span className="flex flex-col">
-                      <span>
-                        {[run.provider, run.machineType].filter(Boolean).join(" · ") || "—"}
-                      </span>
-                      <span className="text-[12px] text-muted">
-                        {run.gpu ? "GPU" : "CPU"}
-                        {run.agent ? ` · ${run.agent}` : ""}
-                      </span>
-                    </span>
-                  </td>
-                  <td className="py-2.5 pr-3 text-right tabular-nums">{run.minutes ?? "—"}</td>
-                  <td className="py-2.5 pr-3 text-right tabular-nums">
-                    {run.costMinor !== null && run.currency ? (
-                      <span className="flex flex-col items-end">
-                        {formatMoney(run.costMinor, run.currency)}
-                        <span className="text-[12px] text-muted">
-                          {run.passThrough ? "billed on" : "our cost"}
-                          {run.costPosted ? " · posted" : ""}
-                        </span>
-                      </span>
-                    ) : (
-                      "—"
-                    )}
-                  </td>
-                  <td className="py-2.5">
-                    <span className="flex flex-col gap-0.5">
-                      {run.outputs.map((output) =>
-                        output.url ? (
-                          <a
-                            key={output.name}
-                            href={output.url}
-                            target="_blank"
-                            rel="noreferrer noopener"
-                            className="text-ink"
-                          >
-                            {output.name}
-                          </a>
-                        ) : (
-                          <span key={output.name}>{output.name}</span>
-                        ),
-                      )}
-                      {run.outputAssets.map((output) => (
-                        <button
-                          key={output.id}
-                          type="button"
-                          className="cursor-pointer border-0 bg-transparent p-0 text-left text-ink underline"
-                          onClick={() => void downloadAsset(output.id, output.fileName)}
-                        >
-                          {output.name}
-                        </button>
-                      ))}
-                      {run.outputs.length + run.outputAssets.length === 0 && (
-                        <span className="text-muted">—</span>
-                      )}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+    <Card title="Project margin">
       {margin.data && (
         <div className="grid gap-3 rounded-[22px] bg-white/55 p-4 sm:grid-cols-4">
           {(
             [
               ["Revenue", margin.data.revenueMinor],
-              ["Rendering", 0 - margin.data.renderMinor || 0],
+              ["Project costs", 0 - margin.data.renderMinor || 0],
               ["Billed on", 0 - margin.data.passThroughMinor || 0],
               ["Expenses", 0 - margin.data.expensesMinor || 0],
             ] as const
@@ -684,6 +563,26 @@ function Runs({ projectId, seesBudget }: { projectId: string; seesBudget: boolea
           </span>
         </div>
       )}
+      {margin.data?.costs.length ? (
+        <ul className="m-0 list-none p-0">
+          {margin.data.costs.map((cost) => (
+            <li
+              key={cost.id}
+              className="flex flex-wrap justify-between gap-2 border-t border-line py-2"
+            >
+              <span className="flex flex-col">
+                <span>{cost.description}</span>
+                <span className="text-[13px] text-muted">
+                  {[formatFullDay(cost.incurredOn), cost.entryCode].filter(Boolean).join(" · ")}
+                </span>
+              </span>
+              <span className="tabular-nums">
+                {formatMoney(cost.amount.minor, cost.amount.currency)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </Card>
   );
 }
@@ -720,9 +619,7 @@ function Approvals({
       aside={<span className="text-[13px] text-muted">Never taken from chat</span>}
     >
       {list.length === 0 ? (
-        <p className="m-0 text-[15px] text-muted">
-          Nothing asked yet. The final render waits for an approved preview.
-        </p>
+        <p className="m-0 text-[15px] text-muted">Ask for preview approval before delivery.</p>
       ) : (
         <ul className="m-0 list-none p-0">
           {list.map((one, index) => (
@@ -751,6 +648,27 @@ function Approvals({
                 {one.approver.client ? " (client)" : ""} by {one.requestedBy.name}
                 {one.asset ? ` · ${one.asset.name}` : ""}
               </span>
+              {one.archivedOutputAssets.map((output) => (
+                <button
+                  key={output.id}
+                  type="button"
+                  className="w-fit cursor-pointer border-0 bg-transparent p-0 text-left text-ink underline"
+                  onClick={() => void downloadAsset(output.id, output.fileName)}
+                >
+                  {output.name}
+                </button>
+              ))}
+              {one.archivedOutputLinks.map(({ name, url }) => (
+                <a
+                  key={`${name}:${url}`}
+                  href={url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-ink"
+                >
+                  {name}
+                </a>
+              ))}
               {one.note && <span className="text-[14px]">“{one.note}”</span>}
             </li>
           ))}

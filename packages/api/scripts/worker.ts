@@ -1,9 +1,13 @@
 import { getDatabase } from "@basewyse/db";
 import type { Job } from "bullmq";
+import { Redis } from "ioredis";
 import { z } from "zod";
 
+import { sendInvoiceDeliveryEmail } from "../../../apps/app/src/server/mail.ts";
+import { startInvoiceDeliveryWorker } from "../src/invoice-delivery-worker.ts";
 import { startJobWorker } from "../src/job-worker.ts";
 import { jobStoreFromEnv, openJobQueue } from "../src/jobs.ts";
+import { valkeyPublisher } from "../src/realtime.ts";
 
 async function jobSummary(job: Job) {
   return {
@@ -20,11 +24,19 @@ async function main([command, ...args]: Array<string>) {
     const store = jobStoreFromEnv();
     const database = getDatabase();
     const worker = startJobWorker(database.db, store);
+    const redis = new Redis(store.redisUrl, { maxRetriesPerRequest: 1 });
+    const instance = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
+    const deliveries = startInvoiceDeliveryWorker(
+      database.db,
+      (mail) => sendInvoiceDeliveryEmail(mail, instance),
+      valkeyPublisher(redis),
+    );
     let stopping = false;
     const close = async () => {
       try {
-        await worker.close();
+        await Promise.all([worker.close(), deliveries.close()]);
       } finally {
+        redis.disconnect();
         await database.close();
       }
     };

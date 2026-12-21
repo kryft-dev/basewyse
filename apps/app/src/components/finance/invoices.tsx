@@ -48,6 +48,7 @@ export interface InvoiceLike {
   paidMinor: number;
   totalMinor: number;
   company: string;
+  delivery?: InvoicePage["delivery"];
   project?: { id: string; name: string } | null;
 }
 
@@ -75,6 +76,9 @@ export const stateWord = (one: { state: InvoiceSummary["state"]; overdue: boolea
 
 const open = (one: InvoiceLike) => one.state === "sent" || one.state === "partly_paid";
 
+const canRetryDelivery = (one: InvoiceLike) =>
+  one.state !== "void" && one.delivery?.canRetry && one.delivery.status !== "queued";
+
 /** Every cache money shows in, read again after a change. */
 export function refreshMoney(queryClient: QueryClient) {
   for (const queryKey of [
@@ -91,8 +95,8 @@ export function refreshMoney(queryClient: QueryClient) {
 }
 
 /** The address of an invoice in its client's portal, where they see it and how to pay. */
-export const portalLink = (id: string) =>
-  `${typeof window === "undefined" ? "" : window.location.origin}/portal/invoices/${id}`;
+const portalLink = (id: string, workspaceId: string | null) =>
+  `${window.location.origin}/portal/invoices/${id}${workspaceId ? `?workspaceId=${workspaceId}` : ""}`;
 
 export const METHOD_WORDS = {
   bank_transfer: "Bank transfer",
@@ -140,6 +144,7 @@ export interface InvoiceActions {
   voidIt: (invoice: InvoiceLike) => void;
   writeOff: (invoice: InvoiceLike) => void;
   send: (invoice: InvoiceLike) => void;
+  retryDelivery: (invoice: InvoiceLike) => void;
   copyLink: (invoice: InvoiceLike) => void;
   print: (invoice: InvoiceLike) => void;
   /** The open dialog, if any: render it once on the page. */
@@ -173,7 +178,7 @@ function patchReminded(queryClient: QueryClient, ids: ReadonlySet<string>, at: D
 
 export function useInvoiceActions(): InvoiceActions {
   const queryClient = useQueryClient();
-  const { may } = useMay();
+  const { may, me } = useMay();
   const [dialog, setDialog] = useState<ReactNode>(null);
   const close = () => setDialog(null);
   const mayRemind = may("invoice.send");
@@ -287,25 +292,49 @@ export function useInvoiceActions(): InvoiceActions {
         toast({ message: "Add a line with an amount before sending it.", tone: "bad" });
         return;
       }
-      void client.invoice.send({ id: invoice.id }).then(
-        (page) => {
-          queryClient.setQueryData(orpc.invoice.get.queryKey({ input: { id: invoice.id } }), page);
-          refreshMoney(queryClient);
-          toast({
-            message: `${invoiceKey(page.number)} sent to ${page.company.name}`,
-            detail: `It is in their portal now, due ${shortDay(page.dueOn)}.`,
-          });
-        },
-        (error: unknown) =>
-          toast({
-            message: `Couldn't send the draft for ${invoice.company}.`,
-            detail: error instanceof Error ? error.message : undefined,
-            tone: "bad",
-          }),
+      setDialog(
+        <SendInvoiceDialog
+          key={invoice.id}
+          id={invoice.id}
+          onClose={close}
+          onSent={(page) => {
+            close();
+            queryClient.setQueryData(orpc.invoice.get.queryKey({ input: { id: page.id } }), page);
+            refreshMoney(queryClient);
+            toast({
+              message: `${invoiceKey(page.number)} published for ${page.company.name}`,
+              detail:
+                page.delivery?.status === "no_recipients"
+                  ? "Copy the portal link to share it manually."
+                  : "Check invoice history for email delivery.",
+            });
+          }}
+        />,
       );
     },
+    retryDelivery: (invoice) =>
+      setDialog(
+        <FormDialog
+          title="Retry invoice email"
+          sub={`${invoiceKey(invoice.number)} · ${invoice.company}`}
+          submit="Retry email"
+          onClose={close}
+          onSubmit={async () => {
+            const page = await client.invoice.retryDelivery({ id: invoice.id });
+            queryClient.setQueryData(
+              orpc.invoice.get.queryKey({ input: { id: invoice.id } }),
+              page,
+            );
+            refreshMoney(queryClient);
+            close();
+            return null;
+          }}
+        >
+          <p className="m-0 text-sm text-muted">Queue the failed invoice emails again.</p>
+        </FormDialog>,
+      ),
     copyLink: (invoice) => {
-      const link = portalLink(invoice.id);
+      const link = portalLink(invoice.id, me.activeWorkspaceId);
       void navigator.clipboard.writeText(link).then(
         () => toast({ message: "Portal link copied", detail: link }),
         () => toast({ message: "Couldn't copy the link.", detail: link, tone: "bad" }),
@@ -363,6 +392,14 @@ export function invoiceMenu(
       icon: icon("clock"),
       keys: "r",
       onSelect: () => actions.remind([invoice]),
+    });
+  }
+  if (canRetryDelivery(invoice) && actions.maySend) {
+    entries.push({
+      id: "retry-delivery",
+      label: "Retry invoice email",
+      icon: icon("arrowUp"),
+      onSelect: () => actions.retryDelivery(invoice),
     });
   }
   if (owed && actions.mayPay) {
@@ -522,6 +559,110 @@ export function useInvoiceKeys(
 }
 
 // ---- Dialogs -------------------------------------------------------------------------------------
+
+function RecipientList({ recipients }: { recipients: ReadonlyArray<string> }) {
+  return (
+    <ul aria-label="Email recipients" className="m-0 max-h-36 space-y-1 overflow-auto ps-5">
+      {recipients.map((recipient) => (
+        <li key={recipient} className="break-all">
+          {recipient}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function SendInvoiceDialog({
+  id,
+  onClose,
+  onSent,
+}: {
+  id: string;
+  onClose: () => void;
+  onSent: (page: InvoicePage) => void;
+}) {
+  const page = useQuery(orpc.invoice.get.queryOptions({ input: { id } }));
+  const preview = useQuery(orpc.invoice.deliveryPreview.queryOptions({ input: { id } }));
+  const reviewed = page.isError || preview.isError ? undefined : page.data;
+  const recipients = preview.data?.recipients;
+  return (
+    <FormDialog
+      title="Send invoice"
+      sub={
+        reviewed && `${reviewed.company.name} · ${amount(reviewed.totalMinor, reviewed.currency)}`
+      }
+      submit={recipients?.length === 0 ? "Publish invoice" : "Send invoice"}
+      onClose={onClose}
+      busy={page.isFetching || preview.isFetching || reviewed?.state !== "draft" || !recipients}
+      onSubmit={async () => {
+        if (!reviewed || !recipients) {
+          return null;
+        }
+        try {
+          onSent(
+            await client.invoice.send({
+              id,
+              reviewed: {
+                companyId: reviewed.company.id,
+                currency: reviewed.currency,
+                totalMinor: reviewed.totalMinor,
+                recipients,
+              },
+            }),
+          );
+        } catch (error) {
+          const updated = await page.refetch();
+          if (
+            updated.data &&
+            updated.data.number !== null &&
+            updated.data.company.id === reviewed.company.id &&
+            updated.data.currency === reviewed.currency &&
+            updated.data.totalMinor === reviewed.totalMinor
+          ) {
+            onSent(updated.data);
+            return null;
+          }
+          await preview.refetch();
+          throw error;
+        }
+        return null;
+      }}
+    >
+      <div className="text-sm text-muted">
+        {page.isError || preview.isError ? (
+          <>
+            <p role="alert" className="m-0 mb-2 text-bad">
+              Couldn’t load the invoice and its email recipients.
+            </p>
+            <Button onClick={() => void Promise.all([page.refetch(), preview.refetch()])}>
+              Try again
+            </Button>
+          </>
+        ) : reviewed && reviewed.state !== "draft" ? (
+          <p className="m-0">This invoice has already been published.</p>
+        ) : reviewed && recipients ? (
+          recipients.length > 0 ? (
+            <>
+              <p className="m-0 mb-2">
+                Publish to the client portal and email the link to these recipients.
+              </p>
+              <RecipientList recipients={recipients} />
+            </>
+          ) : (
+            <p className="m-0">
+              There are no eligible email recipients. Publish the invoice, then copy its portal link
+              to share it manually.
+            </p>
+          )
+        ) : (
+          <p className="m-0" role="status">
+            Loading invoice and recipients…
+          </p>
+        )}
+      </div>
+    </FormDialog>
+  );
+}
 
 function ReasonDialog({
   title,
@@ -853,6 +994,31 @@ export function InvoiceHistory({ page }: { page: InvoicePage }) {
       when: shortDay(page.issuedOn),
     });
   }
+  if (page.delivery) {
+    const delivery = page.delivery;
+    const deliveryWords: Record<typeof delivery.status, string> = {
+      queued: "Invoice email queued",
+      sent: "Invoice link emailed",
+      failed: delivery.sentAt ? "Some invoice emails failed" : "Invoice email failed",
+      no_recipients: "No eligible email recipients. Copy the portal link to share it.",
+    };
+    events.push({
+      at: (delivery.sentAt ?? page.sentAt ?? page.createdAt).getTime(),
+      key: "delivery",
+      text: `${deliveryWords[delivery.status]}${delivery.recipients.length ? ` · ${delivery.recipients.join(", ")}` : ""}`,
+      when: delivery.sentAt ? age(delivery.sentAt) : "",
+      tone: delivery.status === "failed" ? "bad" : undefined,
+    });
+  }
+  if (page.firstViewedAt) {
+    events.push({
+      at: page.firstViewedAt.getTime(),
+      key: "first-viewed",
+      text: "First viewed by the client",
+      when: age(page.firstViewedAt),
+      tone: "good",
+    });
+  }
   for (const [index, one] of page.reminders.entries()) {
     events.push({
       at: one.sentAt.getTime(),
@@ -961,6 +1127,9 @@ export function InvoiceButtons({
         <Button tone="primary" keys="r" onClick={() => actions.remind([invoice])}>
           Send reminder
         </Button>
+      )}
+      {canRetryDelivery(invoice) && actions.maySend && (
+        <Button onClick={() => actions.retryDelivery(invoice)}>Retry invoice email</Button>
       )}
       {owed && actions.mayPay && (
         <Button keys="shift+p" onClick={() => actions.pay(invoice)}>

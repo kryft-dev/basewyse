@@ -17,6 +17,7 @@ import {
   integer,
   numeric,
   pgEnum,
+  pgPolicy,
   pgTable,
   primaryKey,
   text,
@@ -30,7 +31,9 @@ import { membership, workspace } from "./auth.ts";
 import { deal } from "./deal.ts";
 import { company, project } from "./project.ts";
 import {
+  appRole,
   clientCompanyId,
+  currentMembershipId,
   forClients,
   forStaff,
   inWorkspace,
@@ -582,6 +585,96 @@ export const invoiceReminder = pgTable(
       "invoice_reminder_staff",
       sql`exists (select 1 from "invoice" i where i."id" = ${t.invoiceId})`,
     ),
+  ],
+);
+
+/** A delivery job per approved address, or one no-address record when an invoice is issued. */
+export const invoiceDelivery = pgTable(
+  "invoice_delivery",
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    invoiceId: uuid("invoice_id").notNull(),
+    recipient: text("recipient"),
+    status: text("status", {
+      enum: ["queued", "sending", "sent", "failed", "unconfirmed", "skipped", "no_recipients"],
+    }).notNull(),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).defaultNow().notNull(),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+  },
+  (t) => [
+    unique("invoice_delivery_recipient_key")
+      .on(t.workspaceId, t.invoiceId, t.recipient)
+      .nullsNotDistinct(),
+    index("invoice_delivery_runnable_idx")
+      .on(t.nextAttemptAt, t.workspaceId)
+      .where(sql`${t.status} in ('queued', 'sending')`),
+    check(
+      "invoice_delivery_status_check",
+      sql`${t.status} in ('queued', 'sending', 'sent', 'failed', 'unconfirmed', 'skipped', 'no_recipients')`,
+    ),
+    check(
+      "invoice_delivery_recipient_check",
+      sql`(${t.recipient} is null) = (${t.status} = 'no_recipients')`,
+    ),
+    check("invoice_delivery_sent_check", sql`(${t.sentAt} is not null) = (${t.status} = 'sent')`),
+    foreignKey({
+      name: "invoice_delivery_invoice_fk",
+      columns: [t.workspaceId, t.invoiceId],
+      foreignColumns: [invoice.workspaceId, invoice.id],
+    }),
+    inWorkspace("invoice_delivery_in_workspace", t.workspaceId),
+    notForClients("invoice_delivery_client"),
+    forStaff(
+      "invoice_delivery_staff",
+      sql`exists (select 1 from "invoice" i where i."id" = ${t.invoiceId})`,
+    ),
+  ],
+);
+
+/** The first authorized detail view by a client member. Delivery alone creates no view. */
+export const invoiceFirstView = pgTable(
+  "invoice_first_view",
+  {
+    workspaceId: workspaceId(),
+    invoiceId: uuid("invoice_id").notNull(),
+    viewedById: uuid("viewed_by_id").notNull(),
+    viewedAt: timestamp("viewed_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    primaryKey({ name: "invoice_first_view_pkey", columns: [t.workspaceId, t.invoiceId] }),
+    foreignKey({
+      name: "invoice_first_view_invoice_fk",
+      columns: [t.workspaceId, t.invoiceId],
+      foreignColumns: [invoice.workspaceId, invoice.id],
+    }),
+    foreignKey({
+      name: "invoice_first_view_viewed_by_fk",
+      columns: [t.workspaceId, t.viewedById],
+      foreignColumns: [membership.workspaceId, membership.id],
+    }),
+    inWorkspace("invoice_first_view_in_workspace", t.workspaceId),
+    forClients(
+      "invoice_first_view_client",
+      sql`exists (select 1 from "invoice" i where i."id" = ${t.invoiceId})`,
+    ),
+    forStaff(
+      "invoice_first_view_staff",
+      sql`exists (select 1 from "invoice" i where i."id" = ${t.invoiceId})`,
+      sql`false`,
+    ),
+    pgPolicy("invoice_first_view_actor", {
+      as: "restrictive",
+      for: "insert",
+      to: appRole,
+      withCheck: sql`${t.viewedById} = ${currentMembershipId}
+        and member_holds(${t.viewedById}, array['portal.invoices.view']::text[])
+        and exists (
+          select 1 from "membership" m
+          where m."id" = ${t.viewedById} and m."client" and m."removed_at" is null
+            and m."company_id" = ${clientCompanyId}
+        )`,
+    }),
   ],
 );
 

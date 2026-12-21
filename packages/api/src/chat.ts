@@ -16,6 +16,7 @@ import {
   channel,
   channelMember,
   channelRead,
+  clientAsk,
   company,
   membership,
   message,
@@ -23,6 +24,7 @@ import {
   messageMention,
   project,
   projectMember,
+  task,
   user,
 } from "@basewyse/db/schema";
 import { ORPCError } from "@orpc/server";
@@ -34,6 +36,7 @@ import { createHash } from "node:crypto";
 
 import type { ApiContext } from "./context.ts";
 import { holds } from "./access.ts";
+import { clientReaches, readableBy } from "./channels.ts";
 import { defaultFileStore, newKey } from "./storage.ts";
 import {
   accessFor,
@@ -45,7 +48,16 @@ import {
 } from "./procedures.ts";
 import type { ChannelEvent } from "./realtime.ts";
 import type { Caller } from "./work.ts";
-import { announce, CompanyRef, displayName, Person } from "./work.ts";
+import {
+  announce,
+  announceTask,
+  CompanyRef,
+  displayName,
+  insertTask,
+  mayWorkProject,
+  Person,
+  projectAccess,
+} from "./work.ts";
 
 // ---------------------------------------------------------------------------------------------
 // Shapes
@@ -90,6 +102,8 @@ export const Message = z.object({
   createdAt: z.date(),
   editedAt: z.date().nullable(),
   deletedAt: z.date().nullable(),
+  /** Team-only state of a flag on this message. */
+  clientAsk: z.enum(["open", "dismissed", "converted"]).nullable(),
 });
 export type Message = z.infer<typeof Message>;
 
@@ -109,6 +123,10 @@ export const MentionItem = z.object({
 });
 export type MentionItem = z.infer<typeof MentionItem>;
 
+export const ClientAskItem = MentionItem.extend({
+  canConvert: z.boolean(),
+});
+
 const ChannelName = z
   .string()
   .trim()
@@ -121,33 +139,6 @@ const MentionIds = z.array(z.uuid()).max(50);
 
 // ---------------------------------------------------------------------------------------------
 // Access
-
-/**
- * The channels a client member reaches, as a condition on `channel`: the client channel of each of
- * their own company's projects (CONTEXT.md, Client channel and Portal; ADR 0003). Nothing else,
- * and nothing at all for a client with no company. Row-level security says the same underneath.
- */
-export function clientReaches(caller: Caller): SQL {
-  const companyId = caller.membership.companyId;
-  // A client role without portal.channel reads no channel at all.
-  if (!companyId || !can(caller, "portal.channel")) {
-    return sql`false`;
-  }
-  return sql`(${channel.kind} = 'client' and exists (select 1 from ${project} where ${project.id} = ${channel.projectId} and ${project.companyId} = ${companyId}))`;
-}
-
-/** The channels the caller may read, as a condition on `channel`. */
-export function readableBy(caller: Caller): SQL {
-  if (caller.membership.client) {
-    return clientReaches(caller);
-  }
-  const me = caller.membership.id;
-  const general = sql`(${channel.kind} = 'general' and (not ${channel.isPrivate} or exists (select 1 from ${channelMember} where ${channelMember.channelId} = ${channel.id} and ${channelMember.membershipId} = ${me})))`;
-  const ofProject = can(caller, "project.view.all")
-    ? sql`${channel.kind} <> 'general'`
-    : sql`(${channel.kind} <> 'general' and exists (select 1 from ${projectMember} where ${projectMember.projectId} = ${channel.projectId} and ${projectMember.membershipId} = ${me}))`;
-  return sql`(${general} or ${ofProject})`;
-}
 
 interface ChannelAccess {
   row: typeof channel.$inferSelect;
@@ -188,6 +179,7 @@ export async function channelAccess(
 export async function channelReaders(
   tx: Transaction,
   row: Pick<typeof channel.$inferSelect, "id" | "kind" | "isPrivate" | "projectId">,
+  teamOnly = false,
 ): Promise<Array<{ id: string; name: string }>> {
   // A client channel is also read by the client members of the project's company.
   const [ofProject] =
@@ -216,7 +208,7 @@ export async function channelReaders(
     })
     .from(membership)
     .innerJoin(user, eq(user.id, membership.userId))
-    .where(activeMember)
+    .where(and(activeMember, teamOnly ? eq(membership.client, false) : undefined))
     .orderBy(asc(membership.createdAt));
   return rows
     .filter((one) => {
@@ -246,7 +238,9 @@ async function announceToReaders(
   row: typeof channel.$inferSelect,
   body: ChannelEventBody,
 ): Promise<ChannelEvent> {
-  const to = (await channelReaders(tx, row)).map((one) => one.id);
+  const to = (await channelReaders(tx, row, body.type === "message.askChanged")).map(
+    (one) => one.id,
+  );
   return { ...body, workspaceId: context.workspaceId, channelId: row.id, to };
 }
 
@@ -329,10 +323,14 @@ async function loadMessages(
       createdAt: message.createdAt,
       editedAt: message.editedAt,
       deletedAt: message.deletedAt,
+      askId: clientAsk.messageId,
+      askResolvedAt: clientAsk.resolvedAt,
+      askTaskId: clientAsk.taskId,
     })
     .from(message)
     .innerJoin(membership, eq(membership.id, message.authorId))
     .innerJoin(user, eq(user.id, membership.userId))
+    .leftJoin(clientAsk, eq(clientAsk.messageId, message.id))
     .where(where)
     .orderBy(desc(message.createdAt), desc(message.id));
   const rows = (options.limit ? await query.limit(options.limit) : await query).toReversed();
@@ -377,14 +375,24 @@ async function loadMessages(
       ),
     )
     .orderBy(asc(messageAttachment.createdAt));
-  return rows.map(({ authorId, authorName, authorEmail, ...row }) => ({
-    ...row,
-    author: { id: authorId, name: displayName(authorName, authorEmail) },
-    mentions: byMessage.get(row.id) ?? [],
-    attachments: row.deletedAt
-      ? []
-      : files.flatMap(({ messageId, ...file }) => (messageId === row.id ? [file] : [])),
-  }));
+  return rows.map(
+    ({ authorId, authorName, authorEmail, askId, askResolvedAt, askTaskId, ...row }) => ({
+      ...row,
+      author: { id: authorId, name: displayName(authorName, authorEmail) },
+      clientAsk:
+        !askId || row.deletedAt
+          ? null
+          : askTaskId
+            ? "converted"
+            : askResolvedAt
+              ? "dismissed"
+              : "open",
+      mentions: byMessage.get(row.id) ?? [],
+      attachments: row.deletedAt
+        ? []
+        : files.flatMap(({ messageId, ...file }) => (messageId === row.id ? [file] : [])),
+    }),
+  );
 }
 
 async function oneMessage(tx: Transaction, messageId: string) {
@@ -433,6 +441,54 @@ export async function mentionsFor(tx: Transaction, caller: Caller): Promise<Arra
     author: { id: row.authorId, name: displayName(row.authorName, row.authorEmail) },
     excerpt: row.body.length > 200 ? `${row.body.slice(0, 199)}…` : row.body,
     createdAt: row.createdAt,
+  }));
+}
+
+export async function clientAsksFor(tx: Transaction, caller: Caller) {
+  const rows = await tx
+    .select({
+      messageId: message.id,
+      channelId: channel.id,
+      channelName: project.name,
+      authorId: message.authorId,
+      authorName: user.name,
+      authorEmail: user.email,
+      body: message.body,
+      createdAt: clientAsk.createdAt,
+      role: projectMember.role,
+    })
+    .from(clientAsk)
+    .innerJoin(message, eq(message.id, clientAsk.messageId))
+    .innerJoin(channel, eq(channel.id, message.channelId))
+    .innerJoin(project, eq(project.id, channel.projectId))
+    .innerJoin(membership, eq(membership.id, message.authorId))
+    .innerJoin(user, eq(user.id, membership.userId))
+    .leftJoin(
+      projectMember,
+      and(
+        eq(projectMember.projectId, project.id),
+        eq(projectMember.membershipId, caller.membership.id),
+      ),
+    )
+    .where(
+      and(
+        eq(channel.kind, "client"),
+        isNull(message.deletedAt),
+        isNull(clientAsk.resolvedAt),
+        readableBy(caller),
+      ),
+    )
+    .orderBy(desc(clientAsk.createdAt), desc(message.id));
+  return rows.map((row): z.infer<typeof ClientAskItem> => ({
+    messageId: row.messageId,
+    channel: { id: row.channelId, kind: "client", name: row.channelName },
+    author: { id: row.authorId, name: displayName(row.authorName, row.authorEmail) },
+    excerpt: row.body.length > 200 ? `${row.body.slice(0, 199)}…` : row.body,
+    createdAt: row.createdAt,
+    canConvert:
+      can(caller, "task.manage.own") &&
+      (can(caller, "project.view.all") || can(caller, "project.view.project")) &&
+      mayWorkProject(caller, row.role),
   }));
 }
 
@@ -504,6 +560,133 @@ async function ownMessage(tx: Transaction, caller: Caller, messageId: string) {
 async function send(context: ApiContext, event: ChannelEvent) {
   await announce(context, event);
 }
+
+/** Serializes flag and resolution with one another and with message deletion. */
+async function lockAskMessage(tx: Transaction, caller: Caller, messageId: string) {
+  const [found] = await tx
+    .select({ row: channel })
+    .from(message)
+    .innerJoin(channel, eq(channel.id, message.channelId))
+    .where(and(eq(message.id, messageId), isNull(message.deletedAt), readableBy(caller)))
+    .for("update", { of: message });
+  if (!found) {
+    throw new ORPCError("NOT_FOUND", { message: "No such message in this workspace." });
+  }
+  if (found.row.kind !== "client" || !found.row.projectId) {
+    throw new ORPCError("BAD_REQUEST", { message: "Flag asks in the client channel." });
+  }
+  return { ...found.row, projectId: found.row.projectId };
+}
+
+const ClientAskInput = z.object({ messageId: z.uuid() });
+
+async function resolveAsk(tx: Transaction, messageId: string, taskId?: string) {
+  const [resolved] = await tx
+    .update(clientAsk)
+    .set({ taskId, resolvedAt: new Date() })
+    .where(eq(clientAsk.messageId, messageId))
+    .returning({ messageId: clientAsk.messageId });
+  // Access can change during the transaction. A conversion must roll back if its link was lost.
+  if (!resolved) {
+    throw new ORPCError("NOT_FOUND", { message: "No such client ask." });
+  }
+}
+
+export const clientAskProcedures = {
+  dismissClientAsk: teamProcedure
+    .route({
+      method: "POST",
+      path: "/inbox/client-asks/{messageId}/dismiss",
+      summary: "Dismiss a client ask",
+    })
+    .input(ClientAskInput)
+    .output(ClientAskInput)
+    .handler(async ({ input, context }) => {
+      const event = await context.inWorkspace(async (tx) => {
+        const row = await lockAskMessage(tx, context, input.messageId);
+        const [ask] = await tx
+          .select()
+          .from(clientAsk)
+          .where(eq(clientAsk.messageId, input.messageId));
+        if (!ask) {
+          throw new ORPCError("NOT_FOUND", { message: "No such client ask." });
+        }
+        if (ask.resolvedAt) {
+          return null;
+        }
+        await resolveAsk(tx, input.messageId);
+        return announceToReaders(context, tx, row, {
+          type: "message.askChanged",
+          messageId: input.messageId,
+        });
+      });
+      if (event) {
+        await send(context, event);
+      }
+      return input;
+    }),
+
+  convertClientAsk: teamProcedure
+    .route({
+      method: "POST",
+      path: "/inbox/client-asks/{messageId}/task",
+      summary: "Convert a client ask to a task",
+    })
+    .input(
+      ClientAskInput.extend({
+        title: z.string().trim().min(1).max(500).default("Follow up on client ask"),
+      }),
+    )
+    .output(z.object({ id: z.uuid() }))
+    .handler(async ({ input, context }) => {
+      requirePermission(context, "task.manage.own");
+      const { id, event } = await context.inWorkspace(async (tx) => {
+        const row = await lockAskMessage(tx, context, input.messageId);
+        const access = await projectAccess(tx, context, row.projectId);
+        if (!access.canWork) {
+          throw new ORPCError("FORBIDDEN", {
+            message: "You need permission to add tasks to this project.",
+          });
+        }
+        const [ask] = await tx
+          .select()
+          .from(clientAsk)
+          .where(eq(clientAsk.messageId, input.messageId));
+        if (!ask) {
+          throw new ORPCError("NOT_FOUND", { message: "No such client ask." });
+        }
+        if (ask.taskId) {
+          const [existing] = await tx
+            .select({ id: task.id })
+            .from(task)
+            .where(eq(task.id, ask.taskId));
+          if (!existing) {
+            throw new ORPCError("CONFLICT", { message: "This ask already has a task." });
+          }
+          return { id: existing.id, event: null };
+        }
+        if (ask.resolvedAt) {
+          throw new ORPCError("CONFLICT", { message: "This ask was dismissed." });
+        }
+        const id = await insertTask(tx, context, { projectId: row.projectId, title: input.title }, [
+          context.membership.id,
+        ]);
+        await resolveAsk(tx, input.messageId, id);
+        return {
+          id,
+          event: await announceToReaders(context, tx, row, {
+            type: "message.askChanged",
+            messageId: input.messageId,
+          }),
+        };
+      });
+      if (event) {
+        await send(context, event);
+        await announceTask(context, id);
+      }
+      return { id };
+    }),
+};
 
 // ---------------------------------------------------------------------------------------------
 // Procedures
@@ -715,6 +898,59 @@ export const channelProcedures = {
 };
 
 export const messageProcedures = {
+  /** An exact message link also works for messages older than the loaded channel page. */
+  get: workspaceProcedure
+    .route({
+      method: "GET",
+      path: "/channels/{channelId}/messages/{id}",
+      summary: "A message in a channel",
+    })
+    .input(z.object({ channelId: z.uuid(), id: z.uuid() }))
+    .output(Message)
+    .handler(({ input, context }) =>
+      context.inWorkspace(async (tx) => {
+        await channelAccess(tx, context, input.channelId);
+        const [found] = await loadMessages(
+          tx,
+          and(
+            eq(message.channelId, input.channelId),
+            eq(message.id, input.id),
+            isNull(message.deletedAt),
+          ),
+        );
+        if (!found) {
+          throw new ORPCError("NOT_FOUND", { message: "No such message in this channel." });
+        }
+        return found;
+      }),
+    ),
+
+  flagAsk: teamProcedure
+    .route({
+      method: "POST",
+      path: "/messages/{id}/client-ask",
+      summary: "Flag a message as a client ask",
+    })
+    .input(z.object({ id: z.uuid() }))
+    .output(ClientAskInput)
+    .handler(async ({ input, context }) => {
+      const event = await context.inWorkspace(async (tx) => {
+        const row = await lockAskMessage(tx, context, input.id);
+        const [added] = await tx
+          .insert(clientAsk)
+          .values({ workspaceId: context.workspaceId, messageId: input.id })
+          .onConflictDoNothing()
+          .returning({ id: clientAsk.messageId });
+        return added
+          ? announceToReaders(context, tx, row, { type: "message.askChanged", messageId: input.id })
+          : null;
+      });
+      if (event) {
+        await send(context, event);
+      }
+      return { messageId: input.id };
+    }),
+
   /**
    * A page of a channel's messages, oldest first. Without `before`, the newest page; pass
    * `nextCursor` as `before` for the page older than it. `nextCursor` is null at the start.

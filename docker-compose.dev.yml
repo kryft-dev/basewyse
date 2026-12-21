@@ -15,6 +15,18 @@ services:
       mailpit:
         condition: service_healthy
 
+  worker:
+    environment:
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      SMTP_SECURE: "false"
+      SMTP_USER: ""
+      SMTP_PASS: ""
+      SMTP_FROM: Basewyse <basewyse@localhost>
+    depends_on:
+      mailpit:
+        condition: service_healthy
+
   postgres:
     ports:
       - "127.0.0.1:55432:5432"

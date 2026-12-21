@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
 
 import { openApiHandler } from "../src/index.ts";
 import { auth, closeAll, database, limiter } from "./harness.ts";
@@ -33,5 +34,17 @@ describe("the API reference page", () => {
     const response = await get("/api/v1/spec.json");
     expect(response?.status).toBe(200);
     expect(response?.headers.get("content-type")).toContain("application/json");
+  });
+
+  it("omits runner routes while keeping project margin and approvals", async () => {
+    const response = await get("/api/v1/spec.json");
+    const spec = z
+      .object({ paths: z.record(z.string(), z.looseObject({})) })
+      .parse(await response?.json());
+    expect(spec.paths["/productions/{projectId}/margin"]).toBeDefined();
+    expect(spec.paths["/approvals"]).toBeDefined();
+    expect(Object.keys(spec.paths).filter((path) => path.split("/").includes("renders"))).toEqual(
+      [],
+    );
   });
 });

@@ -150,6 +150,7 @@ export default function NewInvoice() {
       setError("Add a line with an amount before sending it.");
       return;
     }
+    let recipients: ReadonlyArray<string> = [];
     try {
       await run(
         async () => {
@@ -170,7 +171,7 @@ export default function NewInvoice() {
           let sendFailed = false;
           if (send && draft.number === null) {
             try {
-              await sendReviewedInvoice(api.invoice, draft.id, pending.review);
+              await sendReviewedInvoice(api.invoice, draft.id, { ...pending.review, recipients });
             } catch {
               sendFailed = true;
             }
@@ -181,7 +182,22 @@ export default function NewInvoice() {
             params: { id: draft.id, sendFailed: sendFailed ? "1" : undefined },
           });
         },
-        send ? () => confirmInvoiceSend(details.review) : undefined,
+        send
+          ? async () => {
+              setBusy("send");
+              setError(null);
+              const preview = await api.invoice.deliveryPreview({
+                companyId: details.review.companyId,
+                projectId: details.input.projectId ?? undefined,
+              });
+              recipients = preview.recipients;
+              const confirmed = await confirmInvoiceSend(details.review, recipients);
+              if (!confirmed) {
+                setBusy(null);
+              }
+              return confirmed;
+            }
+          : undefined,
       );
     } catch (error_) {
       setError(describeError(error_));

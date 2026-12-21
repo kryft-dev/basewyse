@@ -150,6 +150,7 @@ function PortalHome() {
                   <Link
                     to="/portal/invoices/$invoiceId"
                     params={{ invoiceId: invoice.id }}
+                    preload={false}
                     className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-5 py-4 text-ink no-underline transition-colors hover:bg-[rgb(255_255_255/0.45)] sm:grid-cols-[minmax(0,1fr)_120px_130px_auto]"
                   >
                     <span className="flex min-w-0 flex-col gap-[3px]">

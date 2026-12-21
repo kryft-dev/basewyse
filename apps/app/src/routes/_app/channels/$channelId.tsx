@@ -1,10 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { z } from "zod";
 
 import { ChannelView } from "#/components/chat.tsx";
 import { Icon } from "#/components/icons.tsx";
 import { orpc } from "#/lib/orpc.ts";
 
 export const Route = createFileRoute("/_app/channels/$channelId")({
+  validateSearch: z.object({ messageId: z.uuid().optional() }),
   loader: ({ context, params }) =>
     context.queryClient
       .ensureQueryData(orpc.channel.get.queryOptions({ input: { id: params.channelId } }))
@@ -15,6 +17,7 @@ export const Route = createFileRoute("/_app/channels/$channelId")({
 
 function ChannelPage() {
   const { channelId } = Route.useParams();
+  const { messageId } = Route.useSearch();
   return (
     <div className="flex min-h-0 flex-col gap-3">
       <Link
@@ -27,6 +30,7 @@ function ChannelPage() {
       <ChannelView
         key={channelId}
         channelId={channelId}
+        messageId={messageId}
         className="h-[calc(100dvh-13rem)] md:h-full"
       />
     </div>

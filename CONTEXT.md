@@ -233,7 +233,7 @@ A project that makes media: its format, brief, deliverables and stage. The proje
 _Avoid_: job, video project, shoot
 
 **Production stage**:
-Where a production is: brief, script, storyboard, assets, preview, approval, final render, delivered. The final render waits for an approved preview.
+Where a production is: brief, script, storyboard, assets, preview, approval, ready for delivery, delivered. Delivery waits for an approved preview from the named approver.
 _Avoid_: status (statuses belong to tasks), phase, step
 
 **Format**:
@@ -260,24 +260,20 @@ _Avoid_: stock, media library
 A project under a non-disclosure agreement: its assets are seen only by the people on it, whatever else they may see.
 _Avoid_: private project, confidential
 
-**Render runner**:
-The tool outside Basewyse that rents a machine, renders and gives it back, and reports each run through the API as a member holding render.run. Its cloud credentials never come into Basewyse.
-_Avoid_: render farm, worker, render server
-
-**Render run**:
-One render the runner did for a production: preview or final, the provider and machine, the minutes billed, the cost and the output files.
-_Avoid_: job, render (as a noun for the record), build
+**Archived render run**:
+Historical evidence from the retired integration, linked to existing production assets, preview approvals and posted project costs.
+_Avoid_: job, build
 
 **Project cost**:
-Money spent on a project, such as a render run's machine time, posted to the ledger with it so the project's margin includes it.
+Money spent on a project and posted to the ledger. Previously posted costs continue to count towards the project's margin.
 _Avoid_: expense (expenses are claimed by members), overhead
 
 **Pass-through**:
-A cost billed on to the client at cost, such as rendering they pay for. Margin shows it apart, and the revenue target leaves it out.
+A cost billed on to the client at its original amount. Margin shows it apart, and the revenue target leaves it out.
 _Avoid_: rebill, recharge, disbursement
 
 **Margin** (project):
-Income from a project's invoices less its render costs, pass-through costs and approved expenses, in base.
+Income from a project's invoices less its historical project costs, pass-through costs and approved expenses, in the base currency.
 _Avoid_: profit (profit is the whole agency's), markup
 
 **Approval**:
@@ -308,6 +304,9 @@ _Avoid_: DM, private message, group chat
 
 **Message**:
 One post in a channel.
+
+**Client ask**:
+A message in a client channel that a team member flags for follow-up. It waits in the Inbox of the team members who can read that channel. A team member can dismiss it for the team or convert it once to an internal task with a link to the original message.
 
 **Unread**:
 Messages in a channel someone reads that came after the last time they read it, not counting their own.

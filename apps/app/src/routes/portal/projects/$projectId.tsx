@@ -147,6 +147,7 @@ function PortalProject() {
                   <Link
                     to="/portal/invoices/$invoiceId"
                     params={{ invoiceId: invoice.id }}
+                    preload={false}
                     className="-mx-2 flex items-center gap-3 rounded-[16px] px-2 py-2 text-ink no-underline hover:bg-[rgb(255_255_255/0.55)]"
                   >
                     <span className="flex min-w-0 flex-1 flex-col">

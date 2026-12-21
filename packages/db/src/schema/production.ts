@@ -52,7 +52,7 @@ export const PRODUCTION_STAGES = [
   "assets",
   "preview",
   "approval",
-  "final_render",
+  "ready_for_delivery",
   "delivered",
 ] as const;
 export type ProductionStage = (typeof PRODUCTION_STAGES)[number];
@@ -240,7 +240,7 @@ export const asset = pgTable(
     expiresOn: date("expires_on", { mode: "string" }),
     /** The credit the licence asks for, word for word. */
     attribution: text("attribution").default("").notNull(),
-    /** The render run that made it, when a runner uploaded it as an output. */
+    /** The archived run that produced a previously uploaded file. */
     renderRunId: uuid("render_run_id"),
     createdById: uuid("created_by_id").notNull(),
     createdAt: createdAt(),
@@ -258,7 +258,7 @@ export const asset = pgTable(
     foreignKey({
       name: "asset_render_run_fk",
       columns: [t.workspaceId, t.renderRunId],
-      foreignColumns: [renderRun.workspaceId, renderRun.id],
+      foreignColumns: [renderRunArchive.workspaceId, renderRunArchive.id],
     }),
     foreignKey({
       name: "asset_created_by_fk",
@@ -294,12 +294,11 @@ export interface RenderOutput {
 }
 
 /**
- * One render an external runner did for a production (CONTEXT.md, Render run): on what machine,
- * for how long, at what cost, and what it made. Reported through the API; the runner's cloud
- * credentials never reach Basewyse. Its cost posts once, to the project and the ledger.
+ * Reports from the retired runner, kept read-only for historical costs and approval evidence.
+ * Migration 0047 preserves their original identifiers and foreign keys.
  */
-export const renderRun = pgTable(
-  "render_run",
+export const renderRunArchive = pgTable(
+  "render_run_archive",
   {
     id: id(),
     workspaceId: workspaceId(),
@@ -367,7 +366,7 @@ export const renderRun = pgTable(
 );
 
 /**
- * Money spent on a project (CONTEXT.md, Project cost), such as a render run's machine time. Posted
+ * Historical costs on a project (CONTEXT.md, Project cost). Posted
  * to the ledger with it, so the project's margin and the books agree. Pass-through costs are
  * billed on to the client at cost.
  */
@@ -384,7 +383,7 @@ export const projectCost = pgTable(
     /** Its value in the base currency, as the ledger booked it. */
     baseMinor: bigint("base_minor", { mode: "number" }).notNull(),
     passThrough: boolean("pass_through").default(false).notNull(),
-    /** The render run it is the cost of: each run's cost posts once. */
+    /** The archived run the posted cost came from. */
     renderRunId: uuid("render_run_id").unique("project_cost_render_run_key"),
     entryId: uuid("entry_id").notNull(),
     createdById: uuid("created_by_id").notNull(),
@@ -402,7 +401,7 @@ export const projectCost = pgTable(
     foreignKey({
       name: "project_cost_render_run_fk",
       columns: [t.workspaceId, t.renderRunId],
-      foreignColumns: [renderRun.workspaceId, renderRun.id],
+      foreignColumns: [renderRunArchive.workspaceId, renderRunArchive.id],
     }),
     foreignKey({
       name: "project_cost_entry_fk",
@@ -421,7 +420,7 @@ export const projectCost = pgTable(
 );
 
 /**
- * What an approval is for: a client approving a preview before the final render, an internal
+ * What an approval is for: a client approving a preview before delivery, an internal
  * step of a production, or anything else that needs a named person's yes.
  */
 export const approvalKind = pgEnum("approval_kind", ["preview", "step", "other"]);
@@ -430,8 +429,8 @@ export const approvalStatus = pgEnum("approval_status", APPROVAL_STATES);
 
 /**
  * A request for one named member's yes or no (CONTEXT.md, Approval). A record, never inferred
- * from chat: only the approver it names decides it, a person and never an AI agent. A final
- * render waits for an approved preview.
+ * from chat: only the approver it names decides it, a person and never an AI agent. Delivery waits
+ * for an approved preview.
  */
 export const approval = pgTable(
   "approval",
@@ -443,7 +442,7 @@ export const approval = pgTable(
     kind: approvalKind("kind").default("step").notNull(),
     title: text("title").notNull(),
     details: text("details").default("").notNull(),
-    /** What to look at: an asset, a render run's output, or a link. */
+    /** What to look at: an asset or a link. The archived run may hold historical output evidence. */
     assetId: uuid("asset_id"),
     renderRunId: uuid("render_run_id"),
     linkUrl: text("link_url").default("").notNull(),
@@ -478,7 +477,7 @@ export const approval = pgTable(
     foreignKey({
       name: "approval_render_run_fk",
       columns: [t.workspaceId, t.renderRunId],
-      foreignColumns: [renderRun.workspaceId, renderRun.id],
+      foreignColumns: [renderRunArchive.workspaceId, renderRunArchive.id],
     }),
     foreignKey({
       name: "approval_approver_fk",

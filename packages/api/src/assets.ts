@@ -47,7 +47,7 @@ export const Asset = z.object({
   /** Its licence has ended. */
   expired: z.boolean(),
   attribution: z.string(),
-  /** The render run that made it, if a runner uploaded it. */
+  /** The archived run that produced a previously uploaded file. */
   renderRunId: z.uuid().nullable(),
   createdBy: z.object({ id: z.uuid(), name: z.string() }),
   createdAt: z.date(),
@@ -109,7 +109,6 @@ export async function addAsset(
     kind?: z.infer<typeof AssetKind>;
     name?: string;
     sharedWithClient?: boolean;
-    renderRunId?: string | null;
   } & Partial<Record<keyof typeof Licence, string | null>>,
 ) {
   const { file, ...rest } = values;
@@ -134,7 +133,6 @@ export async function addAsset(
       licenceUrl: rest.licenceUrl ?? "",
       expiresOn: rest.expiresOn ?? null,
       attribution: rest.attribution ?? "",
-      renderRunId: rest.renderRunId ?? null,
       createdById: context.membership.id,
     })
     .returning({ id: asset.id });

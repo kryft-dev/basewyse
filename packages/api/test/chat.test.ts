@@ -1,7 +1,9 @@
 import { channel, message } from "@basewyse/db/schema";
 import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
 
+import { createHub } from "../src/hub.ts";
 import { agency, closeAll, database, errorCode, events } from "./harness.ts";
 
 afterAll(closeAll);
@@ -18,8 +20,196 @@ async function studio() {
   const page = await team.owner.project.get({ id: projectId });
   const internal = page.channels.find((one) => one.kind === "project")!.id;
   const withClient = page.channels.find((one) => one.kind === "client")!.id;
-  return { ...team, on, off, client, projectId, internal, withClient };
+  return { ...team, on, off, client, projectId, internal, withClient, companyId: oro.id };
 }
+
+describe("client asks", () => {
+  it("updates readable Inbox items live, converts only once and revokes source access after removal", async () => {
+    const { owner, ownerId, join, on, off, projectId, internal, withClient, companyId, ws } =
+      await studio();
+    const client = await join("client author", "client", companyId);
+    const contributor = await join("contributor", "staff");
+    await owner.project.addMember({ projectId, membershipId: contributor.id, role: "contributor" });
+    const hub = createHub({ database, publish: async () => {} });
+    const SocketEvent = z.object({ type: z.string(), messageId: z.uuid().optional() }).loose();
+    const seen = new Map<string, Array<z.infer<typeof SocketEvent>>>();
+    for (const [id, isClient] of [
+      [ownerId, false],
+      [on.id, false],
+      [off.id, false],
+      [client.id, true],
+      [contributor.id, false],
+    ] as const) {
+      const received: Array<z.infer<typeof SocketEvent>> = [];
+      seen.set(id, received);
+      hub.add({
+        id,
+        workspaceId: ws.id,
+        membershipId: id,
+        client: isClient,
+        send: (raw) => received.push(SocketEvent.parse(JSON.parse(raw))),
+      });
+    }
+    let cursor = events.length;
+    const deliver = () => {
+      for (const event of events.slice(cursor)) {
+        hub.deliver(JSON.stringify(event));
+      }
+      cursor = events.length;
+    };
+    const sent = await client.api.message.send({
+      channelId: withClient,
+      body: "Could we move the launch?",
+    });
+    const messageId = sent.id;
+    const source = { id: messageId, channelId: withClient };
+    const notice = {
+      type: "message.askChanged",
+      workspaceId: ws.id,
+      channelId: withClient,
+      messageId,
+    };
+    expect((await owner.inbox.list()).clientAsks).toEqual([]);
+    expect(await errorCode(client.api.message.flagAsk({ id: messageId }))).toBe("FORBIDDEN");
+    expect(await errorCode(off.api.message.flagAsk({ id: messageId }))).toBe("NOT_FOUND");
+    const internalPost = await owner.message.send({ channelId: internal, body: "Internal" });
+    expect(await errorCode(owner.message.flagAsk({ id: internalPost.id }))).toBe("BAD_REQUEST");
+
+    await Promise.all([
+      owner.message.flagAsk({ id: messageId }),
+      on.api.message.flagAsk({ id: messageId }),
+    ]);
+    deliver();
+    for (const id of [ownerId, on.id, contributor.id]) {
+      expect(seen.get(id)?.filter((event) => event.type === notice.type)).toEqual([notice]);
+    }
+    for (const id of [off.id, client.id]) {
+      expect(seen.get(id)).not.toContainEqual(notice);
+    }
+    expect((await on.api.inbox.list()).clientAsks).toMatchObject([
+      {
+        messageId,
+        channel: { id: withClient, kind: "client", name: "Website" },
+        author: { id: client.id, name: "client author" },
+        excerpt: sent.body,
+        canConvert: false,
+      },
+    ]);
+    await on.api.channel.markRead({ id: withClient });
+    expect((await on.api.inbox.list()).clientAsks).toHaveLength(1);
+    expect((await off.api.inbox.list()).clientAsks).toEqual([]);
+    expect(await on.api.message.get(source)).toMatchObject({ clientAsk: "open" });
+    expect(await client.api.message.get(source)).toMatchObject({ clientAsk: null });
+    expect(await errorCode(on.api.message.get({ ...source, channelId: internal }))).toBe(
+      "NOT_FOUND",
+    );
+    expect(await errorCode(on.api.inbox.convertClientAsk({ messageId }))).toBe("FORBIDDEN");
+    expect((await contributor.api.inbox.list()).clientAsks[0].canConvert).toBe(true);
+
+    const [created, retried] = await Promise.all([
+      contributor.api.inbox.convertClientAsk({ messageId }),
+      contributor.api.inbox.convertClientAsk({ messageId }),
+    ]);
+    expect(retried).toEqual(created);
+    expect((await owner.project.get({ id: projectId })).tasks.map((task) => task.id)).toEqual([
+      created.id,
+    ]);
+    deliver();
+    expect(seen.get(on.id)?.filter((event) => event.type === notice.type)).toEqual([
+      notice,
+      notice,
+    ]);
+    expect(seen.get(client.id)).not.toContainEqual(notice);
+    expect((await on.api.inbox.list()).clientAsks).toEqual([]);
+    expect(await owner.task.get(created)).toMatchObject({
+      title: "Follow up on client ask",
+      projectId,
+      notes: "",
+      clientVisible: false,
+      sourceMessage: source,
+    });
+    expect(await contributor.api.task.get(created)).toMatchObject({ sourceMessage: source });
+    expect(await errorCode(client.api.task.get(created))).toBe("FORBIDDEN");
+
+    const next = await client.api.message.send({
+      channelId: withClient,
+      body: "Could we use a new photo?",
+    });
+    await owner.message.flagAsk({ id: next.id });
+    expect((await contributor.api.inbox.list()).clientAsks).toHaveLength(1);
+    await owner.project.removeMember({ projectId, membershipId: contributor.id });
+    deliver();
+    expect(seen.get(contributor.id)).toContainEqual({
+      type: "project.changed",
+      workspaceId: ws.id,
+      projectId,
+    });
+    expect((await contributor.api.inbox.list()).clientAsks).toEqual([]);
+    expect(await contributor.api.task.get(created)).toMatchObject({
+      sourceMessage: null,
+      channels: [],
+    });
+    expect(await errorCode(contributor.api.message.get(source))).toBe("NOT_FOUND");
+    expect(await errorCode(contributor.api.inbox.convertClientAsk({ messageId }))).toBe(
+      "NOT_FOUND",
+    );
+    expect(await errorCode(contributor.api.inbox.dismissClientAsk({ messageId: next.id }))).toBe(
+      "NOT_FOUND",
+    );
+    await owner.inbox.dismissClientAsk({ messageId: next.id });
+    deliver();
+    const nextNotice = { ...notice, messageId: next.id };
+    expect(
+      seen
+        .get(contributor.id)
+        ?.filter((event) => event.type === nextNotice.type && event.messageId === next.id),
+    ).toHaveLength(1);
+    expect(
+      seen
+        .get(on.id)
+        ?.filter((event) => event.type === nextNotice.type && event.messageId === next.id),
+    ).toHaveLength(2);
+  });
+
+  it("does not reopen dismissed or converted asks and removes deleted source links", async () => {
+    const { owner, on, withClient } = await studio();
+    const ask = await on.api.message.send({
+      channelId: withClient,
+      body: "Please ignore this one",
+    });
+    const input = { messageId: ask.id };
+    await owner.message.flagAsk({ id: ask.id });
+    await on.api.inbox.dismissClientAsk(input);
+    await owner.inbox.dismissClientAsk(input);
+    await owner.message.flagAsk({ id: ask.id });
+    expect((await owner.inbox.list()).clientAsks).toEqual([]);
+    expect(await errorCode(owner.inbox.convertClientAsk(input))).toBe("CONFLICT");
+
+    const next = await on.api.message.send({ channelId: withClient, body: "Please look at this" });
+    await owner.message.flagAsk({ id: next.id });
+    const created = await owner.inbox.convertClientAsk({ messageId: next.id });
+    await owner.message.flagAsk({ id: next.id });
+    expect((await owner.inbox.list()).clientAsks).toEqual([]);
+    await on.api.message.delete({ id: next.id });
+    expect(await owner.task.get(created)).toMatchObject({ sourceMessage: null });
+    expect(await errorCode(owner.message.get({ channelId: withClient, id: next.id }))).toBe(
+      "NOT_FOUND",
+    );
+    expect(await errorCode(owner.message.flagAsk({ id: next.id }))).toBe("NOT_FOUND");
+
+    const toDelete = await on.api.message.send({
+      channelId: withClient,
+      body: "Please check this",
+    });
+    await owner.message.flagAsk({ id: toDelete.id });
+    await on.api.message.edit({ id: toDelete.id, body: "Correction to the ask" });
+    expect((await owner.inbox.list()).clientAsks).toMatchObject([
+      { excerpt: "Correction to the ask" },
+    ]);
+    await on.api.message.delete({ id: toDelete.id });
+    expect((await owner.inbox.list()).clientAsks).toEqual([]);
+  });
+});
 
 describe("channels", () => {
   it("starts a workspace with a general channel its owner is in", async () => {

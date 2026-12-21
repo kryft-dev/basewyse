@@ -21,6 +21,7 @@ import type { ApiClient } from "@basewyse/api/client";
 
 import { onLiveEvent, sendTyping } from "#/lib/live.ts";
 import { client, orpc } from "#/lib/orpc.ts";
+import { toast } from "#/ui/toast.tsx";
 
 import { Icon } from "./icons.tsx";
 import { useMembershipId, when } from "./tasks.tsx";
@@ -328,11 +329,14 @@ const SAME_RUN = 5 * 60_000;
 
 export function ChannelView({
   channelId,
+  messageId,
   header,
   className = "",
   portal,
 }: {
   channelId: string;
+  /** The exact source of a linked client ask, even if it predates the loaded history. */
+  messageId?: string;
   /** Shown above the messages instead of the channel's own title, as on a project page. */
   header?: ReactNode;
   className?: string;
@@ -366,6 +370,7 @@ export function ChannelView({
   }, [history.data]);
   const newest = messages.at(-1)?.id;
   const people = page.data?.people ?? [];
+  const canFlag = page.data?.kind === "client" && !portal;
   const typing = useTyping(channelId, people);
 
   // Looking at a channel reads it: its unread count and its mentions in the Inbox clear. It marks
@@ -436,6 +441,15 @@ export function ChannelView({
           internal talk in the internal channel.
         </p>
       )}
+      {messageId && page.data && (
+        <LinkedMessage
+          channelId={channelId}
+          messageId={messageId}
+          people={people}
+          me={me}
+          canFlag={canFlag}
+        />
+      )}
       {/* Reversed, so the list stays pinned to the newest message as messages arrive. */}
       <div className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto px-2 py-3">
         <ol className="m-0 flex list-none flex-col p-0" aria-live="polite">
@@ -472,6 +486,7 @@ export function ChannelView({
                 mine={message.author.id === me}
                 people={people}
                 me={me}
+                canFlag={canFlag}
               />
             );
           })}
@@ -481,6 +496,56 @@ export function ChannelView({
         {typing}
       </p>
       {page.data && <ComposerOrJoin channel={page.data} me={me} />}
+    </section>
+  );
+}
+
+function LinkedMessage({
+  channelId,
+  messageId,
+  people,
+  me,
+  canFlag,
+}: {
+  channelId: string;
+  messageId: string;
+  people: ReadonlyArray<Person>;
+  me: string | undefined;
+  canFlag: boolean;
+}) {
+  const linked = useQuery(orpc.message.get.queryOptions({ input: { channelId, id: messageId } }));
+  return (
+    <section
+      aria-label="Linked message"
+      className="max-h-[40%] overflow-y-auto border-b border-line bg-glass-hover px-3 py-2"
+    >
+      <div className="flex items-center justify-between gap-2 px-2">
+        <h2 className="m-0 text-sm font-semibold">Linked message</h2>
+        <Link
+          to="/channels/$channelId"
+          params={{ channelId }}
+          search={{}}
+          className="text-xs text-muted hover:text-ink"
+        >
+          Close
+        </Link>
+      </div>
+      {linked.isError ? (
+        <p className="m-0 px-2 py-2 text-sm text-muted">This message is unavailable.</p>
+      ) : linked.data ? (
+        <ol className="m-0 list-none p-0">
+          <MessageRow
+            message={linked.data}
+            continues={false}
+            mine={linked.data.author.id === me}
+            people={people}
+            me={me}
+            canFlag={canFlag}
+          />
+        </ol>
+      ) : (
+        <p className="m-0 px-2 py-2 text-sm text-muted">Loading message…</p>
+      )}
     </section>
   );
 }
@@ -530,24 +595,44 @@ function MessageRow({
   mine,
   people,
   me,
+  canFlag,
 }: {
   message: Message;
   continues: boolean;
   mine: boolean;
   people: ReadonlyArray<Person>;
   me: string | undefined;
+  canFlag: boolean;
 }) {
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
-  const refresh = () =>
-    queryClient.invalidateQueries({
+  const refresh = () => {
+    void queryClient.invalidateQueries({
       queryKey: orpc.message.list.key({ input: { channelId: message.channelId } }),
     });
+    void queryClient.invalidateQueries({
+      queryKey: orpc.message.get.key({ input: { channelId: message.channelId, id: message.id } }),
+    });
+  };
   const remove = useMutation({
     mutationFn: () => client.message.delete({ id: message.id }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: orpc.inbox.key() });
+      void queryClient.invalidateQueries({ queryKey: orpc.task.get.key() });
+    },
     onSettled: refresh,
   });
+  const flag = useMutation({
+    mutationFn: () => client.message.flagAsk({ id: message.id }),
+    onSuccess: () => toast("Client ask added to Inbox"),
+    onError: () => toast({ message: "Couldn't flag the client ask.", tone: "bad" }),
+    onSettled: () => {
+      refresh();
+      void queryClient.invalidateQueries({ queryKey: orpc.inbox.key() });
+    },
+  });
   const deleted = message.deletedAt !== null;
+  const canFlagMessage = canFlag && !message.clientAsk;
 
   return (
     <li
@@ -619,12 +704,21 @@ function MessageRow({
           </span>
         )}
       </div>
-      {mine && !deleted && !editing && (
+      {canFlag && message.clientAsk && !deleted && (
+        <span className="col-start-2 mt-1 w-fit rounded-full bg-tint px-2 py-0.5 text-xs font-semibold text-muted">
+          {message.clientAsk === "open"
+            ? "Client ask"
+            : message.clientAsk === "converted"
+              ? "Converted to task"
+              : "Ask dismissed"}
+        </span>
+      )}
+      {(mine || canFlagMessage) && !deleted && !editing && (
         <div className="absolute top-1 right-2 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
           <Menu>
             <MenuTrigger
               className="btn btn-glass btn-small btn-round !size-8"
-              aria-label="Edit or delete this message"
+              aria-label="Message actions"
             >
               <Icon name="more" size={16} />
             </MenuTrigger>
@@ -634,16 +728,30 @@ function MessageRow({
               sideOffset={6}
               className="glass glass-card z-20 min-w-[160px] !bg-[var(--bw-glass-solid)] p-1.5"
             >
-              <MenuItem className="menu-item" value="edit" onSelect={() => setEditing(true)}>
-                Edit
-              </MenuItem>
-              <MenuItem
-                className="menu-item text-accent-ink"
-                value="delete"
-                onSelect={() => remove.mutate()}
-              >
-                Delete
-              </MenuItem>
+              {canFlagMessage && (
+                <MenuItem
+                  className="menu-item"
+                  value="client-ask"
+                  disabled={flag.isPending}
+                  onSelect={() => flag.mutate()}
+                >
+                  Flag as client ask
+                </MenuItem>
+              )}
+              {mine && (
+                <>
+                  <MenuItem className="menu-item" value="edit" onSelect={() => setEditing(true)}>
+                    Edit
+                  </MenuItem>
+                  <MenuItem
+                    className="menu-item text-accent-ink"
+                    value="delete"
+                    onSelect={() => remove.mutate()}
+                  >
+                    Delete
+                  </MenuItem>
+                </>
+              )}
             </MenuContent>
           </Menu>
         </div>

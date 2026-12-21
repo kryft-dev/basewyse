@@ -9,13 +9,14 @@ import { CenteredCard } from "#/components/centered-card.tsx";
 import { Icon } from "#/components/icons.tsx";
 import { SubmitButton } from "#/components/submit-button.tsx";
 import { authClient } from "#/lib/auth-client.ts";
+import { portalInvoiceDestination } from "#/lib/portal-invoice-path.ts";
 import { getMe } from "#/lib/session.ts";
 
 export const Route = createFileRoute("/sign-in/")({
-  validateSearch: z.object({ error: z.string().optional() }),
-  beforeLoad: async () => {
+  validateSearch: z.object({ error: z.string().optional(), returnTo: z.string().optional() }),
+  beforeLoad: async ({ search }) => {
     if (await getMe()) {
-      throw redirect({ to: "/" });
+      throw redirect({ href: portalInvoiceDestination(search.returnTo)?.href ?? "/" });
     }
   },
   head: () => ({ meta: [{ title: "Sign in · Basewyse" }] }),
@@ -23,7 +24,7 @@ export const Route = createFileRoute("/sign-in/")({
 });
 
 function SignIn() {
-  const { error: linkError } = Route.useSearch();
+  const { error: linkError, returnTo } = Route.useSearch();
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(
     linkError ? "That link has expired or was already used." : null,
@@ -31,7 +32,10 @@ function SignIn() {
 
   async function send(email: string) {
     setError(null);
-    const result = await authClient.signIn.magicLink({ email, callbackURL: "/" });
+    const result = await authClient.signIn.magicLink({
+      email,
+      callbackURL: portalInvoiceDestination(returnTo)?.href ?? "/",
+    });
     if (result.error) {
       setError(
         result.error.status === 429

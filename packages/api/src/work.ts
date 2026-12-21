@@ -13,8 +13,10 @@ import type { Transaction } from "@basewyse/db";
 import {
   CLOSED_TASK_STATUSES,
   channel,
+  clientAsk,
   company,
   membership,
+  message,
   project,
   projectMember,
   projectRole,
@@ -37,6 +39,7 @@ import {
   exists,
   inArray,
   isNotNull,
+  isNull,
   ne,
   notExists,
   notInArray,
@@ -46,7 +49,7 @@ import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 
 import type { ApiContext } from "./context.ts";
-import { createProjectChannels } from "./channels.ts";
+import { createProjectChannels, readableBy } from "./channels.ts";
 import { holds } from "./access.ts";
 import { activeMember, can, requirePermission, teamProcedure } from "./procedures.ts";
 import type { RealtimeEvent } from "./realtime.ts";
@@ -59,7 +62,7 @@ export const displayName = (name: string, email: string) => name.trim() || email
  * must not turn it into an error: the client would retry and save it twice. Clients refetch
  * after reconnecting anyway (docs/api.md).
  */
-export async function announce(context: ApiContext, event: RealtimeEvent) {
+export async function announce(context: Pick<ApiContext, "realtime">, event: RealtimeEvent) {
   try {
     await context.realtime.publish(event);
   } catch (error) {
@@ -155,6 +158,8 @@ const TaskPage = TaskItem.extend({
   subtasks: z.array(TaskItem),
   /** Its project's channels: internal, and the client channel when it is for a company. */
   channels: z.array(z.object({ id: z.uuid(), kind: z.enum(["project", "client"]) })),
+  /** The message this task came from, when the caller can still read it. */
+  sourceMessage: z.object({ id: z.uuid(), channelId: z.uuid() }).nullable(),
   /** May change it: its status, priority, notes, people and subtasks. */
   canWork: z.boolean(),
 });
@@ -349,6 +354,13 @@ interface ProjectAccess {
   canManage: boolean;
 }
 
+export function mayWorkProject(caller: Caller, role: ProjectRole | null): boolean {
+  return (
+    can(caller, "task.manage.all") ||
+    ((role === "manager" || role === "contributor") && can(caller, "task.manage.project"))
+  );
+}
+
 /** What the caller may do on a project. NOT_FOUND when it is not theirs to see. */
 export async function projectAccess(
   tx: Transaction,
@@ -375,9 +387,7 @@ export async function projectAccess(
   return {
     row,
     role,
-    canWork:
-      can(caller, "task.manage.all") ||
-      ((role === "manager" || role === "contributor") && can(caller, "task.manage.project")),
+    canWork: mayWorkProject(caller, role),
     canManage:
       can(caller, "project.manage.all") ||
       (role === "manager" && can(caller, "project.manage.project")),
@@ -516,6 +526,24 @@ async function setAssignees(
 async function oneTaskItem(tx: Transaction, taskId: string) {
   const [item] = await loadTaskItems(tx, eq(task.id, taskId));
   return item;
+}
+
+/** Inserts a task and its assignees after the calling procedure has checked access. */
+export async function insertTask(
+  tx: Transaction,
+  caller: Caller,
+  input: Pick<
+    typeof task.$inferInsert,
+    "title" | "projectId" | "notes" | "priority" | "parentId" | "dueOn" | "reviewerId"
+  >,
+  assigneeIds: ReadonlyArray<string>,
+) {
+  const [row] = await tx
+    .insert(task)
+    .values({ ...input, workspaceId: caller.workspaceId, createdById: caller.membership.id })
+    .returning({ id: task.id });
+  await setAssignees(tx, caller.workspaceId, row.id, assigneeIds);
+  return row.id;
 }
 
 export async function projectSummaries(tx: Transaction, caller: Caller, where?: SQL) {
@@ -883,7 +911,7 @@ export const projectProcedures = {
 };
 
 /** Tells sockets a task changed, and its project too, so project lists update their counts. */
-async function announceTask(context: ApiContext & Caller, taskId: string) {
+export async function announceTask(context: ApiContext & Caller, taskId: string) {
   await announce(context, { type: "task.changed", workspaceId: context.workspaceId, taskId });
 }
 
@@ -915,6 +943,14 @@ export const taskProcedures = {
               .from(task)
               .where(eq(task.id, item.parentId))
           : [];
+        const [sourceMessage] = await tx
+          .select({ id: message.id, channelId: channel.id })
+          .from(clientAsk)
+          .innerJoin(message, eq(message.id, clientAsk.messageId))
+          .innerJoin(channel, eq(channel.id, message.channelId))
+          .where(
+            and(eq(clientAsk.taskId, input.id), isNull(message.deletedAt), readableBy(context)),
+          );
         const subtasks = await loadTaskItems(tx, eq(task.parentId, input.id), [
           asc(task.createdAt),
         ]);
@@ -922,7 +958,7 @@ export const taskProcedures = {
           ? await tx
               .select({ id: channel.id, kind: channel.kind })
               .from(channel)
-              .where(eq(channel.projectId, item.projectId))
+              .where(and(eq(channel.projectId, item.projectId), readableBy(context)))
               .orderBy(asc(channel.kind))
           : [];
         const canWork = await taskForWork(tx, context, input.id).then(
@@ -937,6 +973,7 @@ export const taskProcedures = {
               ? { id: extra.companyId, name: extra.companyName }
               : null,
           parent: parent ?? null,
+          sourceMessage: sourceMessage ?? null,
           subtasks,
           channels: channels.flatMap((one) =>
             one.kind === "general" ? [] : [{ id: one.id, kind: one.kind }],
@@ -1003,22 +1040,9 @@ export const taskProcedures = {
         if (input.reviewerId) {
           await checkAssignees(tx, [input.reviewerId], input.projectId ?? null);
         }
-        const [row] = await tx
-          .insert(task)
-          .values({
-            workspaceId: context.workspaceId,
-            projectId: input.projectId ?? null,
-            title: input.title,
-            notes: input.notes ?? "",
-            priority: input.priority ?? "normal",
-            parentId: input.parentId ?? null,
-            dueOn: input.dueOn ?? null,
-            reviewerId: input.reviewerId ?? null,
-            createdById: context.membership.id,
-          })
-          .returning({ id: task.id });
-        await setAssignees(tx, context.workspaceId, row.id, assigneeIds);
-        return oneTaskItem(tx, row.id);
+        const { assigneeIds: _assignees, ...taskFields } = input;
+        const taskId = await insertTask(tx, context, taskFields, assigneeIds);
+        return oneTaskItem(tx, taskId);
       });
       await announceTask(context, created.id);
       return created;
