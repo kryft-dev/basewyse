@@ -31,6 +31,14 @@ import { and, desc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 
+import {
+  addContact,
+  Contact,
+  ContactFields,
+  emailFromLead,
+  findContact,
+  selectContact,
+} from "./contacts.ts";
 import type { ApiContext } from "./context.ts";
 import { refuseAgent } from "./documents.ts";
 import { agentBehind } from "./extensions.ts";
@@ -120,6 +128,8 @@ export const Lead = z.object({
   qualified: z.boolean(),
   disqualifiedReason: z.string().nullable(),
   company: CompanyRef.nullable(),
+  /** The company contact linked from this lead, visible with contact.view.all. */
+  contactId: z.uuid().nullable(),
   /** The deal it became. */
   deal: z.object({ id: z.uuid(), title: z.string() }).nullable(),
   touchCount: z.number().int(),
@@ -217,6 +227,7 @@ export async function loadLeads(
     disqualifiedReason: row.disqualifiedReason,
     company:
       row.companyId && joined.companyName ? { id: row.companyId, name: joined.companyName } : null,
+    contactId: can(caller, "contact.view.all") ? row.contactId : null,
     deal: row.dealId && joined.dealTitle ? { id: row.dealId, title: joined.dealTitle } : null,
     touchCount: joined.touchCount,
     lastTouchAt: joined.lastTouchAt ? new Date(joined.lastTouchAt) : null,
@@ -264,11 +275,12 @@ export async function loadTouches(tx: Transaction, where?: SQL): Promise<Array<T
  * One lead the caller may see, and with `work` also work. NOT_FOUND when they may not see it;
  * FORBIDDEN when they see it but may not work it.
  */
-async function leadFor(tx: Transaction, caller: Caller, leadId: string, work = true) {
-  const [row] = await tx
+async function leadFor(tx: Transaction, caller: Caller, leadId: string, work = true, lock = false) {
+  const query = tx
     .select()
     .from(lead)
     .where(and(eq(lead.id, leadId), leadsVisibleTo(caller)));
+  const [row] = await (lock ? query.for("update") : query);
   if (!row) {
     throw new ORPCError("NOT_FOUND", { message: "No such lead in this workspace." });
   }
@@ -393,6 +405,7 @@ const LeadPage = Lead.extend({
   canWork: z.boolean(),
   canAssign: z.boolean(),
   canLog: z.boolean(),
+  canPromoteContact: z.boolean(),
   /** May make it a deal: works it, may add deals, and it is qualified and open. */
   canConvert: z.boolean(),
 });
@@ -444,6 +457,7 @@ export const leadProcedures = {
           canWork,
           canAssign: can(context, "lead.assign"),
           canLog: canWork && can(context, "outreach.log.own"),
+          canPromoteContact: !row.contactId && canWork && can(context, "contact.manage"),
           canConvert:
             canWork && can(context, "deal.manage.own") && found.qualified && row.status === "open",
         };
@@ -498,7 +512,16 @@ export const leadProcedures = {
     .handler(async ({ input, context }) => {
       const { id, ...changes } = input;
       const changed = await context.inWorkspace(async (tx) => {
-        await leadFor(tx, context, id);
+        const row = await leadFor(tx, context, id, true, true);
+        if (
+          row.contactId &&
+          changes.companyId !== undefined &&
+          changes.companyId !== row.companyId
+        ) {
+          throw new ORPCError("BAD_REQUEST", {
+            message: "This lead is linked to a contact at its company.",
+          });
+        }
         if (changes.sourceId) {
           await sourceFor(tx, changes.sourceId);
         }
@@ -594,6 +617,63 @@ export const leadProcedures = {
       return done;
     }),
 
+  /** Reuses a company contact or makes one from a lead. The lead keeps its outreach history. */
+  promoteContact: teamProcedure
+    .route({
+      method: "POST",
+      path: "/leads/{id}/contact",
+      summary: "Link a lead to a company contact",
+    })
+    .input(
+      z.object({
+        ...ContactFields,
+        id: z.uuid(),
+        contactId: z.uuid().optional(),
+        name: ContactFields.name.optional(),
+      }),
+    )
+    .output(z.object({ lead: Lead, contact: Contact }))
+    .handler(async ({ input, context }) => {
+      requirePermission(context, "contact.manage");
+      const promoted = await context.inWorkspace(async (tx) => {
+        const row = await leadFor(tx, context, input.id, true, true);
+        if (row.contactId && (!input.contactId || input.contactId === row.contactId)) {
+          const existing = await findContact(tx, row.contactId);
+          return { lead: await oneLead(tx, context, row.id), contact: existing };
+        }
+        const selected = input.contactId
+          ? await selectContact(tx, input.contactId, row.companyId ?? undefined)
+          : null;
+        let companyId = row.companyId ?? selected?.companyId;
+        if (!companyId) {
+          requirePermission(context, "company.manage.all");
+          const [made] = await tx
+            .insert(company)
+            .values({
+              workspaceId: context.workspaceId,
+              name: row.name.slice(0, 120),
+              createdById: context.membership.id,
+            })
+            .returning({ id: company.id });
+          companyId = made.id;
+        }
+        const linked =
+          selected ??
+          (await addContact(tx, {
+            workspaceId: context.workspaceId,
+            companyId,
+            name: input.name ?? (row.contactName || row.name),
+            email: input.email === undefined ? emailFromLead(row.contact) : input.email,
+            title: input.title,
+            phone: input.phone,
+          }));
+        await tx.update(lead).set({ companyId, contactId: linked.id }).where(eq(lead.id, row.id));
+        return { lead: await oneLead(tx, context, row.id), contact: linked };
+      });
+      await announceLead(context, input.id);
+      return promoted;
+    }),
+
   /**
    * Makes a qualified lead its deal (CONTEXT.md, Lead): for its company, or a new company named
    * after it, owned by the lead's rep, from the lead's source, in the board's first open stage
@@ -616,25 +696,22 @@ export const leadProcedures = {
     .handler(async ({ input, context }) => {
       requirePermission(context, "deal.manage.own");
       await refuseAgent(context, "make leads into deals");
-      const row = await context.inWorkspace(async (tx) => {
-        const found = await leadFor(tx, context, input.id);
-        if (found.status !== "open") {
+      // Lock the lead through conversion, so its company and any contact link stay in step.
+      // The company and deal are the server's to write after checking the caller can work the lead.
+      const dealId = await asServer(context, async (tx) => {
+        const row = await leadFor(tx, context, input.id, true, true);
+        if (row.status !== "open") {
           throw new ORPCError("CONFLICT", {
             message:
-              found.status === "converted" ? "This lead is already a deal." : "Reopen it first.",
+              row.status === "converted" ? "This lead is already a deal." : "Reopen it first.",
           });
         }
         const settings = await settingsOf(tx, context.workspaceId);
-        if (!isQualified(found.checks, settings.qualificationChecks)) {
+        if (!isQualified(row.checks, settings.qualificationChecks)) {
           throw new ORPCError("BAD_REQUEST", {
             message: "Tick every qualification check before it becomes a deal.",
           });
         }
-        return found;
-      });
-      // The company and deal are the server's to write once checked: a rep may add neither a
-      // company nor, under row-level security, read a company's other deals.
-      const dealId = await asServer(context, async (tx) => {
         let companyId = row.companyId;
         if (!companyId) {
           const [made] = await tx
@@ -664,15 +741,10 @@ export const leadProcedures = {
             createdById: context.membership.id,
           })
           .returning({ id: deal.id });
-        // Only once, even if two people convert it at the same moment.
-        const converted = await tx
+        await tx
           .update(lead)
           .set({ status: "converted", dealId: made.id, companyId, convertedAt: new Date() })
-          .where(and(eq(lead.id, row.id), eq(lead.status, "open")))
-          .returning({ id: lead.id });
-        if (converted.length === 0) {
-          throw new ORPCError("CONFLICT", { message: "This lead is already a deal." });
-        }
+          .where(eq(lead.id, row.id));
         return made.id;
       });
       await announceLead(context, input.id);

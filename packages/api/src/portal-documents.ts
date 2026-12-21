@@ -31,7 +31,7 @@ import { Pdf, pdfFile } from "./templates.ts";
 import type { Caller } from "./work.ts";
 
 const PortalDocument = DocumentSummary.extend({
-  signersList: z.array(Signer.omit({ email: true, membershipId: true })),
+  signersList: z.array(Signer.omit({ email: true, membershipId: true, contactId: true })),
   versions: z.array(VersionLine),
   /** The signer line the caller may sign now, if any. */
   mySignerId: z.uuid().nullable(),
@@ -92,7 +92,9 @@ export const portalDocumentProcedures = {
           : undefined;
         return {
           ...summary,
-          signersList: signers.map(({ email: _email, membershipId: _member, ...rest }) => rest),
+          signersList: signers.map(
+            ({ email: _email, membershipId: _member, contactId: _contact, ...rest }) => rest,
+          ),
           versions: (await versionsOf(tx, row.id)).filter(
             (one) => one.kind !== "uploaded" || row.currentVersionId === one.id,
           ),
@@ -162,20 +164,25 @@ export const portalDocumentProcedures = {
     }),
 };
 
-/** The unsigned line on the caller's company's side that names them or nobody, while signing is open. */
+/** An unsigned line for the caller's company, while signing is open. */
 function mySigner(
-  caller: Caller,
+  caller: Caller & { user: { email: string; emailVerified: boolean } },
   status: (typeof SIGNING_STATUSES)[number] | string,
   signers: Awaited<ReturnType<typeof signersOf>>,
 ) {
   if (!(SIGNING_STATUSES as ReadonlyArray<string>).includes(status)) {
     return undefined;
   }
-  return signers.find(
-    (one) =>
-      one.side === "party" &&
-      !one.signature &&
-      one.companyId === caller.membership.companyId &&
-      (one.membershipId === null || one.membershipId === caller.membership.id),
-  );
+  const email = caller.user.emailVerified ? caller.user.email.trim().toLowerCase() : null;
+  return signers.find((one) => {
+    if (one.side !== "party" || one.signature || one.companyId !== caller.membership.companyId) {
+      return false;
+    }
+    if (one.membershipId) {
+      return one.membershipId === caller.membership.id;
+    }
+    // Contact-backed signer lines keep the email chosen on the draft. A later invite can give
+    // that account a membership, but another member of the company cannot take their place.
+    return !one.contactId || one.email === email;
+  });
 }

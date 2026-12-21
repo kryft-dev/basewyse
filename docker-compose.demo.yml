@@ -11,3 +11,9 @@ services:
   app:
     environment:
       DATABASE_URL: postgres://basewyse_server:${APP_DATABASE_PASSWORD:-}@postgres:5432/basewyse_demo
+      JOBS_PREFIX: basewyse:jobs:demo
+
+  worker:
+    environment:
+      DATABASE_URL: postgres://basewyse_server:${APP_DATABASE_PASSWORD:-}@postgres:5432/basewyse_demo
+      JOBS_PREFIX: basewyse:jobs:demo

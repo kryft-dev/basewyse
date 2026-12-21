@@ -24,17 +24,18 @@ WORKDIR /repo
 RUN npm install -g pnpm@12.25.1
 COPY . .
 RUN pnpm install --frozen-lockfile --ignore-scripts --filter "@basewyse/app..." --filter "@basewyse/db..."
-RUN pnpm --filter @basewyse/app build && pnpm --filter @basewyse/db build
+RUN pnpm --filter @basewyse/app build && pnpm --filter @basewyse/db build && pnpm --filter @basewyse/api build
 
-# Nitro bundles the server and its dependencies into .output, and the migrator is one bundled
-# file, so the runtime needs no node_modules.
+# Nitro bundles the server and its dependencies into .output. The migrator and job worker are
+# bundled entry points, too, so the runtime needs no top-level node_modules.
 FROM node:26-slim
 WORKDIR /app
 ENV NODE_ENV=production PORT=3000 MIGRATIONS_DIR=/app/migrations TYPST_BIN=/usr/local/bin/typst FILES_DIR=/app/files
 COPY --from=typst /usr/local/bin/typst /usr/local/bin/typst
 COPY --from=build /repo/apps/app/.output ./.output
 COPY --from=build /repo/packages/db/dist/migrate.mjs ./migrate.mjs
-COPY --from=build /repo/packages/db/migrations ./migrations
+COPY --from=build /repo/packages/api/dist ./jobs
+COPY --from=build --chown=node:node /repo/packages/db/migrations ./migrations
 # Uploaded files (records' statutory files) live here: mount a volume on it.
 RUN mkdir -p /app/files && chown node:node /app/files
 USER node

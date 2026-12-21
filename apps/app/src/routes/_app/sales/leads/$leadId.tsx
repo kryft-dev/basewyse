@@ -19,9 +19,11 @@ import {
 } from "#/components/sales/leads.tsx";
 import type { Brief, LeadActions, LeadPage } from "#/components/sales/leads.tsx";
 import { LogTouchDialog, TouchLine } from "#/components/sales/touches.tsx";
+import { ContactForm, refreshContacts } from "#/components/work/contacts.tsx";
 import { age } from "#/lib/format.ts";
 import { ESC, useEscape, useKeys, useSubject } from "#/lib/keys/index.ts";
 import { client, orpc } from "#/lib/orpc.ts";
+import { can } from "#/lib/session.ts";
 import { Button } from "#/ui/button.tsx";
 import { EmptyState } from "#/ui/content.tsx";
 import { Glyph } from "#/ui/icons.tsx";
@@ -54,7 +56,9 @@ function LeadRoute() {
   const actions = useLeadActions();
   const titleRef = useRef<HTMLInputElement>(null);
   const [editing, setEditing] = useState(false);
+  const [makingContact, setMakingContact] = useState(false);
   const lead = page.data;
+  const mayMakeContact = Boolean(lead?.canPromoteContact && !lead.contactId);
 
   const back = () => {
     if (router.history.canGoBack()) {
@@ -83,6 +87,15 @@ function LeadRoute() {
       icon: <Glyph name="compose" size={14} />,
       enabled: Boolean(lead && actions.mayWork(lead)),
       run: () => setEditing(true),
+    },
+    {
+      id: "lead-page.make-contact",
+      title: "Make contact…",
+      group: "Lead",
+      scope: "page",
+      icon: <Glyph name="people" size={14} />,
+      enabled: mayMakeContact,
+      run: () => setMakingContact(true),
     },
   ]);
   useEscape(back, ESC.back);
@@ -121,6 +134,7 @@ function LeadRoute() {
           actions={actions}
           titleRef={titleRef}
           onEdit={() => setEditing(true)}
+          onMakeContact={mayMakeContact ? () => setMakingContact(true) : undefined}
         />
       )}
       <Dock
@@ -133,6 +147,9 @@ function LeadRoute() {
       />
       {editing && lead && (
         <EditDialog lead={lead} actions={actions} onClose={() => setEditing(false)} />
+      )}
+      {makingContact && lead && (
+        <MakeContactDialog lead={lead} onClose={() => setMakingContact(false)} />
       )}
       {actions.dialog}
     </>
@@ -186,11 +203,13 @@ function LeadBody({
   actions,
   titleRef,
   onEdit,
+  onMakeContact,
 }: {
   lead: LeadPage;
   actions: LeadActions;
   titleRef: React.RefObject<HTMLInputElement | null>;
   onEdit: () => void;
+  onMakeContact?: () => void;
 }) {
   const [sheet, setSheet] = useState(false);
   const work = actions.mayWork(lead);
@@ -242,12 +261,23 @@ function LeadBody({
         </article>
       </div>
       <div className="hidden @[920px]:flex">
-        <LeadRail lead={lead} actions={actions} onEdit={onEdit} />
+        <LeadRail lead={lead} actions={actions} onEdit={onEdit} onMakeContact={onMakeContact} />
       </div>
       {sheet && (
         <Sheet label={`Properties of ${lead.name}`} onClose={() => setSheet(false)}>
           <div className="max-h-[70vh] overflow-auto px-3 pb-4 [&_.bw-rail]:m-0 [&_.bw-rail]:w-full [&_.bw-rail]:bg-transparent [&_.bw-rail]:shadow-none">
-            <LeadRail lead={lead} actions={actions} onEdit={onEdit} />
+            <LeadRail
+              lead={lead}
+              actions={actions}
+              onEdit={onEdit}
+              onMakeContact={
+                onMakeContact &&
+                (() => {
+                  setSheet(false);
+                  onMakeContact();
+                })
+              }
+            />
           </div>
         </Sheet>
       )}
@@ -485,13 +515,20 @@ function LeadRail({
   lead,
   actions,
   onEdit,
+  onMakeContact,
 }: {
   lead: LeadPage;
   actions: LeadActions;
   onEdit: () => void;
+  onMakeContact?: () => void;
 }) {
+  const { me } = Route.useRouteContext();
   const work = actions.mayWork(lead);
   const site = lead.website.replace(/^https?:\/\//, "").replace(/\/$/, "");
+  const savedContact = useQuery({
+    ...orpc.contact.get.queryOptions({ input: { id: lead.contactId ?? "" } }),
+    enabled: Boolean(lead.contactId && can(me, "contact.view.all")),
+  });
   return (
     <Rail>
       <PropRow
@@ -518,7 +555,7 @@ function LeadRail({
       <PropRow label="Write to" empty="Not known" onPick={work ? onEdit : undefined}>
         {lead.contactName}
       </PropRow>
-      <PropRow label="Contact" empty="None public">
+      <PropRow label="Public contact" empty="None public">
         {lead.contact && <span className="truncate">{lead.contact}</span>}
       </PropRow>
       <PropRow label="Website" empty="None">
@@ -543,6 +580,30 @@ function LeadRail({
       <PropRow label="Company" empty="None yet">
         {lead.company?.name}
       </PropRow>
+      {lead.contactId && (
+        <PropRow label="Contact" empty={savedContact.isPending ? "Loading…" : "Unavailable"}>
+          {savedContact.data &&
+            (can(me, "company.view.all") ? (
+              <Link
+                to="/clients/$companyId"
+                params={{ companyId: savedContact.data.companyId }}
+                search={{ contact: savedContact.data.id }}
+                className="truncate text-ink no-underline hover:underline"
+              >
+                {savedContact.data.name}
+              </Link>
+            ) : (
+              savedContact.data.name
+            ))}
+        </PropRow>
+      )}
+      {onMakeContact && (
+        <div className="py-1">
+          <Button tone="quiet" icon="people" onClick={onMakeContact}>
+            Make contact
+          </Button>
+        </div>
+      )}
       <PropRow label="Deal" empty="None yet">
         {lead.deal && (
           <Link
@@ -566,6 +627,72 @@ function LeadRail({
         )}
       </RailFoot>
     </Rail>
+  );
+}
+
+function MakeContactDialog({ lead, onClose }: { lead: LeadPage; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const { me } = Route.useRouteContext();
+  const seeContacts = can(me, "contact.view.all");
+  const allowCreate = Boolean(lead.company || can(me, "company.manage.all"));
+  const companies = useQuery({
+    ...orpc.company.list.queryOptions(),
+    enabled: !lead.company && seeContacts && can(me, "company.view.all"),
+  });
+  const contacts = useQuery({
+    ...orpc.contact.list.queryOptions({ input: { companyId: lead.company?.id } }),
+    enabled: seeContacts,
+  });
+  const companyNames = new Map(companies.data?.map((one) => [one.id, one.name]));
+  const existing = (contacts.data ?? []).map((one) => ({
+    id: one.id,
+    label: [one.name, one.email, !lead.company && companyNames.get(one.companyId)]
+      .filter(Boolean)
+      .join(" · "),
+  }));
+  const publicContact = lead.contact.trim();
+  const save = async (fields: Omit<Parameters<typeof client.lead.promoteContact>[0], "id">) => {
+    const promoted = await client.lead.promoteContact({ id: lead.id, ...fields });
+    queryClient.setQueryData<LeadPage>(
+      leadQuery(lead.id).queryKey,
+      (prior) => prior && { ...prior, ...promoted.lead, canPromoteContact: false },
+    );
+    if (seeContacts) {
+      queryClient.setQueryData(
+        orpc.contact.get.queryOptions({ input: { id: promoted.contact.id } }).queryKey,
+        promoted.contact,
+      );
+    }
+    refreshContacts(queryClient);
+    toast("Contact linked to the lead");
+  };
+
+  return (
+    <ContactForm
+      title={allowCreate ? "Make contact from this lead" : "Link a company contact to this lead"}
+      sub={
+        lead.company
+          ? `Link a contact at ${lead.company.name} and keep this lead’s activity.`
+          : allowCreate
+            ? "Link an existing contact or create one with a new company. This lead keeps its activity."
+            : contacts.isPending
+              ? "Loading contacts…"
+              : contacts.isError
+                ? "Couldn’t load company contacts."
+                : existing.length
+                  ? "The lead keeps its activity and takes the contact’s company."
+                  : "Add a contact to a company before linking it to this lead."
+      }
+      initial={{
+        name: lead.contactName || lead.name,
+        email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(publicContact) ? publicContact : null,
+      }}
+      submit="Make contact"
+      existing={{ options: existing, link: (contactId) => save({ contactId }) }}
+      allowCreate={allowCreate}
+      onClose={onClose}
+      onSave={save}
+    />
   );
 }
 

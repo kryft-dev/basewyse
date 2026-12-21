@@ -53,6 +53,7 @@ import { z } from "zod";
 
 import { countryChecks } from "@basewyse/db/countries";
 
+import { selectContact } from "./contacts.ts";
 import type { ApiContext } from "./context.ts";
 import { agentBehind } from "./extensions.ts";
 import { endStage } from "./pipeline.ts";
@@ -137,6 +138,7 @@ export const Signer = z.object({
   id: z.uuid(),
   side: z.enum(["agency", "party"]),
   companyId: z.uuid().nullable(),
+  contactId: z.uuid().nullable(),
   name: z.string(),
   email: z.string(),
   title: z.string(),
@@ -235,8 +237,9 @@ export type DocumentPage = z.infer<typeof DocumentPage>;
 const SignerInput = z.object({
   side: z.enum(["agency", "party"]),
   companyId: z.uuid().nullable().optional(),
-  name: z.string().trim().max(120).default(""),
-  email: z.union([z.email().max(200), z.literal("")]).default(""),
+  contactId: z.uuid().nullable().optional(),
+  name: z.string().trim().max(200).default(""),
+  email: z.union([z.email().max(254), z.literal("")]).default(""),
   title: z.string().trim().max(120).default(""),
   membershipId: z.uuid().nullable().optional(),
 });
@@ -452,6 +455,7 @@ export async function signersOf(tx: Transaction, row: DocumentRow) {
       id: documentSigner.id,
       side: documentSigner.side,
       companyId: documentSigner.companyId,
+      contactId: documentSigner.contactId,
       name: documentSigner.name,
       email: documentSigner.email,
       title: documentSigner.title,
@@ -1112,14 +1116,43 @@ async function replaceSigners(
   documentId: string,
   signers: Array<z.infer<typeof SignerInput>>,
 ) {
-  for (const one of signers) {
+  const existing = signers.some((one) => one.contactId)
+    ? await tx.select().from(documentSigner).where(eq(documentSigner.documentId, documentId))
+    : [];
+  const rows: Array<typeof documentSigner.$inferInsert> = [];
+  for (const [position, one] of signers.entries()) {
     if (one.side === "party" && !one.companyId) {
       throw new ORPCError("BAD_REQUEST", { message: "A party's signer names the party." });
     }
+    if (one.contactId && one.side !== "party") {
+      throw new ORPCError("BAD_REQUEST", { message: "A contact signs for their company." });
+    }
+    const previous = one.contactId
+      ? existing.find(
+          (line) =>
+            line.contactId === one.contactId &&
+            line.companyId === one.companyId &&
+            line.name === one.name &&
+            line.email === one.email &&
+            line.title === one.title,
+        )
+      : undefined;
+    let details: Pick<typeof one, "name" | "email" | "title"> = previous ?? one;
+    if (one.contactId && !previous) {
+      requirePermission(caller, "contact.view.all");
+      const selected = await selectContact(tx, one.contactId, one.companyId ?? undefined);
+      if (!selected.email) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: "Add an email address to this contact before choosing them as a signer.",
+        });
+      }
+      details = { name: selected.name, email: selected.email, title: selected.title };
+    }
     if (one.membershipId) {
       const [member] = await tx
-        .select({ client: membership.client, companyId: membership.companyId })
+        .select({ client: membership.client, companyId: membership.companyId, email: user.email })
         .from(membership)
+        .innerJoin(user, eq(user.id, membership.userId))
         .where(and(eq(membership.id, one.membershipId), activeMember));
       const fits =
         member &&
@@ -1134,23 +1167,32 @@ async function replaceSigners(
               : "A party's signer is a client member of that party.",
         });
       }
+      if (
+        one.contactId &&
+        previous?.membershipId !== one.membershipId &&
+        (!details.email || member.email.trim().toLowerCase() !== details.email)
+      ) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: "Choose the client member with this contact's email.",
+        });
+      }
     }
+    rows.push({
+      workspaceId: caller.workspaceId,
+      documentId,
+      side: one.side,
+      companyId: one.side === "party" ? (one.companyId ?? null) : null,
+      contactId: one.contactId ?? null,
+      name: details.name,
+      email: details.email,
+      title: details.title,
+      membershipId: one.membershipId ?? null,
+      position,
+    });
   }
   await tx.delete(documentSigner).where(eq(documentSigner.documentId, documentId));
-  if (signers.length > 0) {
-    await tx.insert(documentSigner).values(
-      signers.map((one, position) => ({
-        workspaceId: caller.workspaceId,
-        documentId,
-        side: one.side,
-        companyId: one.side === "party" ? (one.companyId ?? null) : null,
-        name: one.name,
-        email: one.email,
-        title: one.title,
-        membershipId: one.membershipId ?? null,
-        position,
-      })),
-    );
+  if (rows.length > 0) {
+    await tx.insert(documentSigner).values(rows);
   }
 }
 
@@ -1465,9 +1507,20 @@ export const documentProcedures = {
     .handler(async ({ input, context }) => {
       requirePermission(context, "document.create");
       const page = await context.inWorkspace(async (tx) => {
-        const row = await documentRow(tx, input.id);
+        const row = await documentRow(tx, input.id, true);
         refuseUnlessEditable(row.status);
+        if (input.signers.some((one) => one.contactId)) {
+          const parties = partyIdsOf(row, await fieldsOf(tx, row));
+          if (
+            input.signers.some((one) => one.contactId && !parties.includes(one.companyId ?? ""))
+          ) {
+            throw new ORPCError("BAD_REQUEST", {
+              message: "Contact signers must belong to a party named on this document.",
+            });
+          }
+        }
         await replaceSigners(tx, context, input.id, input.signers);
+        await tx.update(document).set({ updatedAt: new Date() }).where(eq(document.id, input.id));
         await documentEventLine(tx, context, input.id, "changed", { what: ["signers"] });
         return loadPage(tx, context, input.id);
       });
@@ -1606,6 +1659,12 @@ export const documentProcedures = {
         }
         if (signers.some((one) => one.side === "party") && !row.companyId) {
           throw new ORPCError("BAD_REQUEST", { message: "Choose the party it is for first." });
+        }
+        const parties = partyIdsOf(row, defs);
+        if (signers.some((one) => one.contactId && !parties.includes(one.companyId ?? ""))) {
+          throw new ORPCError("BAD_REQUEST", {
+            message: "Contact signers must belong to a party named on this document.",
+          });
         }
         const effectiveOn = row.effectiveOn ?? new Date().toISOString().slice(0, 10);
         if (!row.templateVersionId) {

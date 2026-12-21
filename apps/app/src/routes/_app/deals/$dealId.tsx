@@ -736,9 +736,6 @@ function DealRail({ deal, actions }: { deal: DealPage; actions: DealActions }) {
     enabled: can(me, "people.view"),
     staleTime: 60_000,
   });
-  const contacts = (people.data ?? []).filter(
-    (one) => one.client && one.company?.id === deal.company.id && !one.removedAt,
-  );
   const team = (people.data ?? []).filter((one) => !one.client && !one.removedAt);
   const referrer = team.find((one) => one.id === deal.referrerId);
   const pickReferrer = (anchor: HTMLElement) =>
@@ -855,18 +852,6 @@ function DealRail({ deal, actions }: { deal: DealPage; actions: DealActions }) {
           deal.company.name
         )}
       </PropRow>
-      {contacts.length > 0 && (
-        <PropRow label="Contacts">
-          <span className="flex min-w-0 flex-col gap-1 py-0.5">
-            {contacts.map((one) => (
-              <span key={one.id} className="inline-flex min-w-0 items-center gap-2">
-                <Avatar name={one.name} size="sm" title={false} />
-                <span className="truncate">{one.name}</span>
-              </span>
-            ))}
-          </span>
-        </PropRow>
-      )}
       {deal.project && (
         <PropRow label="Project">
           <Link
@@ -877,6 +862,41 @@ function DealRail({ deal, actions }: { deal: DealPage; actions: DealActions }) {
             {deal.project.name}
           </Link>
         </PropRow>
+      )}
+      {can(me, "contact.view.all") && (
+        <>
+          <RailLabel>Contacts</RailLabel>
+          {deal.contacts.length > 0 ? (
+            <ul className="m-0 flex list-none flex-col gap-2 p-0 py-1">
+              {deal.contacts.map((one) => (
+                <li key={one.id} className="flex min-w-0 items-center gap-2 text-sm">
+                  <Avatar name={one.name} size="sm" title={false} />
+                  <span className="min-w-0 flex-1">
+                    {can(me, "company.view.all") ? (
+                      <Link
+                        to="/clients/$companyId"
+                        params={{ companyId: deal.company.id }}
+                        search={{ contact: one.id }}
+                        className="block truncate text-ink no-underline hover:underline"
+                      >
+                        {one.name}
+                      </Link>
+                    ) : (
+                      <span className="block truncate">{one.name}</span>
+                    )}
+                    {(one.title || one.email) && (
+                      <span className="block truncate text-xs text-muted">
+                        {one.title || one.email}
+                      </span>
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="m-0 py-1 text-sm text-muted">No contacts at this company yet.</p>
+          )}
+        </>
       )}
       <RailFoot>
         Added <b>{shortDay(deal.createdAt.toISOString().slice(0, 10))}</b>

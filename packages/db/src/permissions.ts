@@ -75,8 +75,8 @@ const DEFINITIONS = {
   // Companies
   "company.view.all": { area: "companies", label: "See every company" },
   "company.manage.all": { area: "companies", label: "Add and change companies" },
-  "contact.view.all": { area: "companies", label: "See contacts", reserved: true },
-  "contact.manage": { area: "companies", label: "Add and change contacts", reserved: true },
+  "contact.view.all": { area: "companies", label: "See contacts" },
+  "contact.manage": { area: "companies", label: "Add and change contacts" },
   "party.tax.view": { area: "companies", label: "See parties' tax numbers" },
   "party.tax.manage": { area: "companies", label: "Record parties' tax numbers" },
   "party.identity.view": {
@@ -320,7 +320,7 @@ function split(permission: string): { base: string; scope: number } {
 
 /** Whether holding `held` grants `wanted`: the same permission, or the same with a wider scope. */
 export function implies(held: string, wanted: string): boolean {
-  if (held === wanted) {
+  if (held === wanted || (held === "contact.manage" && wanted === "contact.view.all")) {
     return true;
   }
   const a = split(held);
@@ -401,6 +401,8 @@ export interface Visibility {
   outreach: "none" | "own" | "all";
   /** Commission: none, their own, or everyone's. */
   commission: "none" | "own" | "all";
+  /** Company contacts: read-only with all, writable with manage. */
+  contacts: "none" | "all" | "manage";
 }
 
 /** What a transaction run by the server itself sees: everything in the workspace. */
@@ -420,6 +422,7 @@ export const SEES_EVERYTHING: Visibility = {
   leads: "all",
   outreach: "all",
   commission: "all",
+  contacts: "manage",
 };
 
 /** What a transaction sees with no permission at all. */
@@ -439,6 +442,7 @@ export const SEES_NOTHING: Visibility = {
   leads: "none",
   outreach: "none",
   commission: "none",
+  contacts: "none",
 };
 
 /** The visibility a member's permissions give them. Clients get none: their own policies apply instead. */
@@ -481,6 +485,7 @@ export function visibilityOf(access: Access): Visibility {
     leads: has("lead.view.all") ? "all" : has("lead.view.own") ? "own" : "none",
     outreach: has("outreach.view.all") ? "all" : has("outreach.view.own") ? "own" : "none",
     commission: has("commission.view.all") ? "all" : has("commission.view.own") ? "own" : "none",
+    contacts: has("contact.manage") ? "manage" : has("contact.view.all") ? "all" : "none",
   };
 }
 

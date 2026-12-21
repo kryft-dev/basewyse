@@ -4,6 +4,7 @@ import { ORPCError } from "@orpc/server";
 import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 
+import { contactProcedures } from "./contacts.ts";
 import { clientPageProcedures } from "./clients.ts";
 import { createGeneralChannel } from "./channels.ts";
 import { channelProcedures, MentionItem, mentionsFor, messageProcedures } from "./chat.ts";
@@ -315,6 +316,7 @@ export const router = {
   },
   print: printProcedures,
   company: { ...companyProcedures, ...clientPageProcedures },
+  contact: contactProcedures,
   project: projectProcedures,
   production: { ...productionCoreProcedures, ...projectCostProcedures },
   renderRun: renderRunProcedures,

@@ -44,6 +44,12 @@ The sales module ([ADR 0017](0017-sales-and-outreach.md)) turned these reserved 
 
 The production module ([ADR 0018](0018-production.md)) turned these reserved names into working permissions: `production.view.project` and `.all`, `production.manage`, `brandkit.manage`, `render.run`, `task.client_visible` and `portal.tasks`, and added `asset.upload`, `asset.library.manage`, `approval.request`, `approval.decide` and `portal.approvals`. No new visibility setting: productions, runs, costs and approvals follow their project, and an NDA project's assets reach only the people on it. Migration 0037 added the new permissions to the presets in existing workspaces, as `PRESET_ROLES` now has them.
 
+## Company contacts
+
+`contact.view.all` and `contact.manage` now govern the company contact directory. Management includes viewing. The contacts row-level policy scopes reads and writes to the active workspace for team members. Company and deal pages still use their own read permissions, with contact details included only when the caller can view contacts. Existing preset assignments apply to these permissions. Contact access and access to a party's restricted identity and tax numbers are independently enforced.
+
+Using a contact keeps the caller's permissions for the destination. Promoting a lead additionally requires permission to edit that lead and `company.manage.all` when it creates a company. Selecting a contact for a draft signer requires `document.create`, and inviting a contact to the portal requires `people.invite.client`. Signing and portal access depend on membership.
+
 ## CEO signing permission
 
 The CEO preset includes `document.sign_on_behalf`. Migration 0044 adds it to existing CEO roles whose name, description and permission set match the previous default. The app uses a new version of its Valkey access keys, so the first request after the upgrade reads the migrated permissions. An owner can add the signing permission in Settings → Roles to a customized CEO role while retaining its other permissions. The **Put back as it came** action restores the full current permission set, including signing.

@@ -16,6 +16,12 @@ services:
     depends_on:
       postgres: !reset null
 
+  worker:
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env to basewyse_server's address on your Postgres}
+    depends_on:
+      postgres: !reset null
+
   # Only starts if asked for by name with --profile bundled-postgres, which this setup never does.
   postgres:
     profiles: ["bundled-postgres"]

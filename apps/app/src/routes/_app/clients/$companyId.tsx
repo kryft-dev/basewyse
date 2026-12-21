@@ -19,6 +19,8 @@ import {
   useOwedByClient,
 } from "#/components/work/clients.tsx";
 import type { ClientPage, Owed } from "#/components/work/clients.tsx";
+import { CompanyContactForm } from "#/components/work/contacts.tsx";
+import type { Contact } from "#/components/work/contacts.tsx";
 import { InvoiceRow } from "#/components/work/invoice-rows.tsx";
 import type { InvoiceSummary } from "#/components/work/invoice-rows.tsx";
 import {
@@ -65,7 +67,13 @@ const TAB_WORDS: Record<Tab, string> = {
 
 export const Route = createFileRoute("/_app/clients/$companyId")({
   staticData: { pane: "bare", dashboard: "work" },
-  validateSearch: z.object({ tab: z.enum(TABS).optional() }),
+  validateSearch: z.object({
+    tab: z.enum(TABS).optional(),
+    contact: z
+      .string()
+      .optional()
+      .transform((id) => z.uuid().safeParse(id).data),
+  }),
   loader: async ({ context, params }) => {
     try {
       const page = await context.queryClient.ensureQueryData(clientQuery(params.companyId));
@@ -123,16 +131,42 @@ function ClientRoute() {
 function ClientBody({ page }: { page: ClientPage }) {
   const navigate = useNavigate({ from: "/clients/$companyId" });
   const { me } = Route.useRouteContext();
-  const tab: Tab = Route.useSearch().tab ?? "work";
+  const { tab = "work", contact: contactId } = Route.useSearch();
   const actions = useClientActions();
   const { owedBy, pending: owedPending } = useOwedByClient();
   const owed = owedBy.get(page.id);
   const newProject = useRef<NewProjectHandle>(null);
   const [renaming, setRenaming] = useState(false);
-  const [inviting, setInviting] = useState(false);
+  const [inviting, setInviting] = useState<{ contact?: Contact } | null>(null);
+  const [addingContact, setAddingContact] = useState(false);
   const [sheet, setSheet] = useState(false);
   const mayStart = can(me, "project.create");
   const mayInvite = can(me, "people.invite.client");
+  const mayManageContacts = can(me, "contact.manage");
+  const seeContacts = can(me, "contact.view.all");
+  const contact = useQuery({
+    ...orpc.contact.get.queryOptions({ input: { id: contactId ?? "" } }),
+    enabled: seeContacts && Boolean(contactId),
+  });
+  const selectedContact = contact.data?.companyId === page.id ? contact.data : undefined;
+  const showContact = (id: string | undefined) =>
+    void navigate({ search: (previous) => ({ ...previous, contact: id }), replace: !id });
+  const startInvite = (one?: Contact) => {
+    setSheet(false);
+    setInviting({ contact: one });
+  };
+  const startContact = () => {
+    setSheet(false);
+    setAddingContact(true);
+  };
+  const railActions = {
+    onInvite: mayInvite ? startInvite : undefined,
+    onAddContact: mayManageContacts ? startContact : undefined,
+    onContact: (one: Contact) => {
+      setSheet(false);
+      showContact(one.id);
+    },
+  };
   const seeMoney = can(me, "invoice.view.project");
   const seeDocuments = canAny(me, [
     "document.view.own",
@@ -195,7 +229,15 @@ function ClientBody({ page }: { page: ClientPage }) {
       icon: <Glyph name="people" size={14} />,
       keywords: ["contact", "portal", "invite"],
       enabled: mayInvite,
-      run: () => setInviting(true),
+      run: () => startInvite(),
+    },
+    {
+      id: "client-page.add-contact",
+      title: "Add contact…",
+      group: "Client",
+      icon: <Glyph name="plus" size={14} />,
+      enabled: mayManageContacts,
+      run: startContact,
     },
     ...tabs.map((value, index) => ({
       id: `client-page.tab-${value}`,
@@ -250,30 +292,38 @@ function ClientBody({ page }: { page: ClientPage }) {
           </div>
         </div>
         <div className="hidden @[1000px]:flex">
-          <ClientRail page={page} onInvite={mayInvite ? () => setInviting(true) : undefined} />
+          <ClientRail page={page} {...railActions} />
         </div>
       </div>
       {sheet && (
         <Sheet label={`About ${page.name}`} onClose={() => setSheet(false)}>
           <div className="max-h-[70vh] overflow-auto px-3 pb-4 [&_.bw-rail]:m-0 [&_.bw-rail]:w-full [&_.bw-rail]:bg-transparent [&_.bw-rail]:shadow-none">
-            <ClientRail
-              page={page}
-              onInvite={
-                mayInvite
-                  ? () => {
-                      setSheet(false);
-                      setInviting(true);
-                    }
-                  : undefined
-              }
-            />
+            <ClientRail page={page} {...railActions} />
           </div>
         </Sheet>
       )}
       {inviting && (
-        <Sheet label={`Invite to ${page.name}'s portal`} onClose={() => setInviting(false)}>
-          <InviteToPortal company={page} onDone={() => setInviting(false)} />
+        <Sheet label={`Invite to ${page.name}'s portal`} onClose={() => setInviting(null)}>
+          <InviteToPortal
+            company={page}
+            contacts={page.contacts}
+            contact={inviting.contact}
+            onDone={() => setInviting(null)}
+          />
         </Sheet>
+      )}
+      {addingContact && (
+        <CompanyContactForm company={page} onClose={() => setAddingContact(false)} />
+      )}
+      {contactId && seeContacts && !inviting && (
+        <ContactDetails
+          contact={selectedContact}
+          pending={contact.isPending}
+          onClose={() => showContact(undefined)}
+          edit={mayManageContacts}
+          company={page}
+          onInvite={mayInvite ? startInvite : undefined}
+        />
       )}
     </>
   );
@@ -749,10 +799,142 @@ const railLink = "truncate text-ink no-underline hover:underline";
 const railAction =
   "mt-3 inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 font-[inherit] text-xs text-muted no-underline hover:text-ink";
 
-function ClientRail({ page, onInvite }: { page: ClientPage; onInvite?: () => void }) {
+function ContactDetails({
+  contact,
+  pending,
+  company,
+  edit,
+  onClose,
+  onInvite,
+}: {
+  contact: Contact | undefined;
+  pending: boolean;
+  company: ClientPage;
+  edit: boolean;
+  onClose: () => void;
+  onInvite?: (contact: Contact) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  if (contact && editing) {
+    return (
+      <CompanyContactForm company={company} contact={contact} onClose={() => setEditing(false)} />
+    );
+  }
+  return (
+    <Sheet label={contact?.name ?? "Contact"} onClose={onClose}>
+      <div className="flex flex-col gap-4 px-5 pt-2 pb-5">
+        {contact ? (
+          <>
+            <div className="flex items-center gap-3">
+              <Avatar name={contact.name} size="lg" title={false} />
+              <div className="min-w-0">
+                <h2 className="m-0 text-lg font-semibold [overflow-wrap:anywhere]">
+                  {contact.name}
+                </h2>
+                <p className="mt-1 mb-0 text-sm text-muted [overflow-wrap:anywhere]">
+                  {[contact.title, company.name, !contact.active && "Archived"]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+              </div>
+            </div>
+            {(contact.email || contact.phone) && (
+              <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
+                {contact.email && (
+                  <>
+                    <dt className="text-muted">Email</dt>
+                    <dd className="m-0 [overflow-wrap:anywhere]">
+                      <a className="text-ink" href={`mailto:${contact.email}`}>
+                        {contact.email}
+                      </a>
+                    </dd>
+                  </>
+                )}
+                {contact.phone && (
+                  <>
+                    <dt className="text-muted">Phone</dt>
+                    <dd className="m-0 [overflow-wrap:anywhere]">{contact.phone}</dd>
+                  </>
+                )}
+              </dl>
+            )}
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button tone="quiet" onClick={onClose}>
+                Close
+              </Button>
+              {edit && (
+                <Button icon="compose" onClick={() => setEditing(true)}>
+                  Edit contact
+                </Button>
+              )}
+              {onInvite && contact.active && contact.email && (
+                <Button icon="link" onClick={() => onInvite(contact)}>
+                  Invite to portal
+                </Button>
+              )}
+            </div>
+          </>
+        ) : (
+          <p role="status" className="m-0 text-sm text-muted">
+            {pending ? "Loading contact…" : "This contact is unavailable."}
+          </p>
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
+function ContactRailRow({
+  contact,
+  onOpen,
+  status,
+}: {
+  contact: Contact;
+  onOpen: () => void;
+  status?: "Portal" | "Invited";
+}) {
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={onOpen}
+        className="flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-xl border-0 bg-transparent py-1 text-left text-sm text-ink hover:bg-hover focus-visible:bg-hover"
+      >
+        <Avatar name={contact.name} size="lg" title={false} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-medium">{contact.name}</span>
+          {(contact.title || contact.email) && (
+            <span className="block truncate text-xs text-muted">
+              {contact.title || contact.email}
+            </span>
+          )}
+        </span>
+        {status && (
+          <span className={status === "Invited" ? "text-xs text-wait-ink" : "text-xs text-faint"}>
+            {status}
+          </span>
+        )}
+      </button>
+    </li>
+  );
+}
+
+function ClientRail({
+  page,
+  onInvite,
+  onAddContact,
+  onContact,
+}: {
+  page: ClientPage;
+  onInvite?: (contact?: Contact) => void;
+  onAddContact?: () => void;
+  onContact: (contact: Contact) => void;
+}) {
   const { me } = Route.useRouteContext();
   const navigate = useNavigate({ from: "/clients/$companyId" });
   const seePeople = can(me, "people.view");
+  const seeContacts = can(me, "contact.view.all");
+  const [showArchived, setShowArchived] = useState(false);
   const seeMoney = can(me, "invoice.view.project");
   const seeDocuments = canAny(me, [
     "document.view.own",
@@ -760,13 +942,23 @@ function ClientRail({ page, onInvite }: { page: ClientPage; onInvite?: () => voi
     "document.view.all",
   ]);
   const people = useQuery({ ...orpc.member.people.queryOptions(), enabled: seePeople });
-  const contacts = (people.data ?? []).filter(
+  const members = (people.data ?? []).filter(
     (one) => one.client && one.company?.id === page.id && !one.removedAt,
   );
+  const allContacts = useQuery({
+    ...orpc.contact.list.queryOptions({ input: { companyId: page.id, includeInactive: true } }),
+    enabled: seeContacts && showArchived,
+  });
+  const archived = (allContacts.data ?? []).filter((one) => !one.active);
   const invites = useQuery({ ...orpc.invitation.list.queryOptions(), enabled: Boolean(onInvite) });
   const invited = (invites.data ?? []).filter(
     (one) => one.client && one.company?.id === page.id && one.state === "pending",
   );
+  const memberEmails = new Set(members.map((one) => one.email.toLowerCase()));
+  const invitedEmails = new Set(invited.map((one) => one.email.toLowerCase()));
+  const contactEmails = new Set(page.contacts.map((one) => one.email?.toLowerCase()));
+  const otherMembers = members.filter((one) => !contactEmails.has(one.email.toLowerCase()));
+  const otherInvites = invited.filter((one) => !contactEmails.has(one.email.toLowerCase()));
   const documents = useQuery({
     ...orpc.document.list.queryOptions({ input: { companyId: page.id, status: "open" } }),
     enabled: seeDocuments,
@@ -790,24 +982,88 @@ function ClientRail({ page, onInvite }: { page: ClientPage; onInvite?: () => voi
 
   return (
     <Rail label={`About ${page.name}`}>
-      <RailHead
-        action={
-          onInvite && (
-            <button type={"button"} className={railAction} onClick={onInvite}>
-              <Glyph name="plus" size={11} /> Invite to portal
-            </button>
-          )
-        }
-      >
-        Contacts
-      </RailHead>
-      {!seePeople ? (
-        <p className="m-0 py-1 text-sm text-faint">You don’t see people here.</p>
-      ) : contacts.length === 0 && invited.length === 0 ? (
-        <p className="m-0 py-1 text-sm text-muted">Nobody from {page.name} is in the portal yet.</p>
-      ) : (
+      {(seeContacts || onAddContact) && (
+        <>
+          <RailHead
+            action={
+              onAddContact && (
+                <button type="button" className={railAction} onClick={onAddContact}>
+                  <Glyph name="plus" size={11} /> Add contact
+                </button>
+              )
+            }
+          >
+            Contacts
+          </RailHead>
+          {seeContacts && (
+            <>
+              {page.contacts.length === 0 ? (
+                <p className="m-0 py-1 text-sm text-muted">No contacts yet.</p>
+              ) : (
+                <ul className="m-0 flex list-none flex-col gap-1 p-0 py-1">
+                  {page.contacts.map((one) => {
+                    const email = one.email?.toLowerCase();
+                    return (
+                      <ContactRailRow
+                        key={one.id}
+                        contact={one}
+                        onOpen={() => onContact(one)}
+                        status={
+                          email && memberEmails.has(email)
+                            ? "Portal"
+                            : email && invitedEmails.has(email)
+                              ? "Invited"
+                              : undefined
+                        }
+                      />
+                    );
+                  })}
+                </ul>
+              )}
+              <button
+                type="button"
+                className={`${railAction} !mt-1`}
+                aria-expanded={showArchived}
+                onClick={() => setShowArchived(!showArchived)}
+              >
+                {showArchived ? "Hide archived contacts" : "Show archived contacts"}
+              </button>
+              {showArchived &&
+                (archived.length ? (
+                  <ul className="m-0 flex list-none flex-col gap-1 p-0 py-1">
+                    {archived.map((one) => (
+                      <ContactRailRow key={one.id} contact={one} onOpen={() => onContact(one)} />
+                    ))}
+                  </ul>
+                ) : (
+                  <p role="status" className="m-0 py-1 text-sm text-muted">
+                    {allContacts.isPending
+                      ? "Loading archived contacts…"
+                      : allContacts.isError
+                        ? "Couldn’t load archived contacts."
+                        : "No archived contacts."}
+                  </p>
+                ))}
+            </>
+          )}
+        </>
+      )}
+      {(onInvite || otherMembers.length > 0 || otherInvites.length > 0) && (
+        <RailHead
+          action={
+            onInvite && (
+              <button type="button" className={railAction} onClick={() => onInvite()}>
+                <Glyph name="plus" size={11} /> Invite to portal
+              </button>
+            )
+          }
+        >
+          Portal access
+        </RailHead>
+      )}
+      {(otherMembers.length > 0 || otherInvites.length > 0) && (
         <ul className="m-0 flex list-none flex-col gap-2 p-0 py-1">
-          {contacts.map((one) => (
+          {otherMembers.map((one) => (
             <li key={one.id} className="flex min-w-0 items-center gap-2.5 text-sm">
               <Avatar name={one.name} size="lg" title={false} />
               <span className="min-w-0 flex-1">
@@ -819,7 +1075,7 @@ function ClientRail({ page, onInvite }: { page: ClientPage; onInvite?: () => voi
               <span className="text-xs text-faint">portal</span>
             </li>
           ))}
-          {invited.map((one) => (
+          {otherInvites.map((one) => (
             <li key={one.id} className="flex min-w-0 items-center gap-2.5 text-sm">
               <Avatar name={one.email} size="lg" title={false} />
               <span className="min-w-0 flex-1">

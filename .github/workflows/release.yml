@@ -1,0 +1,81 @@
+name: Publish self-hosting image
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify release tag
+    if: github.repository == 'kryft-dev/basewyse' && !github.event.release.prerelease && !github.event.release.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require a version tag on main
+        shell: bash
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [[ ! "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "Release tags must use vMAJOR.MINOR.PATCH" >&2
+            exit 1
+          fi
+          test "$GITHUB_REF" = "refs/tags/$TAG"
+          test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$GITHUB_SHA"
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
+
+  checks:
+    name: Check release and smoke images
+    needs: verify
+    uses: ./.github/workflows/checks.yml
+    with:
+      release: true
+
+  publish:
+    name: Publish tested images to GHCR
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: image-release
+    permissions:
+      packages: write
+    concurrency:
+      group: image-release-${{ github.ref }}
+      cancel-in-progress: false
+    env:
+      IMAGE: ghcr.io/kryft-dev/basewyse
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Require explicit release enablement
+        env:
+          IMAGE_RELEASE_ENABLED: ${{ secrets.IMAGE_RELEASE_ENABLED }}
+        run: |
+          if [ "$IMAGE_RELEASE_ENABLED" != true ]; then
+            echo "Enable publishing in the protected image-release environment as described in docs/releases.md." >&2
+            exit 1
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: basewyse-*
+          merge-multiple: true
+      - name: Publish images and their version manifest
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for arch in amd64 arm64; do
+            docker load --input "basewyse-$arch.tar"
+            test "$(docker image inspect "basewyse-ci:$arch" --format '{{.Os}}/{{.Architecture}}')" = "linux/$arch"
+            test "$(docker image inspect "basewyse-ci:$arch" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$GITHUB_SHA"
+            docker tag "basewyse-ci:$arch" "$IMAGE:$TAG-$arch"
+            docker push "$IMAGE:$TAG-$arch"
+          done
+          docker buildx imagetools create --tag "$IMAGE:$TAG" "$IMAGE:$TAG-amd64" "$IMAGE:$TAG-arm64"
+          docker buildx imagetools inspect "$IMAGE:$TAG"

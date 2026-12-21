@@ -7,6 +7,7 @@ import { useRouteContext } from "@tanstack/react-router";
 import type { AnyRouter } from "@tanstack/react-router";
 import { forwardRef, useImperativeHandle, useRef, useState } from "react";
 
+import { messageOf } from "#/components/finance/common.tsx";
 import { age, count, initials, money } from "#/lib/format.ts";
 import type { ListRowProps } from "#/lib/keys/index.ts";
 import { client, orpc } from "#/lib/orpc.ts";
@@ -21,6 +22,7 @@ import { Peek } from "#/ui/pane.tsx";
 import { toneOf } from "#/ui/people.tsx";
 import { toast } from "#/ui/toast.tsx";
 
+import type { Contact } from "./contacts.tsx";
 import { ProjectGlyph, projectStatusWords, RenameField } from "./projects.tsx";
 
 export type ClientRow = Awaited<ReturnType<typeof client.company.list>>[number];
@@ -378,9 +380,13 @@ export const NewClientLine = forwardRef<NewClientHandle, { className?: string }>
 /** The invite form for a client's portal: an email and the client role they get. */
 export function InviteToPortal({
   company,
+  contacts,
+  contact,
   onDone,
 }: {
   company: { id: string; name: string };
+  contacts: Array<Contact>;
+  contact?: Contact;
   onDone: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -388,18 +394,25 @@ export function InviteToPortal({
   const clientRoles = (roles.data ?? []).filter((one) => one.client);
   const [roleId, setRoleId] = useState<string | null>(null);
   const [email, setEmail] = useState("");
+  const options = contacts.filter((one) => one.email);
+  const [contactId, setContactId] = useState(contact?.id ?? "");
+  const selected = options.find((one) => one.id === contactId);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const chosen = roleId ?? clientRoles[0]?.id ?? null;
 
   const send = () => {
-    if (!email.trim() || !chosen || sending) {
+    if (!(selected || email.trim()) || !chosen || sending) {
       return;
     }
     setSending(true);
     setError(null);
     client.invitation
-      .create({ email: email.trim(), roleIds: [chosen], companyId: company.id })
+      .create({
+        ...(selected ? { contactId: selected.id } : { email: email.trim() }),
+        roleIds: [chosen],
+        companyId: company.id,
+      })
       .then(
         (made) => {
           void queryClient.invalidateQueries({ queryKey: orpc.invitation.key() });
@@ -407,9 +420,9 @@ export function InviteToPortal({
           toast(`Invite sent to ${made.email}`);
           onDone();
         },
-        () => {
+        (error_: unknown) => {
           setSending(false);
-          setError("Couldn't send the invite. Check the address and try again.");
+          setError(messageOf(error_, "Couldn't send the invite. Check the address and try again."));
         },
       );
   };
@@ -428,24 +441,45 @@ export function InviteToPortal({
           They sign in by email and see {company.name}’s projects, invoices and client chat.
         </p>
       </div>
-      <label className="flex flex-col gap-1.5 text-sm text-muted">
-        Email
-        <input
-          autoFocus
-          type="email"
-          required
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-              event.preventDefault();
-              send();
-            }
-          }}
-          placeholder="martin@client.example"
-          className="h-10 rounded-[12px] border-0 bg-glass-strong px-3 font-[inherit] text-base text-ink shadow-[inset_0_0_0_1px_var(--color-line)] outline-none focus-visible:shadow-[var(--shadow-lift)]"
-        />
-      </label>
+      {options.length > 0 && (
+        <label className="flex min-w-0 flex-col gap-1.5 text-sm text-muted">
+          Contact
+          <select
+            autoFocus
+            value={contactId}
+            onChange={(event) => setContactId(event.target.value)}
+            className="bw-input"
+          >
+            <option value="">Enter an email address</option>
+            {options.map((one) => (
+              <option key={one.id} value={one.id}>
+                {one.name} · {one.email}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {!selected && (
+        <label className="flex min-w-0 flex-col gap-1.5 text-sm text-muted">
+          Email
+          <input
+            autoFocus={options.length === 0}
+            type="email"
+            required
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+                event.preventDefault();
+                if (event.currentTarget.reportValidity()) {
+                  send();
+                }
+              }
+            }}
+            className="bw-input"
+          />
+        </label>
+      )}
       {clientRoles.length > 1 && (
         <fieldset className="m-0 flex flex-col gap-1 border-0 p-0">
           <legend className="mb-1.5 text-sm text-muted">What they can do</legend>

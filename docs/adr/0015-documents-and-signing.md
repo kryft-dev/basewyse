@@ -14,7 +14,7 @@ Basewyse runs an agency's contracts and records, so that an agency keeping them 
 
 A party is a company in its role on documents: client, agency partner, vendor, contractor, advisor or authority, with its country, and `individual` for a person working alone. The company row holds only what the party could share publicly. Identity numbers (a passport, a national ID) and tax numbers live in `party_restricted`, each kind behind its own permission (`party.identity.*`, `party.tax.*`), never in the portal, each entry with the reason it was recorded, never changed (a correction is a new entry). Every read and entry goes in the audit log (`audit_event`). A template sees a party's identity number only if its source uses `id_number` and whoever sends it may see identity numbers; otherwise it reads `[restricted]`.
 
-We considered a separate contact table for signers. Signing needs a portal account anyway, so a signer is a line on the document naming a person, optionally pinned to a client member (or, for the agency, a team member); contacts can come later without changing this.
+A party signer's line can copy the name, email and title of an active contact with an email address. The contact's company must be a party named on the document. The document stores those details on the signer line as a snapshot. Contact edits and archiving leave the snapshot intact, including on sent and executed documents. Choosing a contact requires `contact.view.all` in addition to `document.create`. A newly selected contact and a nominated client member must share the same email address and company. A contact line without a nominated member can be signed by an eligible client member of the company whose verified email matches the snapshot. A contact record grants no signing or portal access.
 
 ## Documents
 
@@ -42,4 +42,4 @@ A proposal is a document made from a deal, prefilled from it. It becomes the SOW
 
 ## Not yet
 
-Distribution packs and playbooks, an in-app template editor that writes Typst, contacts, automatic expiry, and per-workspace country rules.
+Distribution packs and playbooks, an in-app template editor that writes Typst, automatic expiry, and per-workspace country rules.

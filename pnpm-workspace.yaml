@@ -23,6 +23,7 @@ catalog:
   "@ui-sdk/react": 0.1.0-beta.23
   auth: ^1.7.29
   better-auth: ^1.7.29
+  bullmq: ^6.9.0
   drizzle-kit: ^0.31.11
   drizzle-orm: ^0.45.4
   expo-crypto: ~58.0.9
@@ -60,3 +61,4 @@ minimumReleaseAgeExclude:
   - expo@58.1.1
 allowBuilds:
   esbuild: false
+  msgpackr-extract: false

@@ -45,7 +45,7 @@ export type Member = NonNullable<Awaited<ReturnType<typeof findMembership>>>;
 
 /** What a member may do: their flags and their roles' permissions. */
 export async function accessFor(
-  context: Pick<ApiContext, "database" | "accessCache">,
+  context: Parameters<typeof rolePermissions>[0],
   workspaceId: string,
   member: Pick<Member, "id" | "owner" | "client">,
 ): Promise<Access> {
