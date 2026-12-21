@@ -28,6 +28,8 @@ interface InboxValue {
   briefs: Array<Brief>;
   /** Calls `listener` on every realtime event, reconnect and change made here, so other screens refetch. Returns the unsubscribe. */
   onChange: (listener: () => void) => () => void;
+  /** Reloads subscribed screens after an API mutation on this device. */
+  notifyChange: () => void;
   /** The caller's membership, to tell their own tasks from others'. */
   membershipId: string | null;
   /** False until the first load finishes. */
@@ -182,6 +184,7 @@ export function InboxProvider({ children }: { children: ReactNode }) {
         reviews,
         briefs,
         onChange,
+        notifyChange: changed,
         membershipId: client ? (me?.membership?.id ?? null) : membershipId,
         loaded: client || loaded,
         refreshing,

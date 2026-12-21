@@ -1,7 +1,8 @@
-import { projectMember, projectUpdate } from "@basewyse/db/schema";
+import { project, projectMember, projectUpdate } from "@basewyse/db/schema";
+import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
-import { agency, closeAll, database, errorCode } from "./harness.ts";
+import { agency, closeAll, database, errorCode, events } from "./harness.ts";
 
 afterAll(closeAll);
 
@@ -94,7 +95,6 @@ describe("project overviews", () => {
     for (const member of [designer, departed]) {
       await owner.project.addMember({ projectId: id, membershipId: member.id });
     }
-    await owner.member.remove({ id: departed.id });
     const task = await owner.task.create({
       projectId: id,
       title: "Approve layout",
@@ -105,7 +105,21 @@ describe("project overviews", () => {
     await owner.project.addUpdate({ id, health: "at_risk", body: "Internal update" });
 
     expect((await client.api.portal.project({ id })).clientTeam).toEqual([]);
-    await owner.project.update({ id, clientTeamVisible: true });
+    await owner.project.update({ id, clientTeamVisible: true, leadId: departed.id });
+    expect((await client.api.portal.project({ id })).clientTeam).toContain("Departed");
+    const before = events.length;
+    await owner.member.remove({ id: departed.id });
+    const [stored] = await database.db
+      .select({ leadId: project.leadId })
+      .from(project)
+      .where(eq(project.id, id));
+    expect(stored.leadId).toBeNull();
+    expect(events.slice(before)).toContainEqual({
+      type: "project.changed",
+      workspaceId: ws.id,
+      projectId: id,
+      to: [client.id],
+    });
     const page = await client.api.portal.project({ id });
     expect(page.clientTeam).toEqual(["Design Lead", "owner"]);
     expect(page.tasks).toHaveLength(1);

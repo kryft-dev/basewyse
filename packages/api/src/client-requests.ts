@@ -77,12 +77,21 @@ async function requireRequestManager(
   }
 }
 
-function eligibleContacts(
+async function eligibleContacts(
   tx: Transaction,
+  caller: Caller,
   { companyId, projectId }: z.infer<typeof RequestScope>,
   contactId?: string,
 ) {
-  return tx
+  await requireRequestManager(tx, caller, companyId, projectId);
+  const scopedProjectLookup = Boolean(projectId) && !can(caller, "contact.view.all");
+  if (scopedProjectLookup) {
+    // The project manager can choose an eligible owner here without reading the contact directory.
+    await tx.execute(sql`select set_config('app.scope.contacts', 'all', true)`);
+  } else {
+    requirePermission(caller, "contact.view.all");
+  }
+  const rows = await tx
     .select({ id: contact.id, name: contact.name, ownerId: membership.id })
     .from(contact)
     .innerJoin(membership, eq(membership.companyId, contact.companyId))
@@ -103,6 +112,10 @@ function eligibleContacts(
       ),
     )
     .orderBy(asc(sql`lower(${contact.name})`), asc(contact.id));
+  if (scopedProjectLookup) {
+    await tx.execute(sql`select set_config('app.scope.contacts', 'none', true)`);
+  }
+  return rows;
 }
 
 interface RequestFilter {
@@ -264,13 +277,11 @@ export const clientRequestProcedures = {
     })
     .input(RequestScope)
     .output(z.array(Ref))
-    .handler(({ input, context }) => {
-      requirePermission(context, "contact.view.all");
-      return context.inWorkspace(async (tx) => {
-        await requireRequestManager(tx, context, input.companyId, input.projectId);
-        return (await eligibleContacts(tx, input)).map(({ id, name }) => ({ id, name }));
-      });
-    }),
+    .handler(({ input, context }) =>
+      context.inWorkspace(async (tx) =>
+        (await eligibleContacts(tx, context, input)).map(({ id, name }) => ({ id, name })),
+      ),
+    ),
   create: teamProcedure
     .route({
       method: "POST",
@@ -288,10 +299,8 @@ export const clientRequestProcedures = {
     )
     .output(ClientRequest)
     .handler(async ({ input, context }) => {
-      requirePermission(context, "contact.view.all");
       const { item, ownerId } = await context.inWorkspace(async (tx) => {
-        await requireRequestManager(tx, context, input.companyId, input.projectId);
-        const [owner] = await eligibleContacts(tx, input, input.contactId);
+        const [owner] = await eligibleContacts(tx, context, input, input.contactId);
         if (!owner) {
           throw new ORPCError("BAD_REQUEST", {
             message: "Choose a contact with portal access to this client or project.",

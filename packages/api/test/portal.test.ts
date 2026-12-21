@@ -158,30 +158,39 @@ describe("the portal", () => {
   });
 
   it("lets a client talk in their client channel, and the agency hears it live", async () => {
-    const { a, b, staff, ownerId, xClient } = await twoCompanies();
+    const { a, b, staff, owner, ownerId, xClient, px, join } = await twoCompanies();
+    const quiet = await join("Quiet", "staff");
+    await owner.project.addMember({ projectId: px.id, membershipId: quiet.id });
     const { channels, others } = await a.api.channel.list();
     expect(channels.map((one) => one.id)).toEqual([xClient]);
     expect(others).toEqual([]);
     const page = await a.api.channel.get({ id: xClient });
     expect(page).toMatchObject({ kind: "client", joined: true, canPost: true });
-    // The people they talk with: the agency on the project, owners and admins, and their own side.
-    expect(page.people.map((one) => one.id).toSorted()).toEqual(
-      [ownerId, staff.id, a.id].toSorted(),
+    // The owner's visible message makes them available in chat. Silent staff are not disclosed.
+    expect(page.people.map((one) => one.id).toSorted()).toEqual([ownerId, a.id].toSorted());
+    await owner.project.update({ id: px.id, clientTeamVisible: true });
+    expect((await a.api.channel.get({ id: xClient })).people.map((one) => one.id)).toContain(
+      quiet.id,
     );
+    await owner.project.update({ id: px.id, clientTeamVisible: false });
     const history = await a.api.message.list({ channelId: xClient });
     expect(history.messages.map((one) => one.body)).toEqual(["Hello Xeno"]);
+    await staff.api.message.send({ channelId: xClient, body: "The latest artwork is in." });
+    expect(
+      (await a.api.channel.get({ id: xClient })).people.map((one) => one.id).toSorted(),
+    ).toEqual([ownerId, staff.id, a.id].toSorted());
 
     const from = events.length;
     const sent = await a.api.message.send({
       channelId: xClient,
       body: "Thanks, looks great",
-      mentionIds: [staff.id, b.id],
+      mentionIds: [staff.id, quiet.id, b.id],
     });
     expect(sent.mentions.map((one) => one.id)).toEqual([staff.id]);
     const created = events.slice(from).find((one) => one.type === "message.created");
     expect(created).toBeDefined();
     const to = created && "to" in created ? created.to : [];
-    expect(to.toSorted()).toEqual([ownerId, staff.id, a.id].toSorted());
+    expect(to.toSorted()).toEqual([ownerId, staff.id, quiet.id, a.id].toSorted());
     expect(to).not.toContain(b.id);
     // The staff member sees it in Needs you.
     expect((await staff.api.inbox.list()).mentions[0]).toMatchObject({

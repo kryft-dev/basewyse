@@ -9,6 +9,7 @@ import {
   closeAll,
   database,
   errorCode,
+  events,
   files,
   limiter,
   presetIds,
@@ -18,6 +19,17 @@ afterAll(closeAll);
 
 const upload = (name = "handover.txt") =>
   new File(["Approved handover"], name, { type: "text/plain" });
+
+function expectDeliveryEvent(workspaceId: string, projectId: string, recipients: Array<string>) {
+  const event = events.at(-1);
+  expect(event).toEqual({
+    type: "project.changed",
+    workspaceId,
+    projectId,
+    to: expect.arrayContaining(recipients),
+  });
+  expect(event && "to" in event ? event.to : []).toHaveLength(recipients.length);
+}
 
 async function download(id: string, headers: Headers) {
   const { response } = await openApiHandler.handle(
@@ -39,7 +51,7 @@ async function download(id: string, headers: Headers) {
 }
 
 it("publishes both milestone kinds and rechecks sharing on every file download", async () => {
-  const { owner, ws, join } = await agency();
+  const { owner, ownerId, ws, join } = await agency();
   const company = await owner.company.create({ name: "Client" });
   const project = await owner.project.create({ name: "Website", companyId: company.id });
   const client = await join("client", ["client_viewer"], company.id);
@@ -59,22 +71,27 @@ it("publishes both milestone kinds and rechecks sharing on every file download",
   expect(await errorCode(developer.api.projectMilestone.create(createMilestone))).toBe("FORBIDDEN");
 
   const milestone = await manager.api.projectMilestone.create(createMilestone);
+  const staff = [ownerId, manager.id, developer.id];
+  expectDeliveryEvent(ws.id, project.id, staff);
   const billing = await manager.api.projectMilestone.create({
     projectId: project.id,
     kind: "billing",
     title: "Deposit due",
     published: true,
   });
+  expectDeliveryEvent(ws.id, project.id, [...staff, client.id]);
   const attachment = await manager.api.projectFile.upload({
     projectId: project.id,
     milestoneId: milestone.id,
     file: upload(),
     shared: true,
   });
+  expectDeliveryEvent(ws.id, project.id, staff);
   const privateFile = await developer.api.projectFile.upload({
     projectId: project.id,
     file: upload("notes.txt"),
   });
+  expectDeliveryEvent(ws.id, project.id, staff);
   expect(
     await errorCode(developer.api.projectFile.setShared({ id: privateFile.id, shared: true })),
   ).toBe("FORBIDDEN");
@@ -95,6 +112,7 @@ it("publishes both milestone kinds and rechecks sharing on every file download",
     published: true,
     completed: true,
   });
+  expectDeliveryEvent(ws.id, project.id, [...staff, client.id]);
   expect(nowPublished.completedAt).toBeInstanceOf(Date);
   expect(await manager.api.projectMilestone.update({ id: milestone.id, completed: true })).toEqual(
     nowPublished,
@@ -110,9 +128,11 @@ it("publishes both milestone kinds and rechecks sharing on every file download",
   expect(await response?.text()).toBe("Approved handover");
 
   await manager.api.projectMilestone.update({ id: milestone.id, published: false });
+  expectDeliveryEvent(ws.id, project.id, [...staff, client.id]);
   expect(await errorCode(client.api.portal.projectFile({ id: attachment.id }))).toBe("NOT_FOUND");
   await manager.api.projectMilestone.update({ id: milestone.id, published: true });
   await manager.api.projectFile.setShared({ id: attachment.id, shared: false });
+  expectDeliveryEvent(ws.id, project.id, [...staff, client.id]);
   expect((await download(attachment.id, client.headers))?.status).toBe(404);
   expect((await client.api.portal.project({ id: project.id })).files).toEqual([]);
   expect(await (await manager.api.projectFile.download({ id: attachment.id })).text()).toBe(
@@ -127,7 +147,7 @@ it("publishes both milestone kinds and rechecks sharing on every file download",
 });
 
 it("isolates programme-restricted clients, roles, projects and workspaces", async () => {
-  const { owner, ws, join } = await agency();
+  const { owner, ownerId, ws, join } = await agency();
   const company = await owner.company.create({ name: "Client" });
   const outsiderCompany = await owner.company.create({ name: "Other client" });
   const programme = await owner.programme.create({ companyId: company.id, name: "Selected work" });
@@ -149,6 +169,7 @@ it("isolates programme-restricted clients, roles, projects and workspaces", asyn
     title: "Deposit",
     published: true,
   });
+  expectDeliveryEvent(ws.id, project.id, [ownerId, noFiles.id]);
   expect(
     await errorCode(
       owner.projectFile.upload({
@@ -164,6 +185,7 @@ it("isolates programme-restricted clients, roles, projects and workspaces", asyn
     file: upload(),
     shared: true,
   });
+  expectDeliveryEvent(ws.id, project.id, [ownerId]);
   const scope = { membershipId: restricted.id, client: true, clientCompanyId: company.id };
   const raw = () =>
     database.withWorkspace(
@@ -199,6 +221,10 @@ it("isolates programme-restricted clients, roles, projects and workspaces", asyn
   expect(await (await restricted.api.portal.projectFile({ id: file.id })).text()).toBe(
     "Approved handover",
   );
+  await owner.projectFile.setShared({ id: file.id, shared: false });
+  expectDeliveryEvent(ws.id, project.id, [ownerId, restricted.id]);
+  await owner.projectFile.setShared({ id: file.id, shared: true });
+  expectDeliveryEvent(ws.id, project.id, [ownerId, restricted.id]);
   await owner.programme.setMemberAccess({ membershipId: restricted.id, programmeIds: [] });
   expect((await download(file.id, restricted.headers))?.status).toBe(404);
 
@@ -278,5 +304,7 @@ it("restricts NDA delivery to the assigned team and keeps existing shares off th
     ),
   ).toBe("BAD_REQUEST");
   await manager.api.projectMilestone.update({ id: milestone.id, published: false });
+  expectDeliveryEvent(ws.id, project.id, [manager.id]);
   await manager.api.projectFile.setShared({ id: file.id, shared: false });
+  expectDeliveryEvent(ws.id, project.id, [manager.id]);
 });

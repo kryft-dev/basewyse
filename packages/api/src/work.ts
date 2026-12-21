@@ -874,8 +874,7 @@ export const projectProcedures = {
           })),
           tasks,
           clientRequests: await loadClientRequests(tx, context, { projectId: input.id }),
-          canCreateClientRequest:
-            Boolean(access.row.companyId) && access.canManage && can(context, "contact.view.all"),
+          canCreateClientRequest: Boolean(access.row.companyId) && access.canManage,
           canWork: access.canWork,
           canManage: access.canManage,
           ...(await loadTeamDelivery(tx, context, access)),

@@ -34,6 +34,47 @@ async function setup() {
 }
 
 describe("client requests", () => {
+  it("lets a project manager choose owners only for managed projects without directory access", async () => {
+    const { owner, company, project, assignee, contact, join } = await setup();
+    const manager = await join("project-manager", ["project_manager"]);
+    await owner.project.addMember({
+      projectId: project.id,
+      membershipId: manager.id,
+      role: "manager",
+    });
+    const other = await owner.project.create({ name: "Another project", companyId: company.id });
+    await owner.project.addMember({
+      projectId: other.id,
+      membershipId: manager.id,
+      role: "viewer",
+    });
+    const scope = { companyId: company.id, projectId: project.id };
+
+    expect(await errorCode(manager.api.contact.list({ companyId: company.id }))).toBe("FORBIDDEN");
+    expect(await errorCode(manager.api.clientRequest.contacts({ companyId: company.id }))).toBe(
+      "FORBIDDEN",
+    );
+    expect(
+      await errorCode(
+        manager.api.clientRequest.contacts({
+          companyId: company.id,
+          projectId: other.id,
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+    expect((await manager.api.project.get({ id: other.id })).canCreateClientRequest).toBe(false);
+    expect((await manager.api.project.get({ id: project.id })).canCreateClientRequest).toBe(true);
+    expect(await manager.api.clientRequest.contacts(scope)).toEqual([
+      { id: contact.id, name: contact.name },
+    ]);
+    const request = await manager.api.clientRequest.create({
+      ...scope,
+      contactId: contact.id,
+      title: "Supply final artwork",
+    });
+    expect((await assignee.api.portal.home()).clientRequests).toMatchObject([{ id: request.id }]);
+  });
+
   it("shows one outstanding request across views, protects private notes, and clears it on completion", async () => {
     const { owner, ws, company, project, assignee, peer, contact, create, join } = await setup();
     const viewer = await join("viewer", ["client_viewer"], company.id);

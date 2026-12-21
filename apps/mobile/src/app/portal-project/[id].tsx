@@ -4,6 +4,7 @@ import { ActivityIndicator, StyleSheet, Text } from "react-native";
 
 import { Glass } from "@/components/glass";
 import { PortalProjectTeam } from "@/components/portal-project-team";
+import { PortalWaitingOnYou } from "@/components/portal-waiting-on-you";
 import { ProjectDelivery } from "@/components/project-delivery";
 import { Screen } from "@/components/screen";
 import { StatusPill } from "@/components/status-pill";
@@ -39,6 +40,7 @@ export default function PortalProjectScreen() {
       {project ? (
         <>
           <StatusPill status={project.status} />
+          <PortalWaitingOnYou requests={project.clientRequests} />
           <PortalProjectTeam names={project.clientTeam} />
           <ProjectDelivery project={project} portal />
           {project.milestones.length === 0 && project.files.length === 0 ? (

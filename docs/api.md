@@ -234,7 +234,7 @@ Archive a contact with `active: false`. Leads and signer snapshots keep their ex
 
 ## Client requests
 
-An active company contact can own a request when their email matches an active client membership with `portal.projects`, `portal.requests` and access to the relevant project. A request without a project requires whole-company portal access. Project managers handle project requests. Company managers with company read access handle requests without a project. Selecting the contact also takes `contact.view.all`.
+An active company contact can own a request when their email matches an active client membership with `portal.projects`, `portal.requests` and access to the relevant project. Project managers can select eligible contacts for the projects they manage. The picker returns IDs and names. A request without a project requires whole-company portal access for the recipient and `company.view.all`, `company.manage.all`, and `contact.view.all` for the sender.
 
 | Procedure                 | REST endpoint                               |
 | ------------------------- | ------------------------------------------- |

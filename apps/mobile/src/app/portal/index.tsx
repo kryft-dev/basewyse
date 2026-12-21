@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-nati
 
 import { Glass } from "@/components/glass";
 import { Icon } from "@/components/icon";
+import { PortalWaitingOnYou } from "@/components/portal-waiting-on-you";
 import { ProgrammeGroups } from "@/components/programme-groups";
 import { Screen } from "@/components/screen";
 import { StatusPill } from "@/components/status-pill";
@@ -50,7 +51,9 @@ export default function PortalProjects() {
         </Glass>
       ) : (
         <>
-          {waiting.length > 0 ? <WaitingOnYou approvals={waiting} /> : null}
+          <PortalWaitingOnYou requests={data.clientRequests} showProject>
+            {waiting.length > 0 ? <WaitingApprovals approvals={waiting} /> : null}
+          </PortalWaitingOnYou>
           {data.owed.length > 0 ? (
             <Pressable accessibilityRole="link" onPress={() => router.push("/portal/invoices")}>
               <Glass radius={28} style={styles.owed}>
@@ -83,13 +86,12 @@ export default function PortalProjects() {
 const loadApprovals = (client: ApiClient) =>
   client.portal.approvals.list().catch((): Array<PortalApproval> => []);
 
-function WaitingOnYou({ approvals }: { approvals: ReadonlyArray<PortalApproval> }) {
+function WaitingApprovals({ approvals }: { approvals: ReadonlyArray<PortalApproval> }) {
   const styles = useStyles();
   const colors = usePalette();
   const { accent } = useBrand();
   return (
-    <Glass radius={28} style={styles.waiting}>
-      <Text style={styles.waitingTitle}>Waiting on you</Text>
+    <View style={styles.waiting}>
       {approvals.map((one) => (
         <Pressable
           key={one.id}
@@ -112,7 +114,7 @@ function WaitingOnYou({ approvals }: { approvals: ReadonlyArray<PortalApproval> 
           <Icon name="chevron" size={18} color={colors.muted} />
         </Pressable>
       ))}
-    </Glass>
+    </View>
   );
 }
 
@@ -196,8 +198,7 @@ const useStyles = themed((colors) =>
     owedLabel: { fontSize: 13, fontWeight: "600", color: colors.muted },
     owedValue: { fontSize: 24, fontWeight: "700", color: colors.ink, letterSpacing: -0.3 },
     pressed: { opacity: 0.85, transform: [{ scale: 0.99 }] },
-    waiting: { padding: 18, gap: 10 },
-    waitingTitle: { fontSize: 17, fontWeight: "700", color: colors.ink },
+    waiting: { gap: 10 },
     waitingRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 4 },
     waitingDot: {
       width: 38,
