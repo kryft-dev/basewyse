@@ -430,6 +430,7 @@ const CLIENT_MAY = new Set([
   "workspace.list",
   "workspace.setActive",
   "workspace.brand",
+  "invitation.pending",
   "channel.list",
   "channel.get",
   "channel.markRead",
@@ -524,6 +525,8 @@ describe("the access matrix for client members", () => {
       ],
       ["role.reset", () => errorCode(api.role.reset({ id: staffRoles[0] }))],
       ["role.create", () => errorCode(api.role.create({ name: "Mine" }))],
+      ["invitation.pending", () => errorCode(api.invitation.pending())],
+      ["invitation.accept", () => errorCode(api.invitation.accept({ id: pending.id }))],
       ["invitation.list", () => errorCode(api.invitation.list())],
       [
         "invitation.create",
@@ -1029,6 +1032,8 @@ describe("the access matrix for client members", () => {
     const expected = new Map(
       [...calls.keys()].map((path) => [path, CLIENT_MAY.has(path) ? "no error" : "FORBIDDEN"]),
     );
+    // The invite exists, but is addressed to someone else.
+    expected.set("invitation.accept", "NOT_FOUND");
     expect(Object.fromEntries(outcome)).toEqual(Object.fromEntries(expected));
   });
 });

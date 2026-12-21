@@ -12,7 +12,13 @@
 //
 // Invitations and memberships are Better Auth's tables, so they are read and written as
 // basewyse_server (docs/database-roles.md); companies are checked under row-level security.
-import { INVITE_LIFETIME_MS, inviteState, newInviteToken } from "@basewyse/auth";
+import {
+  acceptInviteForAddress,
+  INVITE_LIFETIME_MS,
+  inviteState,
+  newInviteToken,
+  pendingInvitesForAddress,
+} from "@basewyse/auth";
 import type { Transaction } from "@basewyse/db";
 import { can as allows, isPermission } from "@basewyse/db/permissions";
 import {
@@ -30,7 +36,14 @@ import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 
 import type { ApiContext } from "./context.ts";
-import { activeMember, can, requireAny, requirePermission, teamProcedure } from "./procedures.ts";
+import {
+  activeMember,
+  authed,
+  can,
+  requireAny,
+  requirePermission,
+  teamProcedure,
+} from "./procedures.ts";
 import type { Caller } from "./work.ts";
 import { announce, CompanyRef, displayName, Person } from "./work.ts";
 
@@ -281,6 +294,56 @@ async function checkInviteRoles(context: Context, roleIds: ReadonlyArray<string>
 }
 
 export const invitationProcedures = {
+  /** Invitations for the signed-in user's verified address, independent of their memberships. */
+  pending: authed
+    .route({ method: "GET", path: "/invitations/pending", summary: "Invites addressed to you" })
+    .output(
+      z.array(
+        z.object({
+          id: z.uuid(),
+          client: z.boolean(),
+          roles: z.array(z.string()),
+          company: z.string().nullable(),
+          workspace: z.object({
+            name: z.string(),
+            logo: z.string().nullable(),
+            accentColor: z.string().nullable(),
+          }),
+        }),
+      ),
+    )
+    .handler(({ context }) =>
+      context.user.emailVerified
+        ? pendingInvitesForAddress(context.database.db, context.user.email)
+        : [],
+    ),
+
+  /** Accepts an invitation addressed to the current user and activates its workspace. */
+  accept: authed
+    .route({ method: "POST", path: "/invitations/{id}/accept", summary: "Accept your invite" })
+    .input(z.object({ id: z.uuid() }))
+    .output(z.object({ workspaceId: z.uuid(), client: z.boolean() }))
+    .handler(async ({ input, context }) => {
+      if (!context.user.emailVerified) {
+        throw new ORPCError("FORBIDDEN", {
+          message: "Verify your email address to accept an invite.",
+        });
+      }
+      const accepted = await acceptInviteForAddress(context.database.db, input.id, context.user);
+      if (accepted.state !== "accepted") {
+        throw new ORPCError("NOT_FOUND", { message: "This invite is no longer available." });
+      }
+      const { workspaceId, client, membershipId } = accepted;
+      if (!accepted.replayed) {
+        await announce(context, { type: "member.joined", workspaceId, membershipId });
+      }
+      await context.auth.api.setActiveOrganization({
+        body: { organizationId: workspaceId },
+        headers: context.headers,
+      });
+      return { workspaceId, client };
+    }),
+
   /** Open invites, pending and expired, newest first: the kinds the caller may send. */
   list: teamProcedure
     .route({ method: "GET", path: "/invitations", summary: "Open invites" })

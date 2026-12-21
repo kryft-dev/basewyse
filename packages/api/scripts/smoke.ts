@@ -1,7 +1,7 @@
 // End-to-end check of a running stack: magic-link sign-in through Mailpit, a workspace, a task
 // in the inbox, a second session that hears about it over the realtime socket, a project
-// with a task that shows in My work, a deal won into a project, and chat: a teammate invited
-// into the workspace hears a message live, and its mention lands in their Inbox; an invoice sent
+// with a task that shows in My work, a deal won into a project, and chat: a teammate who accepts
+// an invitation after sign-in hears a message live, and its mention lands in their Inbox; an invoice sent
 // and partly paid with the Money figures following live; the teammate removed, and invited back
 // into their own membership; and the portal: a client invited by email, who sees only their
 // company's invoices and client channels, and whose message the agency hears live.
@@ -48,10 +48,10 @@ async function linkInMail(email: string, since: number, pattern: RegExp) {
       `${MAILPIT_URL}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`,
     );
     const { messages } = MailpitSearch.parse(await search.json());
-    const fresh = messages.find((message) => Date.parse(message.Created) >= since - 1000);
-    if (fresh) {
+    const fresh = messages.filter((message) => Date.parse(message.Created) >= since - 1000);
+    for (const { ID } of fresh) {
       const message = MailpitMessage.parse(
-        await (await fetch(`${MAILPIT_URL}/api/v1/message/${fresh.ID}`)).json(),
+        await (await fetch(`${MAILPIT_URL}/api/v1/message/${ID}`)).json(),
       );
       const link = pattern.exec(message.Text)?.[0];
       if (link) {
@@ -127,6 +127,56 @@ function apiFor(cookie: string) {
   return createApiClient({ url: `${BASE_URL}/api/rpc`, headers: () => ({ cookie }) });
 }
 
+async function expectLandingRedirect(cookie: string, destination: string) {
+  const landing = await fetch(`${BASE_URL}/`, { headers: { cookie }, redirect: "manual" });
+  const location = landing.headers.get("location");
+  assert(
+    landing.status >= 300 &&
+      landing.status < 400 &&
+      location !== null &&
+      new URL(location, BASE_URL).pathname === destination,
+    `the landing page redirects to ${destination} (${landing.status}, ${location})`,
+  );
+}
+
+/** Signs in by magic link, checks the invitation offer, and accepts it from the same session. */
+async function acceptAfterSignIn(
+  email: string,
+  inviteId: string,
+  workspace: { id: string; name: string },
+  destination: "/inbox" | "/portal",
+) {
+  const cookie = await signIn(email);
+  const recipient = apiFor(cookie);
+  const landing = await fetch(`${BASE_URL}/`, { headers: { cookie }, redirect: "manual" });
+  const content = await landing.text();
+  assert(
+    landing.ok &&
+      content.includes("Your invitations") &&
+      content.includes(workspace.name) &&
+      content.includes("Accept invitation"),
+    `ordinary sign-in renders the workspace invitation (${landing.status})`,
+  );
+  const pending = await recipient.invitation.pending();
+  assert(
+    pending.length === 1 && pending[0].id === inviteId,
+    "the signed-in account sees its open invitation",
+  );
+  assert(
+    (await recipient.me()).activeWorkspaceId === null &&
+      (await recipient.workspace.list()).length === 0,
+    "viewing the invitation does not grant workspace access",
+  );
+  const accepted = await recipient.invitation.accept({ id: inviteId });
+  assert(
+    accepted.workspaceId === workspace.id && accepted.client === (destination === "/portal"),
+    "explicit acceptance grants the invitation's membership",
+  );
+  assert((await recipient.invitation.pending()).length === 0, "the accepted invitation is gone");
+  await expectLandingRedirect(cookie, destination);
+  return cookie;
+}
+
 function openSocket(cookie?: string) {
   const url = `${BASE_URL.replace(/^http/, "ws")}/api/socket`;
   // Node's WebSocket (undici) accepts headers; browsers send the cookie on their own.
@@ -162,6 +212,7 @@ assert(
   me.user.email === email && me.activeWorkspaceId === null,
   "me() shows the new user with no workspace",
 );
+await expectLandingRedirect(first, "/welcome");
 
 await api.setName({ name: "Smoke Test" });
 const workspace = await api.workspace.create({ name: "Smoke Studio" });
@@ -283,9 +334,16 @@ const roleId = (key: string) => {
   return found.id;
 };
 const teammateEmail = `smoke-teammate-${Date.now()}@example.com`;
-const invitedAt = Date.now();
-await api.invitation.create({ email: teammateEmail, roleIds: [roleId("developer")] });
-const teammateCookie = await acceptInvite(teammateEmail, invitedAt);
+const teammateInvite = await api.invitation.create({
+  email: teammateEmail,
+  roleIds: [roleId("developer")],
+});
+const teammateCookie = await acceptAfterSignIn(
+  teammateEmail,
+  teammateInvite.id,
+  workspace,
+  "/inbox",
+);
 const teammate = apiFor(teammateCookie);
 assert(
   (await teammate.me()).activeWorkspaceId === workspace.id,
@@ -293,9 +351,7 @@ assert(
 );
 const teammateId = (await teammate.inbox.list()).membershipId;
 await api.project.addMember({ projectId: project.id, membershipId: teammateId });
-step(
-  `invited ${teammateEmail} as a Developer by email, accepted from Mailpit, put them on the project`,
-);
+step("invited a Developer, accepted after ordinary sign-in, and added them to the project");
 
 const projectPage = await api.project.get({ id: project.id });
 const internal = projectPage.channels.find((one) => one.kind === "project");
@@ -474,20 +530,19 @@ const oroDraft = await api.invoice.create({
   lines: [{ description: "Still a draft", quantity: 1, unitPriceMinor: 1000 }],
 });
 const clientEmail = `smoke-client-${Date.now()}@example.com`;
-const clientAt = Date.now();
-await api.invitation.create({
+const clientInvite = await api.invitation.create({
   email: clientEmail,
   roleIds: [roleId("client_contributor")],
   companyId: oro.id,
 });
-const clientCookie = await acceptInvite(clientEmail, clientAt);
+const clientCookie = await acceptAfterSignIn(clientEmail, clientInvite.id, workspace, "/portal");
 const client = apiFor(clientCookie);
 const clientMe = await client.me();
 assert(
   clientMe.membership?.client === true && clientMe.membership.companyId === oro.id,
   "the client is a client member of Oro Coffee",
 );
-step(`invited ${clientEmail} as a client of Oro Coffee; accepted from Mailpit`);
+step("invited a client of Oro Coffee and accepted after ordinary sign-in");
 
 const portal = await client.portal.home();
 assert(portal.company?.id === oro.id, "the portal is Oro Coffee's");

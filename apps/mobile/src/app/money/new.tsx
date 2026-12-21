@@ -1,3 +1,5 @@
+import { ORPCError } from "@orpc/client";
+import { randomUUID } from "expo-crypto";
 import { router } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
@@ -6,11 +8,18 @@ import { Button } from "@/components/button";
 import { Field } from "@/components/field";
 import { Glass } from "@/components/glass";
 import { Icon } from "@/components/icon";
+import { confirmInvoiceSend } from "@/components/invoice-send-confirmation";
 import { Screen } from "@/components/screen";
 import { describeError } from "@/lib/api";
 import type { ApiClient } from "@/lib/api";
 import { formatDay } from "@/lib/deals";
 import { useInbox } from "@/lib/inbox";
+import {
+  createInvoiceAction,
+  invoiceRecipientAndAmount,
+  sendReviewedInvoice,
+} from "@/lib/invoice-send";
+import type { InvoiceReview } from "@/lib/invoice-send";
 import { useLiveQuery } from "@/lib/live-query";
 import { CURRENCIES, formatAmount, today, toMinor } from "@/lib/money";
 import { useSession } from "@/lib/session";
@@ -24,6 +33,13 @@ interface LineDraft {
   quantity: string;
   price: string;
 }
+
+interface InvoiceForm {
+  input: Parameters<ApiClient["invoice"]["create"]>[0];
+  review: InvoiceReview;
+}
+
+type InvoiceAttempt = InvoiceForm & { input: InvoiceForm["input"] & { requestId: string } };
 
 const emptyLine = (key: number): LineDraft => ({ key, description: "", quantity: "1", price: "" });
 
@@ -43,7 +59,7 @@ const loadChoices = async (api: ApiClient) => ({
 export default function NewInvoice() {
   const styles = useStyles();
   const colors = usePalette();
-  const { api } = useSession();
+  const { api, can } = useSession();
   const { refresh } = useInbox();
   const choices = useLiveQuery(loadChoices);
   const [companyId, setCompanyId] = useState<string | null>(null);
@@ -53,6 +69,8 @@ export default function NewInvoice() {
   const [lines, setLines] = useState<Array<LineDraft>>([emptyLine(0)]);
   const [busy, setBusy] = useState<"draft" | "send" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState<InvoiceAttempt | null>(null);
+  const [run] = useState(createInvoiceAction);
 
   const companies = choices.data?.companies ?? [];
   const projects = (choices.data?.projects ?? []).filter(
@@ -79,17 +97,18 @@ export default function NewInvoice() {
     setError(null);
   };
 
-  async function save(send: boolean) {
-    if (!companyId) {
+  function readForm(): InvoiceForm | null {
+    const company = companies.find((one) => one.id === companyId);
+    if (!company) {
       setError("Choose the company to invoice.");
-      return;
+      return null;
     }
     const filled = read.filter(
       (line) => line.description || line.unitPriceMinor !== null || line.quantity !== 1,
     );
     if (filled.length === 0) {
       setError("Add a line: what it is for, how many, and the price of one.");
-      return;
+      return null;
     }
     const bad = filled.find(
       (line) =>
@@ -100,16 +119,12 @@ export default function NewInvoice() {
     );
     if (bad) {
       setError("Each line needs what it is for, a quantity above zero, and a price.");
-      return;
+      return null;
     }
-    if (!api) {
-      return;
-    }
-    setBusy(send ? "send" : "draft");
-    setError(null);
-    try {
-      const draft = await api.invoice.create({
-        companyId,
+    return {
+      review: { companyId: company.id, companyName: company.name, currency, totalMinor: total },
+      input: {
+        companyId: company.id,
         projectId,
         currency,
         issuedOn,
@@ -119,12 +134,55 @@ export default function NewInvoice() {
           quantity: line.quantity,
           unitPriceMinor: line.unitPriceMinor ?? 0,
         })),
-      });
-      if (send) {
-        await api.invoice.send({ id: draft.id });
-      }
-      void refresh();
-      router.replace({ pathname: "/money/[id]", params: { id: draft.id } });
+      },
+    };
+  }
+
+  async function save(send: boolean) {
+    if (!api) {
+      return;
+    }
+    const details = attempt ?? readForm();
+    if (!details) {
+      return;
+    }
+    if (send && details.review.totalMinor <= 0) {
+      setError("Add a line with an amount before sending it.");
+      return;
+    }
+    try {
+      await run(
+        async () => {
+          setBusy(send ? "send" : "draft");
+          setError(null);
+          // Keep the same request ID and details until we know whether the server created the draft.
+          const pending = attempt ?? {
+            ...details,
+            input: { ...details.input, requestId: randomUUID() },
+          };
+          setAttempt(pending);
+          const draft = await api.invoice.create(pending.input).catch((error_: unknown) => {
+            if (error_ instanceof ORPCError && error_.code === "BAD_REQUEST") {
+              setAttempt(null);
+            }
+            throw error_;
+          });
+          let sendFailed = false;
+          if (send && draft.number === null) {
+            try {
+              await sendReviewedInvoice(api.invoice, draft.id, pending.review);
+            } catch {
+              sendFailed = true;
+            }
+          }
+          void refresh();
+          router.replace({
+            pathname: "/money/[id]",
+            params: { id: draft.id, sendFailed: sendFailed ? "1" : undefined },
+          });
+        },
+        send ? () => confirmInvoiceSend(details.review) : undefined,
+      );
     } catch (error_) {
       setError(describeError(error_));
       setBusy(null);
@@ -133,7 +191,16 @@ export default function NewInvoice() {
 
   return (
     <Screen title="New invoice" back>
-      {!choices.data ? (
+      {attempt ? (
+        <Glass radius={26} style={styles.line}>
+          <Text style={styles.label}>{invoiceRecipientAndAmount(attempt.review)}</Text>
+          {busy === null ? (
+            <Text style={styles.hint}>
+              The draft save could not be confirmed. Try again with these details.
+            </Text>
+          ) : null}
+        </Glass>
+      ) : !choices.data ? (
         <Glass radius={28} style={styles.loading}>
           {choices.error ? (
             <Text style={styles.error}>{choices.error}</Text>
@@ -243,18 +310,24 @@ export default function NewInvoice() {
             <Text style={styles.totalLabel}>Total</Text>
             <Text style={styles.totalValue}>{formatAmount(total, currency)}</Text>
           </Glass>
+        </>
+      )}
+      {attempt || companies.length > 0 ? (
+        <>
           {error ? (
             <Text style={styles.error} accessibilityLiveRegion="polite">
               {error}
             </Text>
           ) : null}
-          <Button
-            label="Send invoice"
-            busy={busy === "send"}
-            disabled={busy !== null}
-            icon={<Icon name="arrow" size={20} />}
-            onPress={() => void save(true)}
-          />
+          {can("invoice.send") ? (
+            <Button
+              label="Send invoice"
+              busy={busy === "send"}
+              disabled={busy !== null}
+              icon={<Icon name="arrow" size={20} />}
+              onPress={() => void save(true)}
+            />
+          ) : null}
           <Button
             variant="glass"
             label="Keep as a draft"
@@ -262,12 +335,8 @@ export default function NewInvoice() {
             disabled={busy !== null}
             onPress={() => void save(false)}
           />
-          <Text style={styles.hint}>
-            Sending gives it the next number and shows it in the client&rsquo;s portal. No email is
-            sent yet. A sent invoice is never edited, only voided.
-          </Text>
         </>
-      )}
+      ) : null}
     </Screen>
   );
 }

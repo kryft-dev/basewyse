@@ -1,7 +1,7 @@
 // Documents and signing (docs/adr/0015-documents-and-signing.md): statuses and their moves, the
 // hash lock on executed documents, who may sign, AI agents refused, and what clients see.
 import { DOCUMENT_MOVES, DOCUMENT_STATUSES } from "@basewyse/db/documents";
-import { document, documentVersion } from "@basewyse/db/schema";
+import { document, documentSignature, documentVersion } from "@basewyse/db/schema";
 import { eq, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { afterAll, describe, expect, it } from "vite-plus/test";
@@ -231,32 +231,84 @@ describe("the hash lock", () => {
 });
 
 describe("who signs", () => {
-  it("signs for the agency only with document.sign_on_behalf, and never as an AI agent", async () => {
-    const { owner, ownerHeaders, join, draft } = await setUp();
+  it("lets the non-owner CEO and owner sign their own lines alongside the client", async () => {
+    const { owner, ownerId, client, oro, join, draft } = await setUp();
+    const ceo = await join("ceo", ["ceo"]);
     const coo = await join("coo", ["coo"]);
-    await owner.document.send({ id: draft.id });
-    // The COO sends documents but does not sign for the agency.
-    expect(
-      await errorCode(coo.api.document.sign({ id: draft.id, typedName: "Coo", consent: true })),
-    ).toBe("FORBIDDEN");
-    // The owner may, but not through an AI agent's request.
-    const asAgent = new Headers(ownerHeaders);
+    await owner.member.setRoles({ id: ownerId, roleIds: [] });
+    expect((await owner.me()).membership).toMatchObject({ owner: true, roles: [] });
+    expect((await ceo.api.me()).membership?.owner).toBe(false);
+    const signers = await owner.document.setSigners({
+      id: draft.id,
+      signers: [
+        { side: "agency", membershipId: ceo.id, name: "Agency CEO" },
+        { side: "agency", membershipId: ownerId, name: "Agency Owner" },
+        { side: "party", companyId: oro.id, membershipId: client.id, name: "Olive Oro" },
+      ],
+    });
+    const [ceoLine, ownerLine, clientLine] = signers.signersList;
+    const sent = await owner.document.send({ id: draft.id });
+    const [rendered] = sent.versions;
+    const ownerSign = { id: draft.id, typedName: "Agency Owner", consent: true as const };
+    const ceoSign = { id: draft.id, typedName: "Agency CEO", consent: true as const };
+    expect((await coo.api.document.get({ id: draft.id })).id).toBe(draft.id);
+    expect(await errorCode(coo.api.document.sign({ ...ceoSign, typedName: "COO" }))).toBe(
+      "FORBIDDEN",
+    );
+    const asAgent = new Headers(ceo.headers);
     asAgent.set(AGENT_HEADER, "contract-reviewer");
     const agent = clientFor(asAgent);
-    expect(
-      await errorCode(agent.document.sign({ id: draft.id, typedName: "Owner", consent: true })),
-    ).toBe("FORBIDDEN");
+    expect(await errorCode(agent.document.sign(ceoSign))).toBe("FORBIDDEN");
     expect(
       await errorCode(
         agent.document.uploadSigned({ id: draft.id, file: new File(["%PDF-1.4"], "s.pdf") }),
       ),
     ).toBe("FORBIDDEN");
-    const signed = await owner.document.sign({ id: draft.id, typedName: "Owner", consent: true });
-    expect(signed.status).toBe("partly_signed");
-    // Signing again: no line left.
+    const partly = await owner.document.sign(ownerSign);
+    expect(partly.status).toBe("partly_signed");
+    expect(partly.signersList[0].signature).toBeNull();
+    expect(await errorCode(owner.document.sign(ownerSign))).toBe("FORBIDDEN");
+    await client.api.portal.documents.sign({ id: draft.id, typedName: "Olive Oro", consent: true });
+    const executed = await ceo.api.document.sign(ceoSign);
+    expect(executed.status).toBe("executed");
+    const signatures = await database.db
+      .select()
+      .from(documentSignature)
+      .where(eq(documentSignature.documentId, draft.id));
+    expect(signatures).toHaveLength(3);
+    expect(signatures).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          signerId: ceoLine.id,
+          membershipId: ceo.id,
+          typedName: ceoSign.typedName,
+          method: "agency",
+          consent: true,
+          versionId: rendered.id,
+          sha256: rendered.sha256,
+        }),
+        expect.objectContaining({
+          signerId: ownerLine.id,
+          membershipId: ownerId,
+          method: "agency",
+        }),
+        expect.objectContaining({
+          signerId: clientLine.id,
+          membershipId: client.id,
+          method: "portal",
+        }),
+      ]),
+    );
+    const pdf = await ceo.api.document.pdf({ id: draft.id });
+    expect(sha(await pdf.arrayBuffer())).toBe(executed.executedSha256);
     expect(
-      await errorCode(owner.document.sign({ id: draft.id, typedName: "Owner", consent: true })),
-    ).toBe("FORBIDDEN");
+      await failure(
+        database.db
+          .update(documentVersion)
+          .set({ fileName: "changed.pdf" })
+          .where(eq(documentVersion.id, executed.versions[0].id)),
+      ),
+    ).toMatch(/never changed or deleted/);
   }, 60_000);
 
   it("puts a sent document in the Inbox of those who sign it for the agency, until they do", async () => {
