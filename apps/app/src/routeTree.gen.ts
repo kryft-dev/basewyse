@@ -10,43 +10,765 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AppRouteImport } from './routes/_app'
+import { Route as InviteRouteImport } from './routes/invite'
+import { Route as PortalRouteImport } from './routes/portal'
+import { Route as WelcomeRouteImport } from './routes/welcome'
+import { Route as AppChannelsRouteImport } from './routes/_app/channels'
+import { Route as AppInboxRouteImport } from './routes/_app/inbox'
+import { Route as AppMyWorkRouteImport } from './routes/_app/my-work'
+import { Route as AppPeopleRouteImport } from './routes/_app/people'
+import { Route as AppRecordsRouteImport } from './routes/_app/records'
+import { Route as AppSettingsRouteImport } from './routes/_app/settings'
+import { Route as AppThisWeekRouteImport } from './routes/_app/this-week'
+import { Route as AppUiRouteImport } from './routes/_app/ui'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
+import { Route as PortalIndexRouteImport } from './routes/portal/index'
+import { Route as SignInIndexRouteImport } from './routes/sign-in/index'
+import { Route as SignInLinkRouteImport } from './routes/sign-in/link'
+import { Route as AppChannelsIndexRouteImport } from './routes/_app/channels/index'
+import { Route as AppChannelsChannelIdRouteImport } from './routes/_app/channels/$channelId'
+import { Route as AppClientsIndexRouteImport } from './routes/_app/clients/index'
+import { Route as AppClientsCompanyIdRouteImport } from './routes/_app/clients/$companyId'
+import { Route as AppDealsDealIdRouteImport } from './routes/_app/deals/$dealId'
+import { Route as AppDocumentsIndexRouteImport } from './routes/_app/documents/index'
+import { Route as AppDocumentsDocumentIdRouteImport } from './routes/_app/documents/$documentId'
+import { Route as AppFinanceIndexRouteImport } from './routes/_app/finance/index'
+import { Route as AppFinanceLedgerRouteImport } from './routes/_app/finance/ledger'
+import { Route as AppFinanceOverviewRouteImport } from './routes/_app/finance/overview'
+import { Route as AppFinanceReceivablesRouteImport } from './routes/_app/finance/receivables'
+import { Route as AppFinanceSpendingRouteImport } from './routes/_app/finance/spending'
+import { Route as AppFinanceStatementsRouteImport } from './routes/_app/finance/statements'
+import { Route as AppMoneyIndexRouteImport } from './routes/_app/money/index'
+import { Route as AppMoneyInvoiceIdRouteImport } from './routes/_app/money/$invoiceId'
+import { Route as AppPipelineIndexRouteImport } from './routes/_app/pipeline/index'
+import { Route as AppPipelineDealIdRouteImport } from './routes/_app/pipeline/$dealId'
+import { Route as AppProductionIndexRouteImport } from './routes/_app/production/index'
+import { Route as AppProductionProjectIdRouteImport } from './routes/_app/production/$projectId'
+import { Route as AppProjectsIndexRouteImport } from './routes/_app/projects/index'
+import { Route as AppProjectsProjectIdRouteImport } from './routes/_app/projects/$projectId'
+import { Route as AppSalesIndexRouteImport } from './routes/_app/sales/index'
+import { Route as AppSalesCommissionRouteImport } from './routes/_app/sales/commission'
+import { Route as AppSalesForecastRouteImport } from './routes/_app/sales/forecast'
+import { Route as AppSalesNextStepsRouteImport } from './routes/_app/sales/next-steps'
+import { Route as AppSalesOutreachRouteImport } from './routes/_app/sales/outreach'
+import { Route as AppSalesPipelineRouteImport } from './routes/_app/sales/pipeline'
+import { Route as AppSalesSetupRouteImport } from './routes/_app/sales/setup'
+import { Route as AppTasksTaskIdRouteImport } from './routes/_app/tasks/$taskId'
+import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiRpcSplatRouteImport } from './routes/api/rpc/$'
+import { Route as ApiV1SplatRouteImport } from './routes/api/v1/$'
+import { Route as PortalApprovalsApprovalIdRouteImport } from './routes/portal/approvals/$approvalId'
+import { Route as PortalDocumentsDocumentIdRouteImport } from './routes/portal/documents/$documentId'
+import { Route as PortalInvoicesInvoiceIdRouteImport } from './routes/portal/invoices/$invoiceId'
+import { Route as PortalProjectsProjectIdRouteImport } from './routes/portal/projects/$projectId'
+import { Route as PrintInvoicesInvoiceIdRouteImport } from './routes/print/invoices/$invoiceId'
+import { Route as PrintLinkTokenRouteImport } from './routes/print/link/$token'
+import { Route as PrintPortalInvoiceIdRouteImport } from './routes/print/portal/$invoiceId'
+import { Route as AppFinanceInvoicesIndexRouteImport } from './routes/_app/finance/invoices/index'
+import { Route as AppFinanceInvoicesInvoiceIdRouteImport } from './routes/_app/finance/invoices/$invoiceId'
+import { Route as AppSalesLeadsIndexRouteImport } from './routes/_app/sales/leads/index'
+import { Route as AppSalesLeadsLeadIdRouteImport } from './routes/_app/sales/leads/$leadId'
+import { Route as ApiDocumentsFileTokenRouteImport } from './routes/api/documents/file/$token'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AppRoute = AppRouteImport.update({
+  id: '/_app',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InviteRoute = InviteRouteImport.update({
+  id: '/invite',
+  path: '/invite',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PortalRoute = PortalRouteImport.update({
+  id: '/portal',
+  path: '/portal',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WelcomeRoute = WelcomeRouteImport.update({
+  id: '/welcome',
+  path: '/welcome',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AppChannelsRoute = AppChannelsRouteImport.update({
+  id: '/channels',
+  path: '/channels',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppInboxRoute = AppInboxRouteImport.update({
+  id: '/inbox',
+  path: '/inbox',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppMyWorkRoute = AppMyWorkRouteImport.update({
+  id: '/my-work',
+  path: '/my-work',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPeopleRoute = AppPeopleRouteImport.update({
+  id: '/people',
+  path: '/people',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppRecordsRoute = AppRecordsRouteImport.update({
+  id: '/records',
+  path: '/records',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSettingsRoute = AppSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppThisWeekRoute = AppThisWeekRouteImport.update({
+  id: '/this-week',
+  path: '/this-week',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppUiRoute = AppUiRouteImport.update({
+  id: '/ui',
+  path: '/ui',
+  getParentRoute: () => AppRoute,
+} as any)
 const ApiHealthRoute = ApiHealthRouteImport.update({
   id: '/api/health',
   path: '/api/health',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PortalIndexRoute = PortalIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => PortalRoute,
+} as any)
+const SignInIndexRoute = SignInIndexRouteImport.update({
+  id: '/sign-in/',
+  path: '/sign-in/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SignInLinkRoute = SignInLinkRouteImport.update({
+  id: '/sign-in/link',
+  path: '/sign-in/link',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AppChannelsIndexRoute = AppChannelsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AppChannelsRoute,
+} as any)
+const AppChannelsChannelIdRoute = AppChannelsChannelIdRouteImport.update({
+  id: '/$channelId',
+  path: '/$channelId',
+  getParentRoute: () => AppChannelsRoute,
+} as any)
+const AppClientsIndexRoute = AppClientsIndexRouteImport.update({
+  id: '/clients/',
+  path: '/clients/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppClientsCompanyIdRoute = AppClientsCompanyIdRouteImport.update({
+  id: '/clients/$companyId',
+  path: '/clients/$companyId',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppDealsDealIdRoute = AppDealsDealIdRouteImport.update({
+  id: '/deals/$dealId',
+  path: '/deals/$dealId',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppDocumentsIndexRoute = AppDocumentsIndexRouteImport.update({
+  id: '/documents/',
+  path: '/documents/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppDocumentsDocumentIdRoute = AppDocumentsDocumentIdRouteImport.update({
+  id: '/documents/$documentId',
+  path: '/documents/$documentId',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppFinanceIndexRoute = AppFinanceIndexRouteImport.update({
+  id: '/finance/',
+  path: '/finance/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppFinanceLedgerRoute = AppFinanceLedgerRouteImport.update({
+  id: '/finance/ledger',
+  path: '/finance/ledger',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppFinanceOverviewRoute = AppFinanceOverviewRouteImport.update({
+  id: '/finance/overview',
+  path: '/finance/overview',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppFinanceReceivablesRoute = AppFinanceReceivablesRouteImport.update({
+  id: '/finance/receivables',
+  path: '/finance/receivables',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppFinanceSpendingRoute = AppFinanceSpendingRouteImport.update({
+  id: '/finance/spending',
+  path: '/finance/spending',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppFinanceStatementsRoute = AppFinanceStatementsRouteImport.update({
+  id: '/finance/statements',
+  path: '/finance/statements',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppMoneyIndexRoute = AppMoneyIndexRouteImport.update({
+  id: '/money/',
+  path: '/money/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppMoneyInvoiceIdRoute = AppMoneyInvoiceIdRouteImport.update({
+  id: '/money/$invoiceId',
+  path: '/money/$invoiceId',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPipelineIndexRoute = AppPipelineIndexRouteImport.update({
+  id: '/pipeline/',
+  path: '/pipeline/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPipelineDealIdRoute = AppPipelineDealIdRouteImport.update({
+  id: '/pipeline/$dealId',
+  path: '/pipeline/$dealId',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppProductionIndexRoute = AppProductionIndexRouteImport.update({
+  id: '/production/',
+  path: '/production/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppProductionProjectIdRoute = AppProductionProjectIdRouteImport.update({
+  id: '/production/$projectId',
+  path: '/production/$projectId',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppProjectsIndexRoute = AppProjectsIndexRouteImport.update({
+  id: '/projects/',
+  path: '/projects/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppProjectsProjectIdRoute = AppProjectsProjectIdRouteImport.update({
+  id: '/projects/$projectId',
+  path: '/projects/$projectId',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSalesIndexRoute = AppSalesIndexRouteImport.update({
+  id: '/sales/',
+  path: '/sales/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSalesCommissionRoute = AppSalesCommissionRouteImport.update({
+  id: '/sales/commission',
+  path: '/sales/commission',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSalesForecastRoute = AppSalesForecastRouteImport.update({
+  id: '/sales/forecast',
+  path: '/sales/forecast',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSalesNextStepsRoute = AppSalesNextStepsRouteImport.update({
+  id: '/sales/next-steps',
+  path: '/sales/next-steps',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSalesOutreachRoute = AppSalesOutreachRouteImport.update({
+  id: '/sales/outreach',
+  path: '/sales/outreach',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSalesPipelineRoute = AppSalesPipelineRouteImport.update({
+  id: '/sales/pipeline',
+  path: '/sales/pipeline',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSalesSetupRoute = AppSalesSetupRouteImport.update({
+  id: '/sales/setup',
+  path: '/sales/setup',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppTasksTaskIdRoute = AppTasksTaskIdRouteImport.update({
+  id: '/tasks/$taskId',
+  path: '/tasks/$taskId',
+  getParentRoute: () => AppRoute,
+} as any)
+const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
+  id: '/api/auth/$',
+  path: '/api/auth/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiRpcSplatRoute = ApiRpcSplatRouteImport.update({
+  id: '/api/rpc/$',
+  path: '/api/rpc/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiV1SplatRoute = ApiV1SplatRouteImport.update({
+  id: '/api/v1/$',
+  path: '/api/v1/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PortalApprovalsApprovalIdRoute =
+  PortalApprovalsApprovalIdRouteImport.update({
+    id: '/approvals/$approvalId',
+    path: '/approvals/$approvalId',
+    getParentRoute: () => PortalRoute,
+  } as any)
+const PortalDocumentsDocumentIdRoute =
+  PortalDocumentsDocumentIdRouteImport.update({
+    id: '/documents/$documentId',
+    path: '/documents/$documentId',
+    getParentRoute: () => PortalRoute,
+  } as any)
+const PortalInvoicesInvoiceIdRoute = PortalInvoicesInvoiceIdRouteImport.update({
+  id: '/invoices/$invoiceId',
+  path: '/invoices/$invoiceId',
+  getParentRoute: () => PortalRoute,
+} as any)
+const PortalProjectsProjectIdRoute = PortalProjectsProjectIdRouteImport.update({
+  id: '/projects/$projectId',
+  path: '/projects/$projectId',
+  getParentRoute: () => PortalRoute,
+} as any)
+const PrintInvoicesInvoiceIdRoute = PrintInvoicesInvoiceIdRouteImport.update({
+  id: '/print/invoices/$invoiceId',
+  path: '/print/invoices/$invoiceId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrintLinkTokenRoute = PrintLinkTokenRouteImport.update({
+  id: '/print/link/$token',
+  path: '/print/link/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrintPortalInvoiceIdRoute = PrintPortalInvoiceIdRouteImport.update({
+  id: '/print/portal/$invoiceId',
+  path: '/print/portal/$invoiceId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AppFinanceInvoicesIndexRoute = AppFinanceInvoicesIndexRouteImport.update({
+  id: '/finance/invoices/',
+  path: '/finance/invoices/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppFinanceInvoicesInvoiceIdRoute =
+  AppFinanceInvoicesInvoiceIdRouteImport.update({
+    id: '/finance/invoices/$invoiceId',
+    path: '/finance/invoices/$invoiceId',
+    getParentRoute: () => AppRoute,
+  } as any)
+const AppSalesLeadsIndexRoute = AppSalesLeadsIndexRouteImport.update({
+  id: '/sales/leads/',
+  path: '/sales/leads/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSalesLeadsLeadIdRoute = AppSalesLeadsLeadIdRouteImport.update({
+  id: '/sales/leads/$leadId',
+  path: '/sales/leads/$leadId',
+  getParentRoute: () => AppRoute,
+} as any)
+const ApiDocumentsFileTokenRoute = ApiDocumentsFileTokenRouteImport.update({
+  id: '/api/documents/file/$token',
+  path: '/api/documents/file/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/invite': typeof InviteRoute
+  '/portal': typeof PortalRouteWithChildren
+  '/welcome': typeof WelcomeRoute
+  '/channels': typeof AppChannelsRouteWithChildren
+  '/inbox': typeof AppInboxRoute
+  '/my-work': typeof AppMyWorkRoute
+  '/people': typeof AppPeopleRoute
+  '/records': typeof AppRecordsRoute
+  '/settings': typeof AppSettingsRoute
+  '/this-week': typeof AppThisWeekRoute
+  '/ui': typeof AppUiRoute
   '/api/health': typeof ApiHealthRoute
+  '/sign-in/link': typeof SignInLinkRoute
+  '/portal/': typeof PortalIndexRoute
+  '/sign-in/': typeof SignInIndexRoute
+  '/channels/$channelId': typeof AppChannelsChannelIdRoute
+  '/clients/$companyId': typeof AppClientsCompanyIdRoute
+  '/deals/$dealId': typeof AppDealsDealIdRoute
+  '/documents/$documentId': typeof AppDocumentsDocumentIdRoute
+  '/finance/ledger': typeof AppFinanceLedgerRoute
+  '/finance/overview': typeof AppFinanceOverviewRoute
+  '/finance/receivables': typeof AppFinanceReceivablesRoute
+  '/finance/spending': typeof AppFinanceSpendingRoute
+  '/finance/statements': typeof AppFinanceStatementsRoute
+  '/money/$invoiceId': typeof AppMoneyInvoiceIdRoute
+  '/pipeline/$dealId': typeof AppPipelineDealIdRoute
+  '/production/$projectId': typeof AppProductionProjectIdRoute
+  '/projects/$projectId': typeof AppProjectsProjectIdRoute
+  '/sales/commission': typeof AppSalesCommissionRoute
+  '/sales/forecast': typeof AppSalesForecastRoute
+  '/sales/next-steps': typeof AppSalesNextStepsRoute
+  '/sales/outreach': typeof AppSalesOutreachRoute
+  '/sales/pipeline': typeof AppSalesPipelineRoute
+  '/sales/setup': typeof AppSalesSetupRoute
+  '/tasks/$taskId': typeof AppTasksTaskIdRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/rpc/$': typeof ApiRpcSplatRoute
+  '/api/v1/$': typeof ApiV1SplatRoute
+  '/portal/approvals/$approvalId': typeof PortalApprovalsApprovalIdRoute
+  '/portal/documents/$documentId': typeof PortalDocumentsDocumentIdRoute
+  '/portal/invoices/$invoiceId': typeof PortalInvoicesInvoiceIdRoute
+  '/portal/projects/$projectId': typeof PortalProjectsProjectIdRoute
+  '/print/invoices/$invoiceId': typeof PrintInvoicesInvoiceIdRoute
+  '/print/link/$token': typeof PrintLinkTokenRoute
+  '/print/portal/$invoiceId': typeof PrintPortalInvoiceIdRoute
+  '/channels/': typeof AppChannelsIndexRoute
+  '/clients/': typeof AppClientsIndexRoute
+  '/documents/': typeof AppDocumentsIndexRoute
+  '/finance/': typeof AppFinanceIndexRoute
+  '/money/': typeof AppMoneyIndexRoute
+  '/pipeline/': typeof AppPipelineIndexRoute
+  '/production/': typeof AppProductionIndexRoute
+  '/projects/': typeof AppProjectsIndexRoute
+  '/sales/': typeof AppSalesIndexRoute
+  '/finance/invoices/$invoiceId': typeof AppFinanceInvoicesInvoiceIdRoute
+  '/sales/leads/$leadId': typeof AppSalesLeadsLeadIdRoute
+  '/api/documents/file/$token': typeof ApiDocumentsFileTokenRoute
+  '/finance/invoices/': typeof AppFinanceInvoicesIndexRoute
+  '/sales/leads/': typeof AppSalesLeadsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/invite': typeof InviteRoute
+  '/welcome': typeof WelcomeRoute
+  '/inbox': typeof AppInboxRoute
+  '/my-work': typeof AppMyWorkRoute
+  '/people': typeof AppPeopleRoute
+  '/records': typeof AppRecordsRoute
+  '/settings': typeof AppSettingsRoute
+  '/this-week': typeof AppThisWeekRoute
+  '/ui': typeof AppUiRoute
   '/api/health': typeof ApiHealthRoute
+  '/sign-in/link': typeof SignInLinkRoute
+  '/portal': typeof PortalIndexRoute
+  '/sign-in': typeof SignInIndexRoute
+  '/channels/$channelId': typeof AppChannelsChannelIdRoute
+  '/clients/$companyId': typeof AppClientsCompanyIdRoute
+  '/deals/$dealId': typeof AppDealsDealIdRoute
+  '/documents/$documentId': typeof AppDocumentsDocumentIdRoute
+  '/finance/ledger': typeof AppFinanceLedgerRoute
+  '/finance/overview': typeof AppFinanceOverviewRoute
+  '/finance/receivables': typeof AppFinanceReceivablesRoute
+  '/finance/spending': typeof AppFinanceSpendingRoute
+  '/finance/statements': typeof AppFinanceStatementsRoute
+  '/money/$invoiceId': typeof AppMoneyInvoiceIdRoute
+  '/pipeline/$dealId': typeof AppPipelineDealIdRoute
+  '/production/$projectId': typeof AppProductionProjectIdRoute
+  '/projects/$projectId': typeof AppProjectsProjectIdRoute
+  '/sales/commission': typeof AppSalesCommissionRoute
+  '/sales/forecast': typeof AppSalesForecastRoute
+  '/sales/next-steps': typeof AppSalesNextStepsRoute
+  '/sales/outreach': typeof AppSalesOutreachRoute
+  '/sales/pipeline': typeof AppSalesPipelineRoute
+  '/sales/setup': typeof AppSalesSetupRoute
+  '/tasks/$taskId': typeof AppTasksTaskIdRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/rpc/$': typeof ApiRpcSplatRoute
+  '/api/v1/$': typeof ApiV1SplatRoute
+  '/portal/approvals/$approvalId': typeof PortalApprovalsApprovalIdRoute
+  '/portal/documents/$documentId': typeof PortalDocumentsDocumentIdRoute
+  '/portal/invoices/$invoiceId': typeof PortalInvoicesInvoiceIdRoute
+  '/portal/projects/$projectId': typeof PortalProjectsProjectIdRoute
+  '/print/invoices/$invoiceId': typeof PrintInvoicesInvoiceIdRoute
+  '/print/link/$token': typeof PrintLinkTokenRoute
+  '/print/portal/$invoiceId': typeof PrintPortalInvoiceIdRoute
+  '/channels': typeof AppChannelsIndexRoute
+  '/clients': typeof AppClientsIndexRoute
+  '/documents': typeof AppDocumentsIndexRoute
+  '/finance': typeof AppFinanceIndexRoute
+  '/money': typeof AppMoneyIndexRoute
+  '/pipeline': typeof AppPipelineIndexRoute
+  '/production': typeof AppProductionIndexRoute
+  '/projects': typeof AppProjectsIndexRoute
+  '/sales': typeof AppSalesIndexRoute
+  '/finance/invoices/$invoiceId': typeof AppFinanceInvoicesInvoiceIdRoute
+  '/sales/leads/$leadId': typeof AppSalesLeadsLeadIdRoute
+  '/api/documents/file/$token': typeof ApiDocumentsFileTokenRoute
+  '/finance/invoices': typeof AppFinanceInvoicesIndexRoute
+  '/sales/leads': typeof AppSalesLeadsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/_app': typeof AppRouteWithChildren
+  '/invite': typeof InviteRoute
+  '/portal': typeof PortalRouteWithChildren
+  '/welcome': typeof WelcomeRoute
+  '/_app/channels': typeof AppChannelsRouteWithChildren
+  '/_app/inbox': typeof AppInboxRoute
+  '/_app/my-work': typeof AppMyWorkRoute
+  '/_app/people': typeof AppPeopleRoute
+  '/_app/records': typeof AppRecordsRoute
+  '/_app/settings': typeof AppSettingsRoute
+  '/_app/this-week': typeof AppThisWeekRoute
+  '/_app/ui': typeof AppUiRoute
   '/api/health': typeof ApiHealthRoute
+  '/sign-in/link': typeof SignInLinkRoute
+  '/portal/': typeof PortalIndexRoute
+  '/sign-in/': typeof SignInIndexRoute
+  '/_app/channels/$channelId': typeof AppChannelsChannelIdRoute
+  '/_app/clients/$companyId': typeof AppClientsCompanyIdRoute
+  '/_app/deals/$dealId': typeof AppDealsDealIdRoute
+  '/_app/documents/$documentId': typeof AppDocumentsDocumentIdRoute
+  '/_app/finance/ledger': typeof AppFinanceLedgerRoute
+  '/_app/finance/overview': typeof AppFinanceOverviewRoute
+  '/_app/finance/receivables': typeof AppFinanceReceivablesRoute
+  '/_app/finance/spending': typeof AppFinanceSpendingRoute
+  '/_app/finance/statements': typeof AppFinanceStatementsRoute
+  '/_app/money/$invoiceId': typeof AppMoneyInvoiceIdRoute
+  '/_app/pipeline/$dealId': typeof AppPipelineDealIdRoute
+  '/_app/production/$projectId': typeof AppProductionProjectIdRoute
+  '/_app/projects/$projectId': typeof AppProjectsProjectIdRoute
+  '/_app/sales/commission': typeof AppSalesCommissionRoute
+  '/_app/sales/forecast': typeof AppSalesForecastRoute
+  '/_app/sales/next-steps': typeof AppSalesNextStepsRoute
+  '/_app/sales/outreach': typeof AppSalesOutreachRoute
+  '/_app/sales/pipeline': typeof AppSalesPipelineRoute
+  '/_app/sales/setup': typeof AppSalesSetupRoute
+  '/_app/tasks/$taskId': typeof AppTasksTaskIdRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/rpc/$': typeof ApiRpcSplatRoute
+  '/api/v1/$': typeof ApiV1SplatRoute
+  '/portal/approvals/$approvalId': typeof PortalApprovalsApprovalIdRoute
+  '/portal/documents/$documentId': typeof PortalDocumentsDocumentIdRoute
+  '/portal/invoices/$invoiceId': typeof PortalInvoicesInvoiceIdRoute
+  '/portal/projects/$projectId': typeof PortalProjectsProjectIdRoute
+  '/print/invoices/$invoiceId': typeof PrintInvoicesInvoiceIdRoute
+  '/print/link/$token': typeof PrintLinkTokenRoute
+  '/print/portal/$invoiceId': typeof PrintPortalInvoiceIdRoute
+  '/_app/channels/': typeof AppChannelsIndexRoute
+  '/_app/clients/': typeof AppClientsIndexRoute
+  '/_app/documents/': typeof AppDocumentsIndexRoute
+  '/_app/finance/': typeof AppFinanceIndexRoute
+  '/_app/money/': typeof AppMoneyIndexRoute
+  '/_app/pipeline/': typeof AppPipelineIndexRoute
+  '/_app/production/': typeof AppProductionIndexRoute
+  '/_app/projects/': typeof AppProjectsIndexRoute
+  '/_app/sales/': typeof AppSalesIndexRoute
+  '/_app/finance/invoices/$invoiceId': typeof AppFinanceInvoicesInvoiceIdRoute
+  '/_app/sales/leads/$leadId': typeof AppSalesLeadsLeadIdRoute
+  '/api/documents/file/$token': typeof ApiDocumentsFileTokenRoute
+  '/_app/finance/invoices/': typeof AppFinanceInvoicesIndexRoute
+  '/_app/sales/leads/': typeof AppSalesLeadsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/api/health'
+  fullPaths:
+    | '/'
+    | '/invite'
+    | '/portal'
+    | '/welcome'
+    | '/channels'
+    | '/inbox'
+    | '/my-work'
+    | '/people'
+    | '/records'
+    | '/settings'
+    | '/this-week'
+    | '/ui'
+    | '/api/health'
+    | '/sign-in/link'
+    | '/portal/'
+    | '/sign-in/'
+    | '/channels/$channelId'
+    | '/clients/$companyId'
+    | '/deals/$dealId'
+    | '/documents/$documentId'
+    | '/finance/ledger'
+    | '/finance/overview'
+    | '/finance/receivables'
+    | '/finance/spending'
+    | '/finance/statements'
+    | '/money/$invoiceId'
+    | '/pipeline/$dealId'
+    | '/production/$projectId'
+    | '/projects/$projectId'
+    | '/sales/commission'
+    | '/sales/forecast'
+    | '/sales/next-steps'
+    | '/sales/outreach'
+    | '/sales/pipeline'
+    | '/sales/setup'
+    | '/tasks/$taskId'
+    | '/api/auth/$'
+    | '/api/rpc/$'
+    | '/api/v1/$'
+    | '/portal/approvals/$approvalId'
+    | '/portal/documents/$documentId'
+    | '/portal/invoices/$invoiceId'
+    | '/portal/projects/$projectId'
+    | '/print/invoices/$invoiceId'
+    | '/print/link/$token'
+    | '/print/portal/$invoiceId'
+    | '/channels/'
+    | '/clients/'
+    | '/documents/'
+    | '/finance/'
+    | '/money/'
+    | '/pipeline/'
+    | '/production/'
+    | '/projects/'
+    | '/sales/'
+    | '/finance/invoices/$invoiceId'
+    | '/sales/leads/$leadId'
+    | '/api/documents/file/$token'
+    | '/finance/invoices/'
+    | '/sales/leads/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/api/health'
-  id: '__root__' | '/' | '/api/health'
+  to:
+    | '/'
+    | '/invite'
+    | '/welcome'
+    | '/inbox'
+    | '/my-work'
+    | '/people'
+    | '/records'
+    | '/settings'
+    | '/this-week'
+    | '/ui'
+    | '/api/health'
+    | '/sign-in/link'
+    | '/portal'
+    | '/sign-in'
+    | '/channels/$channelId'
+    | '/clients/$companyId'
+    | '/deals/$dealId'
+    | '/documents/$documentId'
+    | '/finance/ledger'
+    | '/finance/overview'
+    | '/finance/receivables'
+    | '/finance/spending'
+    | '/finance/statements'
+    | '/money/$invoiceId'
+    | '/pipeline/$dealId'
+    | '/production/$projectId'
+    | '/projects/$projectId'
+    | '/sales/commission'
+    | '/sales/forecast'
+    | '/sales/next-steps'
+    | '/sales/outreach'
+    | '/sales/pipeline'
+    | '/sales/setup'
+    | '/tasks/$taskId'
+    | '/api/auth/$'
+    | '/api/rpc/$'
+    | '/api/v1/$'
+    | '/portal/approvals/$approvalId'
+    | '/portal/documents/$documentId'
+    | '/portal/invoices/$invoiceId'
+    | '/portal/projects/$projectId'
+    | '/print/invoices/$invoiceId'
+    | '/print/link/$token'
+    | '/print/portal/$invoiceId'
+    | '/channels'
+    | '/clients'
+    | '/documents'
+    | '/finance'
+    | '/money'
+    | '/pipeline'
+    | '/production'
+    | '/projects'
+    | '/sales'
+    | '/finance/invoices/$invoiceId'
+    | '/sales/leads/$leadId'
+    | '/api/documents/file/$token'
+    | '/finance/invoices'
+    | '/sales/leads'
+  id:
+    | '__root__'
+    | '/'
+    | '/_app'
+    | '/invite'
+    | '/portal'
+    | '/welcome'
+    | '/_app/channels'
+    | '/_app/inbox'
+    | '/_app/my-work'
+    | '/_app/people'
+    | '/_app/records'
+    | '/_app/settings'
+    | '/_app/this-week'
+    | '/_app/ui'
+    | '/api/health'
+    | '/sign-in/link'
+    | '/portal/'
+    | '/sign-in/'
+    | '/_app/channels/$channelId'
+    | '/_app/clients/$companyId'
+    | '/_app/deals/$dealId'
+    | '/_app/documents/$documentId'
+    | '/_app/finance/ledger'
+    | '/_app/finance/overview'
+    | '/_app/finance/receivables'
+    | '/_app/finance/spending'
+    | '/_app/finance/statements'
+    | '/_app/money/$invoiceId'
+    | '/_app/pipeline/$dealId'
+    | '/_app/production/$projectId'
+    | '/_app/projects/$projectId'
+    | '/_app/sales/commission'
+    | '/_app/sales/forecast'
+    | '/_app/sales/next-steps'
+    | '/_app/sales/outreach'
+    | '/_app/sales/pipeline'
+    | '/_app/sales/setup'
+    | '/_app/tasks/$taskId'
+    | '/api/auth/$'
+    | '/api/rpc/$'
+    | '/api/v1/$'
+    | '/portal/approvals/$approvalId'
+    | '/portal/documents/$documentId'
+    | '/portal/invoices/$invoiceId'
+    | '/portal/projects/$projectId'
+    | '/print/invoices/$invoiceId'
+    | '/print/link/$token'
+    | '/print/portal/$invoiceId'
+    | '/_app/channels/'
+    | '/_app/clients/'
+    | '/_app/documents/'
+    | '/_app/finance/'
+    | '/_app/money/'
+    | '/_app/pipeline/'
+    | '/_app/production/'
+    | '/_app/projects/'
+    | '/_app/sales/'
+    | '/_app/finance/invoices/$invoiceId'
+    | '/_app/sales/leads/$leadId'
+    | '/api/documents/file/$token'
+    | '/_app/finance/invoices/'
+    | '/_app/sales/leads/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AppRoute: typeof AppRouteWithChildren
+  InviteRoute: typeof InviteRoute
+  PortalRoute: typeof PortalRouteWithChildren
+  WelcomeRoute: typeof WelcomeRoute
   ApiHealthRoute: typeof ApiHealthRoute
+  SignInLinkRoute: typeof SignInLinkRoute
+  SignInIndexRoute: typeof SignInIndexRoute
+  ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiRpcSplatRoute: typeof ApiRpcSplatRoute
+  ApiV1SplatRoute: typeof ApiV1SplatRoute
+  PrintInvoicesInvoiceIdRoute: typeof PrintInvoicesInvoiceIdRoute
+  PrintLinkTokenRoute: typeof PrintLinkTokenRoute
+  PrintPortalInvoiceIdRoute: typeof PrintPortalInvoiceIdRoute
+  ApiDocumentsFileTokenRoute: typeof ApiDocumentsFileTokenRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -58,6 +780,90 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_app': {
+      id: '/_app'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof AppRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/invite': {
+      id: '/invite'
+      path: '/invite'
+      fullPath: '/invite'
+      preLoaderRoute: typeof InviteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/portal': {
+      id: '/portal'
+      path: '/portal'
+      fullPath: '/portal'
+      preLoaderRoute: typeof PortalRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/welcome': {
+      id: '/welcome'
+      path: '/welcome'
+      fullPath: '/welcome'
+      preLoaderRoute: typeof WelcomeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_app/channels': {
+      id: '/_app/channels'
+      path: '/channels'
+      fullPath: '/channels'
+      preLoaderRoute: typeof AppChannelsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/inbox': {
+      id: '/_app/inbox'
+      path: '/inbox'
+      fullPath: '/inbox'
+      preLoaderRoute: typeof AppInboxRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/my-work': {
+      id: '/_app/my-work'
+      path: '/my-work'
+      fullPath: '/my-work'
+      preLoaderRoute: typeof AppMyWorkRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/people': {
+      id: '/_app/people'
+      path: '/people'
+      fullPath: '/people'
+      preLoaderRoute: typeof AppPeopleRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/records': {
+      id: '/_app/records'
+      path: '/records'
+      fullPath: '/records'
+      preLoaderRoute: typeof AppRecordsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/settings': {
+      id: '/_app/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof AppSettingsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/this-week': {
+      id: '/_app/this-week'
+      path: '/this-week'
+      fullPath: '/this-week'
+      preLoaderRoute: typeof AppThisWeekRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/ui': {
+      id: '/_app/ui'
+      path: '/ui'
+      fullPath: '/ui'
+      preLoaderRoute: typeof AppUiRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/api/health': {
       id: '/api/health'
       path: '/api/health'
@@ -65,12 +871,473 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiHealthRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/portal/': {
+      id: '/portal/'
+      path: '/'
+      fullPath: '/portal/'
+      preLoaderRoute: typeof PortalIndexRouteImport
+      parentRoute: typeof PortalRoute
+    }
+    '/sign-in/': {
+      id: '/sign-in/'
+      path: '/sign-in'
+      fullPath: '/sign-in/'
+      preLoaderRoute: typeof SignInIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sign-in/link': {
+      id: '/sign-in/link'
+      path: '/sign-in/link'
+      fullPath: '/sign-in/link'
+      preLoaderRoute: typeof SignInLinkRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_app/channels/': {
+      id: '/_app/channels/'
+      path: '/'
+      fullPath: '/channels/'
+      preLoaderRoute: typeof AppChannelsIndexRouteImport
+      parentRoute: typeof AppChannelsRoute
+    }
+    '/_app/channels/$channelId': {
+      id: '/_app/channels/$channelId'
+      path: '/$channelId'
+      fullPath: '/channels/$channelId'
+      preLoaderRoute: typeof AppChannelsChannelIdRouteImport
+      parentRoute: typeof AppChannelsRoute
+    }
+    '/_app/clients/': {
+      id: '/_app/clients/'
+      path: '/clients'
+      fullPath: '/clients/'
+      preLoaderRoute: typeof AppClientsIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/clients/$companyId': {
+      id: '/_app/clients/$companyId'
+      path: '/clients/$companyId'
+      fullPath: '/clients/$companyId'
+      preLoaderRoute: typeof AppClientsCompanyIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/deals/$dealId': {
+      id: '/_app/deals/$dealId'
+      path: '/deals/$dealId'
+      fullPath: '/deals/$dealId'
+      preLoaderRoute: typeof AppDealsDealIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/documents/': {
+      id: '/_app/documents/'
+      path: '/documents'
+      fullPath: '/documents/'
+      preLoaderRoute: typeof AppDocumentsIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/documents/$documentId': {
+      id: '/_app/documents/$documentId'
+      path: '/documents/$documentId'
+      fullPath: '/documents/$documentId'
+      preLoaderRoute: typeof AppDocumentsDocumentIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/finance/': {
+      id: '/_app/finance/'
+      path: '/finance'
+      fullPath: '/finance/'
+      preLoaderRoute: typeof AppFinanceIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/finance/ledger': {
+      id: '/_app/finance/ledger'
+      path: '/finance/ledger'
+      fullPath: '/finance/ledger'
+      preLoaderRoute: typeof AppFinanceLedgerRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/finance/overview': {
+      id: '/_app/finance/overview'
+      path: '/finance/overview'
+      fullPath: '/finance/overview'
+      preLoaderRoute: typeof AppFinanceOverviewRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/finance/receivables': {
+      id: '/_app/finance/receivables'
+      path: '/finance/receivables'
+      fullPath: '/finance/receivables'
+      preLoaderRoute: typeof AppFinanceReceivablesRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/finance/spending': {
+      id: '/_app/finance/spending'
+      path: '/finance/spending'
+      fullPath: '/finance/spending'
+      preLoaderRoute: typeof AppFinanceSpendingRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/finance/statements': {
+      id: '/_app/finance/statements'
+      path: '/finance/statements'
+      fullPath: '/finance/statements'
+      preLoaderRoute: typeof AppFinanceStatementsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/money/': {
+      id: '/_app/money/'
+      path: '/money'
+      fullPath: '/money/'
+      preLoaderRoute: typeof AppMoneyIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/money/$invoiceId': {
+      id: '/_app/money/$invoiceId'
+      path: '/money/$invoiceId'
+      fullPath: '/money/$invoiceId'
+      preLoaderRoute: typeof AppMoneyInvoiceIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/pipeline/': {
+      id: '/_app/pipeline/'
+      path: '/pipeline'
+      fullPath: '/pipeline/'
+      preLoaderRoute: typeof AppPipelineIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/pipeline/$dealId': {
+      id: '/_app/pipeline/$dealId'
+      path: '/pipeline/$dealId'
+      fullPath: '/pipeline/$dealId'
+      preLoaderRoute: typeof AppPipelineDealIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/production/': {
+      id: '/_app/production/'
+      path: '/production'
+      fullPath: '/production/'
+      preLoaderRoute: typeof AppProductionIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/production/$projectId': {
+      id: '/_app/production/$projectId'
+      path: '/production/$projectId'
+      fullPath: '/production/$projectId'
+      preLoaderRoute: typeof AppProductionProjectIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/projects/': {
+      id: '/_app/projects/'
+      path: '/projects'
+      fullPath: '/projects/'
+      preLoaderRoute: typeof AppProjectsIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/projects/$projectId': {
+      id: '/_app/projects/$projectId'
+      path: '/projects/$projectId'
+      fullPath: '/projects/$projectId'
+      preLoaderRoute: typeof AppProjectsProjectIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/sales/': {
+      id: '/_app/sales/'
+      path: '/sales'
+      fullPath: '/sales/'
+      preLoaderRoute: typeof AppSalesIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/sales/commission': {
+      id: '/_app/sales/commission'
+      path: '/sales/commission'
+      fullPath: '/sales/commission'
+      preLoaderRoute: typeof AppSalesCommissionRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/sales/forecast': {
+      id: '/_app/sales/forecast'
+      path: '/sales/forecast'
+      fullPath: '/sales/forecast'
+      preLoaderRoute: typeof AppSalesForecastRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/sales/next-steps': {
+      id: '/_app/sales/next-steps'
+      path: '/sales/next-steps'
+      fullPath: '/sales/next-steps'
+      preLoaderRoute: typeof AppSalesNextStepsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/sales/outreach': {
+      id: '/_app/sales/outreach'
+      path: '/sales/outreach'
+      fullPath: '/sales/outreach'
+      preLoaderRoute: typeof AppSalesOutreachRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/sales/pipeline': {
+      id: '/_app/sales/pipeline'
+      path: '/sales/pipeline'
+      fullPath: '/sales/pipeline'
+      preLoaderRoute: typeof AppSalesPipelineRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/sales/setup': {
+      id: '/_app/sales/setup'
+      path: '/sales/setup'
+      fullPath: '/sales/setup'
+      preLoaderRoute: typeof AppSalesSetupRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/tasks/$taskId': {
+      id: '/_app/tasks/$taskId'
+      path: '/tasks/$taskId'
+      fullPath: '/tasks/$taskId'
+      preLoaderRoute: typeof AppTasksTaskIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/api/auth/$': {
+      id: '/api/auth/$'
+      path: '/api/auth/$'
+      fullPath: '/api/auth/$'
+      preLoaderRoute: typeof ApiAuthSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/rpc/$': {
+      id: '/api/rpc/$'
+      path: '/api/rpc/$'
+      fullPath: '/api/rpc/$'
+      preLoaderRoute: typeof ApiRpcSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/$': {
+      id: '/api/v1/$'
+      path: '/api/v1/$'
+      fullPath: '/api/v1/$'
+      preLoaderRoute: typeof ApiV1SplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/portal/approvals/$approvalId': {
+      id: '/portal/approvals/$approvalId'
+      path: '/approvals/$approvalId'
+      fullPath: '/portal/approvals/$approvalId'
+      preLoaderRoute: typeof PortalApprovalsApprovalIdRouteImport
+      parentRoute: typeof PortalRoute
+    }
+    '/portal/documents/$documentId': {
+      id: '/portal/documents/$documentId'
+      path: '/documents/$documentId'
+      fullPath: '/portal/documents/$documentId'
+      preLoaderRoute: typeof PortalDocumentsDocumentIdRouteImport
+      parentRoute: typeof PortalRoute
+    }
+    '/portal/invoices/$invoiceId': {
+      id: '/portal/invoices/$invoiceId'
+      path: '/invoices/$invoiceId'
+      fullPath: '/portal/invoices/$invoiceId'
+      preLoaderRoute: typeof PortalInvoicesInvoiceIdRouteImport
+      parentRoute: typeof PortalRoute
+    }
+    '/portal/projects/$projectId': {
+      id: '/portal/projects/$projectId'
+      path: '/projects/$projectId'
+      fullPath: '/portal/projects/$projectId'
+      preLoaderRoute: typeof PortalProjectsProjectIdRouteImport
+      parentRoute: typeof PortalRoute
+    }
+    '/print/invoices/$invoiceId': {
+      id: '/print/invoices/$invoiceId'
+      path: '/print/invoices/$invoiceId'
+      fullPath: '/print/invoices/$invoiceId'
+      preLoaderRoute: typeof PrintInvoicesInvoiceIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/print/link/$token': {
+      id: '/print/link/$token'
+      path: '/print/link/$token'
+      fullPath: '/print/link/$token'
+      preLoaderRoute: typeof PrintLinkTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/print/portal/$invoiceId': {
+      id: '/print/portal/$invoiceId'
+      path: '/print/portal/$invoiceId'
+      fullPath: '/print/portal/$invoiceId'
+      preLoaderRoute: typeof PrintPortalInvoiceIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_app/finance/invoices/': {
+      id: '/_app/finance/invoices/'
+      path: '/finance/invoices'
+      fullPath: '/finance/invoices/'
+      preLoaderRoute: typeof AppFinanceInvoicesIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/finance/invoices/$invoiceId': {
+      id: '/_app/finance/invoices/$invoiceId'
+      path: '/finance/invoices/$invoiceId'
+      fullPath: '/finance/invoices/$invoiceId'
+      preLoaderRoute: typeof AppFinanceInvoicesInvoiceIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/sales/leads/': {
+      id: '/_app/sales/leads/'
+      path: '/sales/leads'
+      fullPath: '/sales/leads/'
+      preLoaderRoute: typeof AppSalesLeadsIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/sales/leads/$leadId': {
+      id: '/_app/sales/leads/$leadId'
+      path: '/sales/leads/$leadId'
+      fullPath: '/sales/leads/$leadId'
+      preLoaderRoute: typeof AppSalesLeadsLeadIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/api/documents/file/$token': {
+      id: '/api/documents/file/$token'
+      path: '/api/documents/file/$token'
+      fullPath: '/api/documents/file/$token'
+      preLoaderRoute: typeof ApiDocumentsFileTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
+interface AppChannelsRouteChildren {
+  AppChannelsChannelIdRoute: typeof AppChannelsChannelIdRoute
+  AppChannelsIndexRoute: typeof AppChannelsIndexRoute
+}
+
+const AppChannelsRouteChildren: AppChannelsRouteChildren = {
+  AppChannelsChannelIdRoute: AppChannelsChannelIdRoute,
+  AppChannelsIndexRoute: AppChannelsIndexRoute,
+}
+
+const AppChannelsRouteWithChildren = AppChannelsRoute._addFileChildren(
+  AppChannelsRouteChildren,
+)
+
+interface AppRouteChildren {
+  AppChannelsRoute: typeof AppChannelsRouteWithChildren
+  AppInboxRoute: typeof AppInboxRoute
+  AppMyWorkRoute: typeof AppMyWorkRoute
+  AppPeopleRoute: typeof AppPeopleRoute
+  AppRecordsRoute: typeof AppRecordsRoute
+  AppSettingsRoute: typeof AppSettingsRoute
+  AppThisWeekRoute: typeof AppThisWeekRoute
+  AppUiRoute: typeof AppUiRoute
+  AppClientsCompanyIdRoute: typeof AppClientsCompanyIdRoute
+  AppDealsDealIdRoute: typeof AppDealsDealIdRoute
+  AppDocumentsDocumentIdRoute: typeof AppDocumentsDocumentIdRoute
+  AppFinanceLedgerRoute: typeof AppFinanceLedgerRoute
+  AppFinanceOverviewRoute: typeof AppFinanceOverviewRoute
+  AppFinanceReceivablesRoute: typeof AppFinanceReceivablesRoute
+  AppFinanceSpendingRoute: typeof AppFinanceSpendingRoute
+  AppFinanceStatementsRoute: typeof AppFinanceStatementsRoute
+  AppMoneyInvoiceIdRoute: typeof AppMoneyInvoiceIdRoute
+  AppPipelineDealIdRoute: typeof AppPipelineDealIdRoute
+  AppProductionProjectIdRoute: typeof AppProductionProjectIdRoute
+  AppProjectsProjectIdRoute: typeof AppProjectsProjectIdRoute
+  AppSalesCommissionRoute: typeof AppSalesCommissionRoute
+  AppSalesForecastRoute: typeof AppSalesForecastRoute
+  AppSalesNextStepsRoute: typeof AppSalesNextStepsRoute
+  AppSalesOutreachRoute: typeof AppSalesOutreachRoute
+  AppSalesPipelineRoute: typeof AppSalesPipelineRoute
+  AppSalesSetupRoute: typeof AppSalesSetupRoute
+  AppTasksTaskIdRoute: typeof AppTasksTaskIdRoute
+  AppClientsIndexRoute: typeof AppClientsIndexRoute
+  AppDocumentsIndexRoute: typeof AppDocumentsIndexRoute
+  AppFinanceIndexRoute: typeof AppFinanceIndexRoute
+  AppMoneyIndexRoute: typeof AppMoneyIndexRoute
+  AppPipelineIndexRoute: typeof AppPipelineIndexRoute
+  AppProductionIndexRoute: typeof AppProductionIndexRoute
+  AppProjectsIndexRoute: typeof AppProjectsIndexRoute
+  AppSalesIndexRoute: typeof AppSalesIndexRoute
+  AppFinanceInvoicesInvoiceIdRoute: typeof AppFinanceInvoicesInvoiceIdRoute
+  AppSalesLeadsLeadIdRoute: typeof AppSalesLeadsLeadIdRoute
+  AppFinanceInvoicesIndexRoute: typeof AppFinanceInvoicesIndexRoute
+  AppSalesLeadsIndexRoute: typeof AppSalesLeadsIndexRoute
+}
+
+const AppRouteChildren: AppRouteChildren = {
+  AppChannelsRoute: AppChannelsRouteWithChildren,
+  AppInboxRoute: AppInboxRoute,
+  AppMyWorkRoute: AppMyWorkRoute,
+  AppPeopleRoute: AppPeopleRoute,
+  AppRecordsRoute: AppRecordsRoute,
+  AppSettingsRoute: AppSettingsRoute,
+  AppThisWeekRoute: AppThisWeekRoute,
+  AppUiRoute: AppUiRoute,
+  AppClientsCompanyIdRoute: AppClientsCompanyIdRoute,
+  AppDealsDealIdRoute: AppDealsDealIdRoute,
+  AppDocumentsDocumentIdRoute: AppDocumentsDocumentIdRoute,
+  AppFinanceLedgerRoute: AppFinanceLedgerRoute,
+  AppFinanceOverviewRoute: AppFinanceOverviewRoute,
+  AppFinanceReceivablesRoute: AppFinanceReceivablesRoute,
+  AppFinanceSpendingRoute: AppFinanceSpendingRoute,
+  AppFinanceStatementsRoute: AppFinanceStatementsRoute,
+  AppMoneyInvoiceIdRoute: AppMoneyInvoiceIdRoute,
+  AppPipelineDealIdRoute: AppPipelineDealIdRoute,
+  AppProductionProjectIdRoute: AppProductionProjectIdRoute,
+  AppProjectsProjectIdRoute: AppProjectsProjectIdRoute,
+  AppSalesCommissionRoute: AppSalesCommissionRoute,
+  AppSalesForecastRoute: AppSalesForecastRoute,
+  AppSalesNextStepsRoute: AppSalesNextStepsRoute,
+  AppSalesOutreachRoute: AppSalesOutreachRoute,
+  AppSalesPipelineRoute: AppSalesPipelineRoute,
+  AppSalesSetupRoute: AppSalesSetupRoute,
+  AppTasksTaskIdRoute: AppTasksTaskIdRoute,
+  AppClientsIndexRoute: AppClientsIndexRoute,
+  AppDocumentsIndexRoute: AppDocumentsIndexRoute,
+  AppFinanceIndexRoute: AppFinanceIndexRoute,
+  AppMoneyIndexRoute: AppMoneyIndexRoute,
+  AppPipelineIndexRoute: AppPipelineIndexRoute,
+  AppProductionIndexRoute: AppProductionIndexRoute,
+  AppProjectsIndexRoute: AppProjectsIndexRoute,
+  AppSalesIndexRoute: AppSalesIndexRoute,
+  AppFinanceInvoicesInvoiceIdRoute: AppFinanceInvoicesInvoiceIdRoute,
+  AppSalesLeadsLeadIdRoute: AppSalesLeadsLeadIdRoute,
+  AppFinanceInvoicesIndexRoute: AppFinanceInvoicesIndexRoute,
+  AppSalesLeadsIndexRoute: AppSalesLeadsIndexRoute,
+}
+
+const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
+
+interface PortalRouteChildren {
+  PortalIndexRoute: typeof PortalIndexRoute
+  PortalApprovalsApprovalIdRoute: typeof PortalApprovalsApprovalIdRoute
+  PortalDocumentsDocumentIdRoute: typeof PortalDocumentsDocumentIdRoute
+  PortalInvoicesInvoiceIdRoute: typeof PortalInvoicesInvoiceIdRoute
+  PortalProjectsProjectIdRoute: typeof PortalProjectsProjectIdRoute
+}
+
+const PortalRouteChildren: PortalRouteChildren = {
+  PortalIndexRoute: PortalIndexRoute,
+  PortalApprovalsApprovalIdRoute: PortalApprovalsApprovalIdRoute,
+  PortalDocumentsDocumentIdRoute: PortalDocumentsDocumentIdRoute,
+  PortalInvoicesInvoiceIdRoute: PortalInvoicesInvoiceIdRoute,
+  PortalProjectsProjectIdRoute: PortalProjectsProjectIdRoute,
+}
+
+const PortalRouteWithChildren =
+  PortalRoute._addFileChildren(PortalRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AppRoute: AppRouteWithChildren,
+  InviteRoute: InviteRoute,
+  PortalRoute: PortalRouteWithChildren,
+  WelcomeRoute: WelcomeRoute,
   ApiHealthRoute: ApiHealthRoute,
+  SignInLinkRoute: SignInLinkRoute,
+  SignInIndexRoute: SignInIndexRoute,
+  ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiRpcSplatRoute: ApiRpcSplatRoute,
+  ApiV1SplatRoute: ApiV1SplatRoute,
+  PrintInvoicesInvoiceIdRoute: PrintInvoicesInvoiceIdRoute,
+  PrintLinkTokenRoute: PrintLinkTokenRoute,
+  PrintPortalInvoiceIdRoute: PrintPortalInvoiceIdRoute,
+  ApiDocumentsFileTokenRoute: ApiDocumentsFileTokenRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

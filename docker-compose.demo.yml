@@ -1,0 +1,13 @@
+# Development only. Points the app and its migrations at a second database, basewyse_demo, so a
+# dev install filled with pretend data (packages/api/scripts/fill.ts) can run beside the usual one.
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.demo.yml up -d
+# Leave this file out to go back to the usual database. Both live in the same Postgres container.
+
+services:
+  migrate:
+    environment:
+      MIGRATION_DATABASE_URL: postgres://basewyse:${POSTGRES_PASSWORD}@postgres:5432/basewyse_demo
+
+  app:
+    environment:
+      DATABASE_URL: postgres://basewyse_server:${APP_DATABASE_PASSWORD:-}@postgres:5432/basewyse_demo

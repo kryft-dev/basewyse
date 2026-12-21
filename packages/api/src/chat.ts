@@ -1,0 +1,994 @@
+// Channels, messages and mentions (CONTEXT.md: Conversation).
+//
+// Who reads what:
+// - A public general channel: everyone who does the work (owners, admins, staff). They post once
+//   they join it.
+// - A private general channel: its members only. Owners and admins too only once they are put in.
+// - A project's internal and client channels: the people on the project, and owners and admins,
+//   who see every project.
+// - Client members: the client channels of their own company's projects, through the portal
+//   (ADR 0003, `clientReaches`), and nothing else. They post there, and are among its readers, so
+//   the agency hears them live. The client channel is marked on screen so nobody forgets they read it.
+//
+// Realtime events about a channel go only to its readers (`channelReaders`), never workspace-wide.
+import type { Transaction } from "@basewyse/db";
+import {
+  channel,
+  channelMember,
+  channelRead,
+  company,
+  membership,
+  message,
+  messageAttachment,
+  messageMention,
+  project,
+  projectMember,
+  user,
+} from "@basewyse/db/schema";
+import { ORPCError } from "@orpc/server";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
+import { z } from "zod";
+
+import { createHash } from "node:crypto";
+
+import type { ApiContext } from "./context.ts";
+import { holds } from "./access.ts";
+import { defaultFileStore, newKey } from "./storage.ts";
+import {
+  accessFor,
+  activeMember,
+  can,
+  requirePermission,
+  teamProcedure,
+  workspaceProcedure,
+} from "./procedures.ts";
+import type { ChannelEvent } from "./realtime.ts";
+import type { Caller } from "./work.ts";
+import { announce, CompanyRef, displayName, Person } from "./work.ts";
+
+// ---------------------------------------------------------------------------------------------
+// Shapes
+
+const ChannelKindSchema = z.enum(["general", "project", "client"]);
+
+export const Channel = z.object({
+  id: z.uuid(),
+  kind: ChannelKindSchema,
+  /** A general channel's own name; a project channel's is its project's. */
+  name: z.string(),
+  isPrivate: z.boolean(),
+  project: z.object({ id: z.uuid(), name: z.string() }).nullable(),
+  /** For a client channel: the company whose people it is with. */
+  company: CompanyRef.nullable(),
+  unreadCount: z.number().int(),
+  /** Unread messages that mention the caller. */
+  mentionCount: z.number().int(),
+  lastMessageAt: z.date().nullable(),
+});
+export type Channel = z.infer<typeof Channel>;
+
+const ChannelPage = Channel.extend({
+  /** In the channel: a member of a general one, or on the project. */
+  joined: z.boolean(),
+  canPost: z.boolean(),
+  /** Everyone who reads it, so these are the people a message here can mention. */
+  people: z.array(Person),
+});
+
+export const Message = z.object({
+  id: z.uuid(),
+  channelId: z.uuid(),
+  author: Person,
+  /** Empty once deleted. */
+  body: z.string(),
+  mentions: z.array(Person),
+  /** Files dropped into it, fetched with `message.attachment`. None once deleted. */
+  attachments: z.array(
+    z.object({ id: z.uuid(), name: z.string(), type: z.string(), sizeBytes: z.number().int() }),
+  ),
+  createdAt: z.date(),
+  editedAt: z.date().nullable(),
+  deletedAt: z.date().nullable(),
+});
+export type Message = z.infer<typeof Message>;
+
+/** The largest file one message takes. */
+export const MAX_ATTACHMENT_BYTES = 25_000_000;
+
+const fileStore = (context: Pick<ApiContext, "files">) => context.files ?? defaultFileStore();
+
+/** A message that mentions the caller and that they have not read: an item in Needs you. */
+export const MentionItem = z.object({
+  messageId: z.uuid(),
+  channel: z.object({ id: z.uuid(), kind: ChannelKindSchema, name: z.string() }),
+  author: Person,
+  /** The start of the message. */
+  excerpt: z.string(),
+  createdAt: z.date(),
+});
+export type MentionItem = z.infer<typeof MentionItem>;
+
+const ChannelName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .transform((name) => name.replace(/^#+/, "").trim())
+  .pipe(z.string().min(1));
+const Body = z.string().trim().min(1).max(10_000);
+const MentionIds = z.array(z.uuid()).max(50);
+
+// ---------------------------------------------------------------------------------------------
+// Access
+
+/**
+ * The channels a client member reaches, as a condition on `channel`: the client channel of each of
+ * their own company's projects (CONTEXT.md, Client channel and Portal; ADR 0003). Nothing else,
+ * and nothing at all for a client with no company. Row-level security says the same underneath.
+ */
+export function clientReaches(caller: Caller): SQL {
+  const companyId = caller.membership.companyId;
+  // A client role without portal.channel reads no channel at all.
+  if (!companyId || !can(caller, "portal.channel")) {
+    return sql`false`;
+  }
+  return sql`(${channel.kind} = 'client' and exists (select 1 from ${project} where ${project.id} = ${channel.projectId} and ${project.companyId} = ${companyId}))`;
+}
+
+/** The channels the caller may read, as a condition on `channel`. */
+export function readableBy(caller: Caller): SQL {
+  if (caller.membership.client) {
+    return clientReaches(caller);
+  }
+  const me = caller.membership.id;
+  const general = sql`(${channel.kind} = 'general' and (not ${channel.isPrivate} or exists (select 1 from ${channelMember} where ${channelMember.channelId} = ${channel.id} and ${channelMember.membershipId} = ${me})))`;
+  const ofProject = can(caller, "project.view.all")
+    ? sql`${channel.kind} <> 'general'`
+    : sql`(${channel.kind} <> 'general' and exists (select 1 from ${projectMember} where ${projectMember.projectId} = ${channel.projectId} and ${projectMember.membershipId} = ${me}))`;
+  return sql`(${general} or ${ofProject})`;
+}
+
+interface ChannelAccess {
+  row: typeof channel.$inferSelect;
+  /** In it: a member of a general channel, or on the project. */
+  joined: boolean;
+  canPost: boolean;
+}
+
+/** What the caller may do in a channel. NOT_FOUND when they may not read it. */
+export async function channelAccess(
+  tx: Transaction,
+  caller: Caller,
+  channelId: string,
+): Promise<ChannelAccess> {
+  const [found] = await tx
+    .select({
+      row: channel,
+      member: sql<boolean>`exists (select 1 from ${channelMember} where ${channelMember.channelId} = ${channel.id} and ${channelMember.membershipId} = ${caller.membership.id})`,
+      onProject: sql<boolean>`exists (select 1 from ${projectMember} where ${projectMember.projectId} = ${channel.projectId} and ${projectMember.membershipId} = ${caller.membership.id})`,
+    })
+    .from(channel)
+    .where(and(eq(channel.id, channelId), readableBy(caller)));
+  if (!found) {
+    throw new ORPCError("NOT_FOUND", { message: "No such channel in this workspace." });
+  }
+  // A client is in their company's client channels by being the client (ADR 0003).
+  const joined =
+    found.row.kind === "general" ? found.member : found.onProject || caller.membership.client;
+  // A general channel takes posts from its members; a project's channels from everyone who reads them.
+  const canPost = found.row.kind === "general" ? found.member : true;
+  return { row: found.row, joined, canPost };
+}
+
+/**
+ * Everyone who may read a channel, by membership. Realtime events about it go to these people
+ * and nobody else, and only they can be mentioned in it.
+ */
+export async function channelReaders(
+  tx: Transaction,
+  row: Pick<typeof channel.$inferSelect, "id" | "kind" | "isPrivate" | "projectId">,
+): Promise<Array<{ id: string; name: string }>> {
+  // A client channel is also read by the client members of the project's company.
+  const [ofProject] =
+    row.kind === "client" && row.projectId
+      ? await tx
+          .select({ companyId: project.companyId })
+          .from(project)
+          .where(eq(project.id, row.projectId))
+      : [];
+  const clientCompany = ofProject?.companyId ?? null;
+  const inChannel = sql<boolean>`exists (select 1 from ${channelMember} where ${channelMember.channelId} = ${row.id} and ${channelMember.membershipId} = ${membership.id})`;
+  const onProject = row.projectId
+    ? sql<boolean>`exists (select 1 from ${projectMember} where ${projectMember.projectId} = ${row.projectId} and ${projectMember.membershipId} = ${membership.id})`
+    : sql<boolean>`false`;
+  const rows = await tx
+    .select({
+      id: membership.id,
+      client: membership.client,
+      companyId: membership.companyId,
+      seesAllProjects: holds(membership.id, "project.view.all"),
+      talksToClients: holds(membership.id, "portal.channel"),
+      name: user.name,
+      email: user.email,
+      inChannel,
+      onProject,
+    })
+    .from(membership)
+    .innerJoin(user, eq(user.id, membership.userId))
+    .where(activeMember)
+    .orderBy(asc(membership.createdAt));
+  return rows
+    .filter((one) => {
+      // Clients read their own company's client channels and nothing else (clientReaches).
+      if (one.client) {
+        return clientCompany !== null && one.companyId === clientCompany && one.talksToClients;
+      }
+      if (row.kind === "general") {
+        return !row.isPrivate || one.inChannel;
+      }
+      return one.onProject || one.seesAllProjects;
+    })
+    .map((one) => ({ id: one.id, name: displayName(one.name, one.email) }));
+}
+
+/** A channel event without its address. */
+type ChannelEventBody = ChannelEvent extends infer One
+  ? One extends ChannelEvent
+    ? Omit<One, "workspaceId" | "channelId" | "to">
+    : never
+  : never;
+
+/** Addresses a channel event to the channel's readers, as they are inside this transaction. */
+async function announceToReaders(
+  context: Caller,
+  tx: Transaction,
+  row: typeof channel.$inferSelect,
+  body: ChannelEventBody,
+): Promise<ChannelEvent> {
+  const to = (await channelReaders(tx, row)).map((one) => one.id);
+  return { ...body, workspaceId: context.workspaceId, channelId: row.id, to };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reading
+
+/** The name a channel goes by on screen. */
+const shownName = sql<string>`case when ${channel.kind} = 'general' then ${channel.name} else ${project.name} end`;
+
+/** Channels matching `where`, with the caller's unread and mention counts. */
+export async function loadChannels(
+  tx: Transaction,
+  caller: Caller,
+  where: SQL,
+): Promise<Array<Channel>> {
+  const me = caller.membership.id;
+  const mine = and(eq(channelMember.channelId, channel.id), eq(channelMember.membershipId, me));
+  const onProject = and(
+    eq(projectMember.projectId, channel.projectId),
+    eq(projectMember.membershipId, me),
+  );
+  const read = and(eq(channelRead.channelId, channel.id), eq(channelRead.membershipId, me));
+  // Unread starts after the read marker, and never before the caller joined.
+  const since = sql`greatest(coalesce(${channelRead.lastReadAt}, '-infinity'::timestamptz), coalesce(${channelMember.createdAt}, ${projectMember.createdAt}, '-infinity'::timestamptz))`;
+  const rows = await tx
+    .select({
+      id: channel.id,
+      kind: channel.kind,
+      name: shownName,
+      isPrivate: channel.isPrivate,
+      projectId: project.id,
+      projectName: project.name,
+      companyId: company.id,
+      companyName: company.name,
+      unreadCount: sql<number>`(select count(*)::int from ${message} m where m.channel_id = ${channel.id} and m.deleted_at is null and m.author_id <> ${me} and m.created_at > ${since})`,
+      mentionCount: sql<number>`(select count(*)::int from ${messageMention} mm join ${message} m on m.id = mm.message_id where m.channel_id = ${channel.id} and mm.membership_id = ${me} and m.deleted_at is null and m.created_at > coalesce(${channelRead.lastReadAt}, '-infinity'::timestamptz))`,
+      lastMessageAt: sql<Date | null>`(select max(m.created_at) from ${message} m where m.channel_id = ${channel.id} and m.deleted_at is null)`,
+    })
+    .from(channel)
+    .leftJoin(project, eq(project.id, channel.projectId))
+    .leftJoin(company, and(eq(company.id, project.companyId), eq(channel.kind, "client")))
+    .leftJoin(channelMember, mine)
+    .leftJoin(projectMember, onProject)
+    .leftJoin(channelRead, read)
+    .where(and(readableBy(caller), where))
+    // General channels first, then each project's internal channel before its client channel.
+    .orderBy(sql`(${channel.kind} <> 'general')`, asc(sql`lower(${shownName})`), asc(channel.kind));
+  return rows.map(({ projectId, projectName, companyId, companyName, lastMessageAt, ...row }) => ({
+    ...row,
+    project: projectId && projectName ? { id: projectId, name: projectName } : null,
+    company: companyId && companyName ? { id: companyId, name: companyName } : null,
+    // A raw subquery comes back as text from the driver.
+    lastMessageAt: lastMessageAt ? new Date(lastMessageAt) : null,
+  }));
+}
+
+/**
+ * The channels the caller is in: general channels they joined or were put in, and their projects'.
+ * A client is in every channel they reach.
+ */
+const inChannel = (caller: Caller) =>
+  caller.membership.client
+    ? clientReaches(caller)
+    : sql`((${channel.kind} = 'general' and exists (select 1 from ${channelMember} where ${channelMember.channelId} = ${channel.id} and ${channelMember.membershipId} = ${caller.membership.id})) or (${channel.kind} <> 'general' and exists (select 1 from ${projectMember} where ${projectMember.projectId} = ${channel.projectId} and ${projectMember.membershipId} = ${caller.membership.id})))`;
+
+/** Messages matching `where`, with their authors and mentions, oldest first. */
+async function loadMessages(
+  tx: Transaction,
+  where: SQL | undefined,
+  options: { limit?: number } = {},
+): Promise<Array<Message>> {
+  const query = tx
+    .select({
+      id: message.id,
+      channelId: message.channelId,
+      authorId: message.authorId,
+      authorName: user.name,
+      authorEmail: user.email,
+      body: message.body,
+      createdAt: message.createdAt,
+      editedAt: message.editedAt,
+      deletedAt: message.deletedAt,
+    })
+    .from(message)
+    .innerJoin(membership, eq(membership.id, message.authorId))
+    .innerJoin(user, eq(user.id, membership.userId))
+    .where(where)
+    .orderBy(desc(message.createdAt), desc(message.id));
+  const rows = (options.limit ? await query.limit(options.limit) : await query).toReversed();
+  if (rows.length === 0) {
+    return [];
+  }
+  const mentioned = await tx
+    .select({
+      messageId: messageMention.messageId,
+      id: messageMention.membershipId,
+      name: user.name,
+      email: user.email,
+    })
+    .from(messageMention)
+    .innerJoin(membership, eq(membership.id, messageMention.membershipId))
+    .innerJoin(user, eq(user.id, membership.userId))
+    .where(
+      inArray(
+        messageMention.messageId,
+        rows.map((row) => row.id),
+      ),
+    );
+  const byMessage = new Map<string, Array<{ id: string; name: string }>>();
+  for (const one of mentioned) {
+    const list = byMessage.get(one.messageId) ?? [];
+    list.push({ id: one.id, name: displayName(one.name, one.email) });
+    byMessage.set(one.messageId, list);
+  }
+  const files = await tx
+    .select({
+      id: messageAttachment.id,
+      messageId: messageAttachment.messageId,
+      name: messageAttachment.fileName,
+      type: messageAttachment.contentType,
+      sizeBytes: messageAttachment.sizeBytes,
+    })
+    .from(messageAttachment)
+    .where(
+      inArray(
+        messageAttachment.messageId,
+        rows.map((row) => row.id),
+      ),
+    )
+    .orderBy(asc(messageAttachment.createdAt));
+  return rows.map(({ authorId, authorName, authorEmail, ...row }) => ({
+    ...row,
+    author: { id: authorId, name: displayName(authorName, authorEmail) },
+    mentions: byMessage.get(row.id) ?? [],
+    attachments: row.deletedAt
+      ? []
+      : files.flatMap(({ messageId, ...file }) => (messageId === row.id ? [file] : [])),
+  }));
+}
+
+async function oneMessage(tx: Transaction, messageId: string) {
+  const [one] = await loadMessages(tx, eq(message.id, messageId));
+  return one;
+}
+
+/** Messages that mention the caller in channels they read, after their read marker: Needs you. */
+export async function mentionsFor(tx: Transaction, caller: Caller): Promise<Array<MentionItem>> {
+  const me = caller.membership.id;
+  const rows = await tx
+    .select({
+      messageId: message.id,
+      channelId: channel.id,
+      channelKind: channel.kind,
+      channelName: shownName,
+      authorId: message.authorId,
+      authorName: user.name,
+      authorEmail: user.email,
+      body: message.body,
+      createdAt: message.createdAt,
+    })
+    .from(messageMention)
+    .innerJoin(message, eq(message.id, messageMention.messageId))
+    .innerJoin(channel, eq(channel.id, message.channelId))
+    .leftJoin(project, eq(project.id, channel.projectId))
+    .innerJoin(membership, eq(membership.id, message.authorId))
+    .innerJoin(user, eq(user.id, membership.userId))
+    .leftJoin(
+      channelRead,
+      and(eq(channelRead.channelId, channel.id), eq(channelRead.membershipId, me)),
+    )
+    .where(
+      and(
+        eq(messageMention.membershipId, me),
+        isNull(message.deletedAt),
+        sql`${message.createdAt} > coalesce(${channelRead.lastReadAt}, '-infinity'::timestamptz)`,
+        readableBy(caller),
+      ),
+    )
+    .orderBy(desc(message.createdAt))
+    .limit(100);
+  return rows.map((row) => ({
+    messageId: row.messageId,
+    channel: { id: row.channelId, kind: row.channelKind, name: row.channelName },
+    author: { id: row.authorId, name: displayName(row.authorName, row.authorEmail) },
+    excerpt: row.body.length > 200 ? `${row.body.slice(0, 199)}…` : row.body,
+    createdAt: row.createdAt,
+  }));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Writing
+
+/** Keeps the mentions that name someone who reads the channel, other than the author. */
+async function checkMentions(
+  tx: Transaction,
+  row: typeof channel.$inferSelect,
+  authorId: string,
+  ids: ReadonlyArray<string> | undefined,
+) {
+  if (!ids || ids.length === 0) {
+    return [];
+  }
+  const readers = new Set((await channelReaders(tx, row)).map((one) => one.id));
+  return [...new Set(ids)].filter((id) => id !== authorId && readers.has(id));
+}
+
+async function setMentions(
+  tx: Transaction,
+  workspaceId: string,
+  messageId: string,
+  ids: ReadonlyArray<string>,
+) {
+  await tx.delete(messageMention).where(eq(messageMention.messageId, messageId));
+  if (ids.length > 0) {
+    await tx
+      .insert(messageMention)
+      .values(ids.map((membershipId) => ({ workspaceId, messageId, membershipId })));
+  }
+}
+
+/** Moves the caller's read marker forward to now. Never back. */
+async function markRead(tx: Transaction, caller: Caller, channelId: string) {
+  await tx
+    .insert(channelRead)
+    .values({
+      workspaceId: caller.workspaceId,
+      channelId,
+      membershipId: caller.membership.id,
+      lastReadAt: sql`now()`,
+    })
+    .onConflictDoUpdate({
+      target: [channelRead.channelId, channelRead.membershipId],
+      set: { lastReadAt: sql`greatest(${channelRead.lastReadAt}, now())` },
+    });
+}
+
+/** A message the caller wrote and may still change. */
+async function ownMessage(tx: Transaction, caller: Caller, messageId: string) {
+  const [row] = await tx.select().from(message).where(eq(message.id, messageId));
+  if (!row) {
+    throw new ORPCError("NOT_FOUND", { message: "No such message in this workspace." });
+  }
+  const access = await channelAccess(tx, caller, row.channelId).catch(() => {
+    throw new ORPCError("NOT_FOUND", { message: "No such message in this workspace." });
+  });
+  if (row.authorId !== caller.membership.id) {
+    throw new ORPCError("FORBIDDEN", { message: "You can change only your own messages." });
+  }
+  if (row.deletedAt) {
+    throw new ORPCError("CONFLICT", { message: "This message was deleted." });
+  }
+  return { row, access };
+}
+
+async function send(context: ApiContext, event: ChannelEvent) {
+  await announce(context, event);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Procedures
+
+const ChannelInput = z.object({ id: z.uuid() });
+
+export const channelProcedures = {
+  /**
+   * The channels the caller is in (`channels`), with unread and mention counts, and the public
+   * channels they could join (`others`).
+   */
+  list: workspaceProcedure
+    .route({ method: "GET", path: "/channels", summary: "Your channels" })
+    .output(z.object({ channels: z.array(Channel), others: z.array(Channel) }))
+    .handler(({ context }) =>
+      context.inWorkspace(async (tx) => ({
+        channels: await loadChannels(tx, context, inChannel(context)),
+        others: await loadChannels(
+          tx,
+          context,
+          sql`(${channel.kind} = 'general' and not ${inChannel(context)})`,
+        ),
+      })),
+    ),
+
+  /** One channel: whether the caller is in it and may post, and who reads it. */
+  get: workspaceProcedure
+    .route({ method: "GET", path: "/channels/{id}", summary: "A channel" })
+    .input(ChannelInput)
+    .output(ChannelPage)
+    .handler(({ input, context }) =>
+      context.inWorkspace(async (tx) => {
+        const access = await channelAccess(tx, context, input.id);
+        const [summary] = await loadChannels(tx, context, eq(channel.id, input.id));
+        return {
+          ...summary,
+          joined: access.joined,
+          canPost: access.canPost,
+          people: await channelReaders(tx, access.row),
+        };
+      }),
+    ),
+
+  /** Starts a general channel, public or private, with the caller and `memberIds` in it. */
+  create: teamProcedure
+    .route({ method: "POST", path: "/channels", summary: "Start a channel" })
+    .input(
+      z.object({
+        name: ChannelName,
+        isPrivate: z.boolean().default(false),
+        memberIds: z.array(z.uuid()).max(100).optional(),
+      }),
+    )
+    .output(z.object({ id: z.uuid() }))
+    .handler(async ({ input, context }) => {
+      requirePermission(context, "channel.create");
+      const { created, event } = await context.inWorkspace(async (tx) => {
+        const ids = [...new Set([context.membership.id, ...(input.memberIds ?? [])])];
+        const found = await tx
+          .select({ id: membership.id, client: membership.client })
+          .from(membership)
+          .where(and(activeMember, inArray(membership.id, ids)));
+        if (found.length !== ids.length || found.some((one) => one.client)) {
+          throw new ORPCError("BAD_REQUEST", {
+            message: "Only members of this workspace who are not clients go in a channel.",
+          });
+        }
+        // No RETURNING: a staff member reads a private channel only once they are in it
+        // (row-level security), so the row is read back after its members go in.
+        const id = crypto.randomUUID();
+        await tx.insert(channel).values({
+          id,
+          workspaceId: context.workspaceId,
+          kind: "general",
+          name: input.name,
+          isPrivate: input.isPrivate,
+        });
+        await tx.insert(channelMember).values(
+          ids.map((membershipId) => ({
+            workspaceId: context.workspaceId,
+            channelId: id,
+            membershipId,
+          })),
+        );
+        const [row] = await tx.select().from(channel).where(eq(channel.id, id));
+        return {
+          created: { id: row.id },
+          event: await announceToReaders(context, tx, row, { type: "channel.changed" }),
+        };
+      });
+      await send(context, event);
+      return created;
+    }),
+
+  /** Joins a public general channel. */
+  join: teamProcedure
+    .route({ method: "POST", path: "/channels/{id}/join", summary: "Join a channel" })
+    .input(ChannelInput)
+    .output(ChannelInput)
+    .handler(async ({ input, context }) => {
+      const event = await context.inWorkspace(async (tx) => {
+        const { row } = await channelAccess(tx, context, input.id);
+        if (row.kind !== "general") {
+          throw new ORPCError("BAD_REQUEST", {
+            message: "People are in a project's channels by being on the project.",
+          });
+        }
+        await tx
+          .insert(channelMember)
+          .values({
+            workspaceId: context.workspaceId,
+            channelId: row.id,
+            membershipId: context.membership.id,
+          })
+          .onConflictDoNothing();
+        return announceToReaders(context, tx, row, { type: "channel.changed" });
+      });
+      await send(context, event);
+      return input;
+    }),
+
+  /** Leaves a general channel. A private one cannot be joined again without being put back. */
+  leave: teamProcedure
+    .route({ method: "POST", path: "/channels/{id}/leave", summary: "Leave a channel" })
+    .input(ChannelInput)
+    .output(ChannelInput)
+    .handler(async ({ input, context }) => {
+      const event = await context.inWorkspace(async (tx) => {
+        const { row } = await channelAccess(tx, context, input.id);
+        if (row.kind !== "general") {
+          throw new ORPCError("BAD_REQUEST", {
+            message: "People leave a project's channels by coming off the project.",
+          });
+        }
+        // Worked out before leaving, so the leaver's other devices hear about it too.
+        const announced = await announceToReaders(context, tx, row, { type: "channel.changed" });
+        await tx
+          .delete(channelMember)
+          .where(
+            and(
+              eq(channelMember.channelId, row.id),
+              eq(channelMember.membershipId, context.membership.id),
+            ),
+          );
+        return announced;
+      });
+      await send(context, event);
+      return input;
+    }),
+
+  /** Puts someone in a general channel. Anyone in it may. */
+  addMember: teamProcedure
+    .route({ method: "POST", path: "/channels/{id}/members", summary: "Put someone in a channel" })
+    .input(z.object({ id: z.uuid(), membershipId: z.uuid() }))
+    .output(z.object({ id: z.uuid(), membershipId: z.uuid() }))
+    .handler(async ({ input, context }) => {
+      const event = await context.inWorkspace(async (tx) => {
+        const { row, joined } = await channelAccess(tx, context, input.id);
+        if (row.kind !== "general") {
+          throw new ORPCError("BAD_REQUEST", {
+            message: "Put them on the project instead: its channels follow it.",
+          });
+        }
+        if (!joined) {
+          throw new ORPCError("FORBIDDEN", { message: "Join the channel first." });
+        }
+        const [who] = await tx
+          .select({ client: membership.client })
+          .from(membership)
+          .where(and(activeMember, eq(membership.id, input.membershipId)));
+        if (!who || who.client) {
+          throw new ORPCError("BAD_REQUEST", {
+            message: "Only members of this workspace who are not clients go in a channel.",
+          });
+        }
+        await tx
+          .insert(channelMember)
+          .values({
+            workspaceId: context.workspaceId,
+            channelId: row.id,
+            membershipId: input.membershipId,
+          })
+          .onConflictDoNothing();
+        return announceToReaders(context, tx, row, { type: "channel.changed" });
+      });
+      await send(context, event);
+      return input;
+    }),
+
+  /** Marks the channel read up to now: its unread count and its mentions in the Inbox clear. */
+  markRead: workspaceProcedure
+    .route({ method: "POST", path: "/channels/{id}/read", summary: "Mark a channel read" })
+    .input(ChannelInput)
+    .output(ChannelInput)
+    .handler(async ({ input, context }) => {
+      await context.inWorkspace(async (tx) => {
+        await channelAccess(tx, context, input.id);
+        await markRead(tx, context, input.id);
+      });
+      // Only the reader's own sockets: their other tabs and devices clear the count too.
+      await send(context, {
+        type: "channel.read",
+        workspaceId: context.workspaceId,
+        channelId: input.id,
+        to: [context.membership.id],
+      });
+      return input;
+    }),
+};
+
+export const messageProcedures = {
+  /**
+   * A page of a channel's messages, oldest first. Without `before`, the newest page; pass
+   * `nextCursor` as `before` for the page older than it. `nextCursor` is null at the start.
+   */
+  list: workspaceProcedure
+    .route({ method: "GET", path: "/channels/{channelId}/messages", summary: "Messages" })
+    .input(
+      z.object({
+        channelId: z.uuid(),
+        before: z.uuid().optional(),
+        limit: z.coerce.number().int().min(1).max(100).default(50),
+      }),
+    )
+    .output(z.object({ messages: z.array(Message), nextCursor: z.uuid().nullable() }))
+    .handler(({ input, context }) =>
+      context.inWorkspace(async (tx) => {
+        await channelAccess(tx, context, input.channelId);
+        let older: SQL | undefined;
+        if (input.before) {
+          const [cursor] = await tx
+            .select({ id: message.id })
+            .from(message)
+            .where(and(eq(message.id, input.before), eq(message.channelId, input.channelId)));
+          if (!cursor) {
+            throw new ORPCError("BAD_REQUEST", { message: "That cursor is not in this channel." });
+          }
+          // Compared in SQL: a JavaScript Date would drop Postgres's microseconds.
+          older = sql`(${message.createdAt}, ${message.id}) < (select c.created_at, c.id from ${message} c where c.id = ${cursor.id})`;
+        }
+        const page = await loadMessages(tx, and(eq(message.channelId, input.channelId), older), {
+          limit: input.limit + 1,
+        });
+        const more = page.length > input.limit;
+        const messages = more ? page.slice(1) : page;
+        return { messages, nextCursor: more ? (messages[0]?.id ?? null) : null };
+      }),
+    ),
+
+  /** Posts a message. `mentionIds` names people who read the channel; each gets it in Needs you. */
+  send: workspaceProcedure
+    .route({ method: "POST", path: "/channels/{channelId}/messages", summary: "Send a message" })
+    .input(z.object({ channelId: z.uuid(), body: Body, mentionIds: MentionIds.optional() }))
+    .output(Message)
+    .handler(async ({ input, context }) => {
+      const { sent, event } = await context.inWorkspace(async (tx) => {
+        const access = await channelAccess(tx, context, input.channelId);
+        if (!access.canPost) {
+          throw new ORPCError("FORBIDDEN", { message: "Join the channel to post in it." });
+        }
+        const [row] = await tx
+          .insert(message)
+          .values({
+            workspaceId: context.workspaceId,
+            channelId: input.channelId,
+            authorId: context.membership.id,
+            body: input.body,
+          })
+          .returning({ id: message.id });
+        const mentions = await checkMentions(
+          tx,
+          access.row,
+          context.membership.id,
+          input.mentionIds,
+        );
+        await setMentions(tx, context.workspaceId, row.id, mentions);
+        // Writing in a channel means having read it.
+        await markRead(tx, context, input.channelId);
+        return {
+          sent: await oneMessage(tx, row.id),
+          event: await announceToReaders(context, tx, access.row, {
+            type: "message.created",
+            messageId: row.id,
+          }),
+        };
+      });
+      await send(context, event);
+      return sent;
+    }),
+
+  /**
+   * Sends a message with a file (up to 25 MB): team members with file.upload, clients with
+   * portal.files.upload. An NDA project's channels take no files: its files stay in its assets.
+   */
+  sendFile: workspaceProcedure
+    .route({
+      method: "POST",
+      path: "/channels/{channelId}/files",
+      summary: "Send a file in a message",
+    })
+    .input(
+      z.object({
+        channelId: z.uuid(),
+        file: z.file().max(MAX_ATTACHMENT_BYTES, "Files in chat are up to 25 MB."),
+        body: z.string().trim().max(10_000).optional(),
+      }),
+    )
+    .output(Message)
+    .handler(async ({ input, context }) => {
+      requirePermission(context, context.membership.client ? "portal.files.upload" : "file.upload");
+      const bytes = new Uint8Array(await input.file.arrayBuffer());
+      const { sent, event } = await context.inWorkspace(async (tx) => {
+        const access = await channelAccess(tx, context, input.channelId);
+        if (!access.canPost) {
+          throw new ORPCError("FORBIDDEN", { message: "Join the channel to post in it." });
+        }
+        if (access.row.projectId) {
+          const [found] = await tx
+            .select({ nda: project.nda })
+            .from(project)
+            .where(eq(project.id, access.row.projectId));
+          if (found?.nda) {
+            throw new ORPCError("FORBIDDEN", {
+              message: "This project is under an NDA: add files to its assets, not to chat.",
+            });
+          }
+        }
+        const key = newKey(context.workspaceId, "chat");
+        await fileStore(context).put(key, bytes, input.file.type || "application/octet-stream");
+        const [row] = await tx
+          .insert(message)
+          .values({
+            workspaceId: context.workspaceId,
+            channelId: input.channelId,
+            authorId: context.membership.id,
+            body: input.body ?? "",
+          })
+          .returning({ id: message.id });
+        await tx.insert(messageAttachment).values({
+          workspaceId: context.workspaceId,
+          messageId: row.id,
+          fileKey: key,
+          fileName: input.file.name || "file",
+          contentType: input.file.type || "application/octet-stream",
+          sizeBytes: bytes.length,
+          sha256: createHash("sha256").update(bytes).digest("hex"),
+        });
+        await markRead(tx, context, input.channelId);
+        return {
+          sent: await oneMessage(tx, row.id),
+          event: await announceToReaders(context, tx, access.row, {
+            type: "message.created",
+            messageId: row.id,
+          }),
+        };
+      });
+      await send(context, event);
+      return sent;
+    }),
+
+  /** A file in a message the caller can read. */
+  attachment: workspaceProcedure
+    .route({ method: "GET", path: "/attachments/{id}", summary: "A file from a message" })
+    .input(z.object({ id: z.uuid() }))
+    .output(z.file())
+    .handler(async ({ input, context }) => {
+      const row = await context.inWorkspace(async (tx) => {
+        const [found] = await tx
+          .select({
+            file: messageAttachment,
+            channelId: message.channelId,
+            deletedAt: message.deletedAt,
+          })
+          .from(messageAttachment)
+          .innerJoin(message, eq(message.id, messageAttachment.messageId))
+          .where(eq(messageAttachment.id, input.id));
+        if (!found || found.deletedAt) {
+          return null;
+        }
+        // Row-level security shows it to whoever sees the channel; reading needs more.
+        const access = await channelAccess(tx, context, found.channelId).catch(() => null);
+        return access ? found.file : null;
+      });
+      const bytes = row ? await fileStore(context).get(row.fileKey) : null;
+      if (!row || !bytes) {
+        throw new ORPCError("NOT_FOUND", { message: "No such file." });
+      }
+      return new File([new Uint8Array(bytes)], row.fileName, { type: row.contentType });
+    }),
+
+  /** Changes the text of one of the caller's own messages, and who it mentions. */
+  edit: workspaceProcedure
+    .route({ method: "POST", path: "/messages/{id}", summary: "Edit a message" })
+    .input(z.object({ id: z.uuid(), body: Body, mentionIds: MentionIds.optional() }))
+    .output(Message)
+    .handler(async ({ input, context }) => {
+      const { edited, event } = await context.inWorkspace(async (tx) => {
+        const { row, access } = await ownMessage(tx, context, input.id);
+        await tx
+          .update(message)
+          .set({ body: input.body, editedAt: new Date() })
+          .where(eq(message.id, row.id));
+        const mentions = await checkMentions(
+          tx,
+          access.row,
+          context.membership.id,
+          input.mentionIds,
+        );
+        await setMentions(tx, context.workspaceId, row.id, mentions);
+        return {
+          edited: await oneMessage(tx, row.id),
+          event: await announceToReaders(context, tx, access.row, {
+            type: "message.updated",
+            messageId: row.id,
+          }),
+        };
+      });
+      await send(context, event);
+      return edited;
+    }),
+
+  /** Deletes one of the caller's own messages: its text goes, its place in the channel stays. */
+  delete: workspaceProcedure
+    .route({ method: "DELETE", path: "/messages/{id}", summary: "Delete a message" })
+    .input(z.object({ id: z.uuid() }))
+    .output(Message)
+    .handler(async ({ input, context }) => {
+      const { deleted, event } = await context.inWorkspace(async (tx) => {
+        const { row, access } = await ownMessage(tx, context, input.id);
+        await tx
+          .update(message)
+          .set({ body: "", deletedAt: new Date() })
+          .where(eq(message.id, row.id));
+        await setMentions(tx, context.workspaceId, row.id, []);
+        return {
+          deleted: await oneMessage(tx, row.id),
+          event: await announceToReaders(context, tx, access.row, {
+            type: "message.deleted",
+            messageId: row.id,
+          }),
+        };
+      });
+      await send(context, event);
+      return deleted;
+    }),
+};
+
+// ---------------------------------------------------------------------------------------------
+// Typing, from the socket
+
+/**
+ * The typing event for a member typing in a channel, addressed to its readers, or null when the
+ * member may not post there. The socket calls this for every `typing` a client sends.
+ */
+export async function typingEvent(
+  database: ApiContext["database"],
+  workspaceId: string,
+  membershipId: string,
+  channelId: string,
+): Promise<ChannelEvent | null> {
+  return database.withWorkspace(workspaceId, async (tx) => {
+    const [me] = await tx
+      .select({
+        id: membership.id,
+        owner: membership.owner,
+        client: membership.client,
+        companyId: membership.companyId,
+      })
+      .from(membership)
+      .where(and(activeMember, eq(membership.id, membershipId)));
+    if (!me) {
+      return null;
+    }
+    const caller: Caller = {
+      workspaceId,
+      membership: me,
+      access: await accessFor({ database }, workspaceId, me),
+    };
+    const access = await channelAccess(tx, caller, channelId).catch(() => null);
+    if (!access?.canPost) {
+      return null;
+    }
+    const to = (await channelReaders(tx, access.row))
+      .map((one) => one.id)
+      .filter((id) => id !== membershipId);
+    return { type: "typing", workspaceId, channelId, membershipId, to };
+  });
+}

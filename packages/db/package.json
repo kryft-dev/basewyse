@@ -5,11 +5,17 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./schema": "./src/schema/index.ts"
+    "./schema": "./src/schema/index.ts",
+    "./permissions": "./src/permissions.ts",
+    "./documents": "./src/documents.ts",
+    "./countries": "./src/countries.ts",
+    "./currencies": "./src/currencies.ts",
+    "./charts": "./src/charts.ts",
+    "./tax": "./src/tax.ts"
   },
   "scripts": {
     "generate": "drizzle-kit generate",
-    "migrate": "drizzle-kit migrate",
+    "build": "vp pack",
     "studio": "drizzle-kit studio"
   },
   "dependencies": {
@@ -18,6 +24,7 @@
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "drizzle-kit": "catalog:"
+    "drizzle-kit": "catalog:",
+    "vite-plus": "catalog:"
   }
 }
