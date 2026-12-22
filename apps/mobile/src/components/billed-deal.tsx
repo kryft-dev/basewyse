@@ -3,14 +3,13 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { ApiClient } from "@/lib/api";
 import { useLiveQuery } from "@/lib/live-query";
+import { billedDealLabel } from "@/lib/money";
 import { themed } from "@/lib/theme";
 
 import { Glass } from "./glass";
 import { Icon } from "./icon";
 
 type BilledDeal = Awaited<ReturnType<ApiClient["invoice"]["dealOptions"]>>["deals"][number];
-
-export const billedDealLabel = (deal: BilledDeal) => `D-${deal.number} · ${deal.title}`;
 
 export function BilledDealField({
   companyId,

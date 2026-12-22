@@ -1,4 +1,4 @@
-import { formatAmount } from "./money";
+import { billedDealLabel, formatAmount } from "./money";
 import type { InvoicePage } from "./money";
 
 export interface InvoiceReview {
@@ -6,16 +6,20 @@ export interface InvoiceReview {
   companyName: string;
   currency: string;
   totalMinor: number;
+  dealLabel?: string;
 }
 
 type ReviewedDelivery = InvoiceReview & { recipients: ReadonlyArray<string> };
+type SendReview = ReviewedDelivery & { dealRevision: string };
 
-export function invoiceReview(invoice: InvoicePage): InvoiceReview {
+export function invoiceReview(invoice: InvoicePage): InvoiceReview & { dealRevision: string } {
   return {
     companyId: invoice.company.id,
     companyName: invoice.company.name,
     currency: invoice.currency,
     totalMinor: invoice.totalMinor,
+    dealLabel: invoice.deal ? billedDealLabel(invoice.deal) : undefined,
+    dealRevision: invoice.dealRevision,
   };
 }
 
@@ -27,7 +31,8 @@ export function invoiceSendPrompt(review: ReviewedDelivery) {
   const delivery = review.recipients.length
     ? `The portal link will be emailed to these recipients.\n${review.recipients.join("\n")}`
     : "There are no eligible email recipients. Share the portal link from the invoice once it’s published.";
-  return `${invoiceRecipientAndAmount(review)}\n\nThis assigns the next invoice number and publishes it in the client portal.\n\n${delivery}`;
+  const billedDeal = review.dealLabel ? `\nBilled deal ${review.dealLabel}` : "";
+  return `${invoiceRecipientAndAmount(review)}${billedDeal}\n\nThis assigns the next invoice number and publishes it in the client portal.\n\n${delivery}`;
 }
 
 /** Covers the native prompt and request, even before a disabled button has finished rendering. */
@@ -50,24 +55,29 @@ export function createInvoiceAction() {
   };
 }
 
-type Delivery = Pick<InvoicePage, "number" | "currency" | "totalMinor" | "company">;
+type Delivery = Pick<
+  InvoicePage,
+  "number" | "currency" | "totalMinor" | "company" | "dealRevision"
+>;
 
 /** A delayed or lost response can arrive after the invoice has already been issued. */
 export async function sendReviewedInvoice(
   invoice: {
     send: (input: {
       id: string;
-      reviewed: Omit<InvoiceReview, "companyName"> & { recipients: Array<string> };
+      reviewed: Pick<SendReview, "companyId" | "currency" | "totalMinor" | "dealRevision"> & {
+        recipients: Array<string>;
+      };
     }) => Promise<Delivery>;
     get: (input: { id: string }) => Promise<Delivery>;
   },
   id: string,
-  { companyId, currency, totalMinor, recipients }: ReviewedDelivery,
+  { companyId, currency, totalMinor, dealRevision, recipients }: SendReview,
 ) {
   try {
     await invoice.send({
       id,
-      reviewed: { companyId, currency, totalMinor, recipients: [...recipients] },
+      reviewed: { companyId, currency, totalMinor, dealRevision, recipients: [...recipients] },
     });
   } catch (error) {
     const current = await invoice.get({ id }).catch(() => null);
@@ -76,7 +86,8 @@ export async function sendReviewedInvoice(
       current.number === null ||
       current.company.id !== companyId ||
       current.currency !== currency ||
-      current.totalMinor !== totalMinor
+      current.totalMinor !== totalMinor ||
+      current.dealRevision !== dealRevision
     ) {
       throw error;
     }

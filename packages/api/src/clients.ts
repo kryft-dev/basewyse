@@ -22,6 +22,7 @@ import { z } from "zod";
 import { Contact, loadContacts } from "./contacts.ts";
 import { ClientRequest } from "./client-request-schemas.ts";
 import { canCreateCompanyRequest, loadClientRequests } from "./client-requests.ts";
+import { waitingOnClientResponses } from "./client-waiting.ts";
 import { loadInvoices } from "./money.ts";
 import { Deal, loadDeals } from "./pipeline.ts";
 import { activeMember, can, requirePermission, teamProcedure } from "./procedures.ts";
@@ -149,13 +150,24 @@ export const clientPageProcedures = {
           (await hubProjectDetails(tx, projectIds)).map((one) => [one.id, one]),
         );
         const requests = await loadClientRequests(tx, context, { companyId: input.id });
+        const responses = await waitingOnClientResponses(tx, context, input.id);
+        const waiting = [
+          ...requests.map((request) => ({
+            projectId: request.project?.id,
+            since: request.createdAt,
+          })),
+          ...responses.map(({ item }) => item),
+        ];
         const waitingByProject = new Map<string, number>();
-        for (const one of requests) {
-          if (one.project) {
-            waitingByProject.set(one.project.id, (waitingByProject.get(one.project.id) ?? 0) + 1);
+        let lastActivityAt = found.updatedAt;
+        for (const { projectId, since } of waiting) {
+          if (projectId) {
+            waitingByProject.set(projectId, (waitingByProject.get(projectId) ?? 0) + 1);
+          }
+          if (since > lastActivityAt) {
+            lastActivityAt = since;
           }
         }
-        let lastActivityAt = found.updatedAt;
         const projects = summaries.map((one) => {
           const detail = details.get(one.id);
           if (detail && detail.lastActivityAt > lastActivityAt) {
@@ -174,11 +186,6 @@ export const clientPageProcedures = {
             lastActivityAt: detail?.lastActivityAt ?? one.createdAt,
           };
         });
-        for (const one of requests) {
-          if (one.createdAt > lastActivityAt) {
-            lastActivityAt = one.createdAt;
-          }
-        }
         const [milestone] = await tx
           .select({
             title: projectMilestone.title,
@@ -211,7 +218,7 @@ export const clientPageProcedures = {
           name: found.name,
           createdAt: found.createdAt,
           owner: await activeStaff(tx, found.ownerId),
-          waitingCount: requests.length,
+          waitingCount: waiting.length,
           lastActivityAt,
           nextMilestone: milestone?.dueOn ? { ...milestone, dueOn: milestone.dueOn } : null,
           projects,

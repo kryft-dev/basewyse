@@ -667,7 +667,45 @@ describe("invoices", () => {
     );
     expect((await bookkeeper.api.invoice.get({ id: draft.id })).deal).toBeNull();
     await bookkeeper.api.invoice.update({ id: draft.id, notes: "Keep the assigned deal" });
+    expect(await errorCode(bookkeeper.api.invoice.update({ id: draft.id, dealId: null }))).toBe(
+      "BAD_REQUEST",
+    );
+    const hidden = await owner.invoice.update({ id: draft.id, dealId: shop.id });
+    expect(await errorCode(manager.api.invoice.update({ id: draft.id, dealId: app.id }))).toBe(
+      "BAD_REQUEST",
+    );
+    expect(hidden.deal?.id).toBe(shop.id);
+    await owner.invoice.update({ id: draft.id, dealId: app.id });
     expect((await owner.invoice.get({ id: draft.id })).deal?.id).toBe(app.id);
+  });
+
+  it("rejects a stale send review when the billed deal changed outside the sender's visibility", async () => {
+    const { owner, join, oro } = await books();
+    const bookkeeper = await join("bookkeeper", ["bookkeeper"]);
+    const shop = await owner.deal.create({ companyId: oro.id, title: "Shop" });
+    const app = await owner.deal.create({ companyId: oro.id, title: "App" });
+    const draft = await owner.invoice.create({ companyId: oro.id, dealId: shop.id, lines });
+    const before = await bookkeeper.api.invoice.get({ id: draft.id });
+    const reviewed = {
+      companyId: before.company.id,
+      currency: before.currency,
+      totalMinor: before.totalMinor,
+      dealRevision: before.dealRevision,
+    };
+    await owner.invoice.update({ id: draft.id, dealId: app.id });
+    expect(await errorCode(bookkeeper.api.invoice.send({ id: draft.id, reviewed }))).toBe(
+      "CONFLICT",
+    );
+    const after = await bookkeeper.api.invoice.get({ id: draft.id });
+    expect(after.state).toBe("draft");
+    expect(after.deal).toBeNull();
+    expect(after.dealRevision).not.toBe(before.dealRevision);
+    const sent = await bookkeeper.api.invoice.send({
+      id: draft.id,
+      reviewed: { ...reviewed, dealRevision: after.dealRevision },
+    });
+    expect(sent.number).not.toBeNull();
+    expect(sent.dealRevision).toBe(after.dealRevision);
   });
 });
 

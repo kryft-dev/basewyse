@@ -17,7 +17,7 @@
 //   was booked at, and the difference to exchange gains and losses.
 // - Voiding a sent invoice posts the exact reverse of its sending entry, pointing back at it.
 // Paid, partly paid, what is owed and every figure on the Money screen are read from the ledger.
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 
 import type { Transaction } from "@basewyse/db";
 import {
@@ -175,7 +175,7 @@ const Entry = z.object({
 const InvoiceDeal = z.object({ id: z.uuid(), title: z.string(), number: z.number().int() });
 const invoiceDealColumns = { id: deal.id, title: deal.title, number: deal.number };
 
-const InvoicePage = InvoiceSummary.extend({
+const InvoiceDetails = InvoiceSummary.extend({
   /** The explicitly billed deal, when visible to the caller. */
   deal: InvoiceDeal.nullable(),
   notes: z.string(),
@@ -198,6 +198,10 @@ const InvoicePage = InvoiceSummary.extend({
   delivery: InvoiceDelivery.nullable(),
   /** The first time an authorized client member opened the invoice in the portal. */
   firstViewedAt: z.date().nullable(),
+});
+const InvoicePage = InvoiceDetails.extend({
+  /** An opaque value for checking that the billed deal stayed the same during send review. */
+  dealRevision: z.string(),
 });
 export type InvoicePage = z.infer<typeof InvoicePage>;
 
@@ -390,7 +394,7 @@ export async function overdueInvoices(tx: Transaction) {
   return rows.sort((a, b) => (a.dueOn ?? "").localeCompare(b.dueOn ?? ""));
 }
 
-export async function loadPage(tx: Transaction, invoiceId: string): Promise<InvoicePage> {
+async function readInvoicePage(tx: Transaction, invoiceId: string) {
   const [summary] = await loadInvoices(tx, eq(invoice.id, invoiceId));
   if (!summary) {
     throw new ORPCError("NOT_FOUND", { message: "No such invoice in this workspace." });
@@ -407,6 +411,7 @@ export async function loadPage(tx: Transaction, invoiceId: string): Promise<Invo
       creatorEmail: user.email,
       from: workspace.name,
       deal: invoiceDealColumns,
+      dealId: invoice.dealId,
     })
     .from(invoice)
     .innerJoin(membership, eq(membership.id, invoice.createdById))
@@ -520,7 +525,7 @@ export async function loadPage(tx: Transaction, invoiceId: string): Promise<Invo
     .select({ viewedAt: invoiceFirstView.viewedAt })
     .from(invoiceFirstView)
     .where(eq(invoiceFirstView.invoiceId, invoiceId));
-  return {
+  const page: z.infer<typeof InvoiceDetails> = {
     ...summary,
     deal: row.deal,
     notes: row.notes,
@@ -553,6 +558,27 @@ export async function loadPage(tx: Transaction, invoiceId: string): Promise<Invo
     delivery: await deliveryOf(tx, invoiceId),
     firstViewedAt: firstView?.viewedAt ?? null,
   };
+  return { page, dealId: row.dealId };
+}
+
+export async function loadPage(tx: Transaction, invoiceId: string) {
+  return (await readInvoicePage(tx, invoiceId)).page;
+}
+
+async function invoiceDealRevision(
+  auth: ApiContext["auth"],
+  invoiceId: string,
+  dealId: string | null,
+) {
+  const { secret } = await auth.$context;
+  return createHmac("sha256", secret)
+    .update(`invoice.deal:${invoiceId}:${dealId ?? ""}`)
+    .digest("base64url");
+}
+
+async function loadStaffPage(tx: Transaction, auth: ApiContext["auth"], invoiceId: string) {
+  const { page, dealId } = await readInvoicePage(tx, invoiceId);
+  return { ...page, dealRevision: await invoiceDealRevision(auth, invoiceId, dealId) };
 }
 
 /** How many reminders each invoice has had and when the last went, for Receivables. */
@@ -806,7 +832,7 @@ async function changeInvoice(
 ) {
   const { page, to } = await context.inWorkspace(async (tx) => {
     const invoiceId = await change(tx);
-    const page = await loadPage(tx, invoiceId);
+    const page = await loadStaffPage(tx, context.auth, invoiceId);
     // Once sent, it is in its company's portal too, so their client members hear of it.
     const [scope] =
       page.number === null
@@ -949,7 +975,9 @@ export const invoiceProcedures = {
     .route({ method: "GET", path: "/invoices/{id}", summary: "An invoice" })
     .input(z.object({ id: z.uuid() }))
     .output(InvoicePage)
-    .handler(({ input, context }) => context.inWorkspace((tx) => loadPage(tx, input.id))),
+    .handler(({ input, context }) =>
+      context.inWorkspace((tx) => loadStaffPage(tx, context.auth, input.id)),
+    ),
 
   /** The deals an invoice author can choose for a company, within their pipeline visibility. */
   dealOptions: moneyStep("invoice.create")
@@ -1057,6 +1085,14 @@ export const invoiceProcedures = {
           changes.dueOn === undefined ? row.dueOn : changes.dueOn,
         );
         await checkCompanyAndProject(tx, context, companyId, projectId, programmeId);
+        if (
+          companyId === row.companyId &&
+          row.dealId &&
+          chosenDeal !== undefined &&
+          chosenDeal !== row.dealId
+        ) {
+          await checkDeal(tx, companyId, row.dealId);
+        }
         if (chosenDeal) {
           await checkDeal(tx, companyId, chosenDeal);
         }
@@ -1151,6 +1187,7 @@ export const invoiceProcedures = {
             companyId: z.uuid(),
             currency: Currency,
             totalMinor: z.number().int().min(0),
+            dealRevision: z.string().length(43).optional(),
             recipients: z.array(z.email()).optional(),
           })
           .optional(),
@@ -1168,7 +1205,10 @@ export const invoiceProcedures = {
           reviewed &&
           (row.companyId !== reviewed.companyId ||
             row.currency !== reviewed.currency ||
-            row.totalMinor !== reviewed.totalMinor)
+            row.totalMinor !== reviewed.totalMinor ||
+            (reviewed.dealRevision !== undefined &&
+              reviewed.dealRevision !==
+                (await invoiceDealRevision(context.auth, row.id, row.dealId))))
         ) {
           throw new ORPCError("CONFLICT", {
             message: "The invoice changed. Review the current details before sending it.",

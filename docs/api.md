@@ -261,7 +261,7 @@ Use `programme.memberAccess({ companyId })` to see client memberships and `progr
 
 ### Client hub and portal home
 
-`company.get` includes the active client owner, outstanding client request counts, recent activity and next milestone, plus project health, lead, dates and task counts within the caller's access. `company.updateOwner` (`POST /api/v1/companies/{id}/owner`) accepts an active team member's `ownerId` or `null` to clear it. It requires `company.manage.all`.
+`company.get` includes the active client owner, recent activity, the next milestone and a count of open client requests, pending client reviews and documents awaiting a client signature. It also returns project health, lead, dates and task counts within the caller's access. `company.updateOwner` (`POST /api/v1/companies/{id}/owner`) accepts an active team member's `ownerId` or `null` to clear it. It requires `company.manage.all`.
 
 `portal.home` includes programme-scoped projects, messages, invoices, assigned client requests and documents the caller may sign. Project progress uses published milestones or, when none are published, tasks shown to the caller. The next date comes from an open published milestone or a visible open task. The account lead's name is available when the contact can reach an opted-in project staffed by that lead. The reply preview comes from a client channel the caller can read and reply in.
 
@@ -365,7 +365,9 @@ Leads, the outreach log, lead briefs, commission and the sales dashboard ([ADR 0
 
 `invoice.dealOptions` (`GET /api/v1/invoice-deal-options`, requires `invoice.create`) takes `companyId` and returns `{ deals }`. Each choice has `id`, `title`, and `number` and follows the author's deal visibility. `invoice.get` includes the explicit `deal` when visible.
 
-`invoice.create` and `invoice.update` accept `dealId` for a visible deal of the invoice's company. On update, omit `dealId` to preserve it for the same company, or pass `null` to clear it. A company change clears the old link unless the update supplies a deal of the new company. Payments count toward the explicitly billed deal, or fall back to the won deal linked to the invoice's project. If neither link exists, the payment earns no deal commission.
+`invoice.create` and `invoice.update` accept `dealId` for a visible deal of the invoice's company. On update, omit `dealId` to preserve it for the same company. Clearing it with `null` or replacing it within the same company requires visibility into the current deal. A company change clears the old link unless the update supplies a deal of the new company. Payments count toward the explicitly billed deal, or fall back to the won deal linked to the invoice's project. If neither link exists, the payment earns no deal commission.
+
+Staff invoice details include an opaque `dealRevision` for send review. Pass it as `reviewed.dealRevision` so `invoice.send` returns `CONFLICT` if the explicit deal changed after review, even when the sender cannot see the deal. The revision stays the same when an invoice is issued and can be checked after an ambiguous send response.
 
 A lead with a contact keeps its outreach log. The lead's `contactId` is returned to callers with `contact.view.all`, and its touches still appear in the deal's outreach log after conversion. When promoting a lead with no company, selecting an existing contact uses the contact's company. Creating a contact in that case creates a company named for the lead and requires `company.manage.all`.
 

@@ -2,7 +2,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import { ActivityIndicator, Share, StyleSheet, Text, View } from "react-native";
 
-import { BilledDealField, billedDealLabel } from "@/components/billed-deal";
+import { BilledDealField } from "@/components/billed-deal";
 import { Button } from "@/components/button";
 import { Glass } from "@/components/glass";
 import { Icon } from "@/components/icon";
@@ -16,7 +16,7 @@ import type { ApiClient } from "@/lib/api";
 import { formatDay } from "@/lib/deals";
 import { createInvoiceAction, invoiceReview, sendReviewedInvoice } from "@/lib/invoice-send";
 import { useLiveQuery } from "@/lib/live-query";
-import { formatAmount, invoiceLabel, methodWords } from "@/lib/money";
+import { billedDealLabel, formatAmount, invoiceLabel, methodWords } from "@/lib/money";
 import type { InvoicePage } from "@/lib/money";
 import { useSession } from "@/lib/session";
 import { themed, usePalette } from "@/lib/theme";

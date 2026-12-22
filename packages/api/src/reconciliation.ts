@@ -1,3 +1,4 @@
+import { enterWorkspace } from "@basewyse/db";
 import type { Transaction } from "@basewyse/db";
 import {
   bankStatementMatch,
@@ -15,7 +16,8 @@ import type { ApiContext } from "./context.ts";
 import { audit } from "./parties.ts";
 import { monthOf } from "./periods.ts";
 import { Currency, Day } from "./pipeline.ts";
-import { requirePermission, teamProcedure } from "./procedures.ts";
+import { requirePermission, scopeFor, teamProcedure } from "./procedures.ts";
+import type { Member } from "./procedures.ts";
 import {
   parseStatement,
   sameStatementRow,
@@ -293,6 +295,21 @@ const write = view.use(({ context, next }) => {
   return next();
 });
 
+// Pages, counts and match details must see the same snapshot during concurrent reconciliation.
+function readReconciliation<T>(
+  context: Pick<Caller, "workspaceId" | "access"> &
+    Pick<ApiContext, "database"> & { membership: Member },
+  read: (tx: Transaction) => Promise<T>,
+) {
+  return context.database.db.transaction(
+    async (tx) => {
+      await enterWorkspace(tx, context.workspaceId, scopeFor(context.membership, context.access));
+      return read(tx);
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
+}
+
 export const reconciliationProcedures = {
   preview: view
     .route({
@@ -390,7 +407,7 @@ export const reconciliationProcedures = {
       }),
     )
     .handler(({ context, input }) =>
-      context.inWorkspace(async (tx) => {
+      readReconciliation(context, async (tx) => {
         await loadAccount(tx, input.accountId);
         const scope = and(
           eq(bankStatementRow.accountId, input.accountId),
@@ -452,7 +469,7 @@ export const reconciliationProcedures = {
     )
     .output(z.object({ rows: z.array(Candidate), total: z.int() }))
     .handler(({ context, input }) =>
-      context.inWorkspace(async (tx) => {
+      readReconciliation(context, async (tx) => {
         const row = await loadRow(tx, input.rowId);
         const search = input.search
           ? `%${input.search.replaceAll(/[%_\\]/g, String.raw`\$&`)}%`

@@ -12,12 +12,15 @@ const review = {
   companyName: "Oro Coffee",
   currency: "USD",
   totalMinor: 12_500,
+  dealRevision: "reviewed-deal",
+  dealLabel: "D-1 · Shop",
   recipients: ["billing@oro.example", "client@oro.example"],
 };
 const draft = {
   company: { id: review.companyId, name: review.companyName },
   currency: review.currency,
   totalMinor: review.totalMinor,
+  dealRevision: review.dealRevision,
   number: null,
 };
 const issued = { ...draft, number: 1 };
@@ -32,6 +35,7 @@ describe("mobile invoice sending", () => {
     expect(invoiceSendPrompt(review)).toContain(
       "The portal link will be emailed to these recipients.\nbilling@oro.example\nclient@oro.example",
     );
+    expect(invoiceSendPrompt(review)).toContain("Billed deal D-1 · Shop");
     expect(invoiceSendPrompt({ ...review, recipients: [] })).toContain(
       "There are no eligible email recipients. Share the portal link",
     );
@@ -86,6 +90,7 @@ describe("mobile invoice sending", () => {
       companyId: "company",
       currency: "USD",
       totalMinor: 12_500,
+      dealRevision: review.dealRevision,
       recipients: review.recipients,
     };
     expect(invoice.send.mock.calls).toEqual([
@@ -114,8 +119,10 @@ describe("mobile invoice sending", () => {
       get: vi
         .fn()
         .mockResolvedValueOnce({ ...issued, totalMinor: 12_501 })
+        .mockResolvedValueOnce({ ...issued, dealRevision: "different-deal" })
         .mockRejectedValueOnce(error),
     };
+    await expect(sendReviewedInvoice(invoice, "the-draft", review)).rejects.toBe(error);
     await expect(sendReviewedInvoice(invoice, "the-draft", review)).rejects.toBe(error);
     await expect(sendReviewedInvoice(invoice, "the-draft", review)).rejects.toBe(error);
   });

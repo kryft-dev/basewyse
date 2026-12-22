@@ -22,7 +22,7 @@ import {
 } from "@/lib/invoice-send";
 import type { InvoiceReview } from "@/lib/invoice-send";
 import { useLiveQuery } from "@/lib/live-query";
-import { CURRENCIES, formatAmount, today, toMinor } from "@/lib/money";
+import { billedDealLabel, CURRENCIES, formatAmount, today, toMinor } from "@/lib/money";
 import type { InvoicePage } from "@/lib/money";
 import { useSession } from "@/lib/session";
 import { shadow, themed, usePalette } from "@/lib/theme";
@@ -139,7 +139,13 @@ export default function NewInvoice() {
       return null;
     }
     return {
-      review: { companyId: company.id, companyName: company.name, currency, totalMinor: total },
+      review: {
+        companyId: company.id,
+        companyName: company.name,
+        currency,
+        totalMinor: total,
+        dealLabel: deal ? billedDealLabel(deal) : undefined,
+      },
       input: {
         companyId: company.id,
         projectId,
@@ -190,7 +196,11 @@ export default function NewInvoice() {
           let sendFailed = false;
           if (send && draft.number === null) {
             try {
-              await sendReviewedInvoice(api.invoice, draft.id, { ...pending.review, recipients });
+              await sendReviewedInvoice(api.invoice, draft.id, {
+                ...pending.review,
+                dealRevision: draft.dealRevision,
+                recipients,
+              });
             } catch {
               sendFailed = true;
             }
