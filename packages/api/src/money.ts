@@ -50,6 +50,7 @@ import type { Permission } from "@basewyse/db/permissions";
 import { z } from "zod";
 
 import { clientResourceReaders } from "./client-resource.ts";
+import { wonDealForProject } from "./commission.ts";
 import type { ApiContext } from "./context.ts";
 import {
   deliveryOf,
@@ -412,6 +413,7 @@ async function readInvoicePage(tx: Transaction, invoiceId: string) {
       from: workspace.name,
       deal: invoiceDealColumns,
       dealId: invoice.dealId,
+      projectId: invoice.projectId,
     })
     .from(invoice)
     .innerJoin(membership, eq(membership.id, invoice.createdById))
@@ -558,7 +560,7 @@ async function readInvoicePage(tx: Transaction, invoiceId: string) {
     delivery: await deliveryOf(tx, invoiceId),
     firstViewedAt: firstView?.viewedAt ?? null,
   };
-  return { page, dealId: row.dealId };
+  return { page, dealId: row.dealId, projectId: row.projectId };
 }
 
 export async function loadPage(tx: Transaction, invoiceId: string) {
@@ -566,19 +568,40 @@ export async function loadPage(tx: Transaction, invoiceId: string) {
 }
 
 async function invoiceDealRevision(
+  tx: Transaction,
   auth: ApiContext["auth"],
-  invoiceId: string,
-  dealId: string | null,
+  row: { id: string; dealId: string | null; projectId: string | null },
 ) {
+  const { dealId, projectId } = row;
+  const fallback = !dealId && projectId ? await fallbackDeal(tx, projectId) : null;
   const { secret } = await auth.$context;
   return createHmac("sha256", secret)
-    .update(`invoice.deal:${invoiceId}:${dealId ?? ""}`)
+    .update(`invoice.deal:${row.id}:${dealId ?? ""}:${fallback ?? ""}`)
     .digest("base64url");
 }
 
+/** Resolve the commission fallback as the server without returning the deal to the caller. */
+function fallbackDeal(tx: Transaction, projectId: string) {
+  // Keep the lookup on the invoice's connection and restore its deal scope at the savepoint.
+  return tx.transaction(async (readTx) => {
+    const [{ scope }] = await readTx.execute<{ scope: string }>(
+      sql`select current_setting('app.scope.deals') as scope`,
+    );
+    await readTx.execute(sql`select set_config('app.scope.deals', 'all', true)`);
+    const [{ id }] = await readTx.execute<{ id: string | null }>(
+      sql`select ${wonDealForProject(projectId)} as id`,
+    );
+    await readTx.execute(sql`select set_config('app.scope.deals', ${scope}, true)`);
+    return id;
+  });
+}
+
 async function loadStaffPage(tx: Transaction, auth: ApiContext["auth"], invoiceId: string) {
-  const { page, dealId } = await readInvoicePage(tx, invoiceId);
-  return { ...page, dealRevision: await invoiceDealRevision(auth, invoiceId, dealId) };
+  const { page, dealId, projectId } = await readInvoicePage(tx, invoiceId);
+  return {
+    ...page,
+    dealRevision: await invoiceDealRevision(tx, auth, { id: invoiceId, dealId, projectId }),
+  };
 }
 
 /** How many reminders each invoice has had and when the last went, for Receivables. */
@@ -1207,8 +1230,7 @@ export const invoiceProcedures = {
             row.currency !== reviewed.currency ||
             row.totalMinor !== reviewed.totalMinor ||
             (reviewed.dealRevision !== undefined &&
-              reviewed.dealRevision !==
-                (await invoiceDealRevision(context.auth, row.id, row.dealId))))
+              reviewed.dealRevision !== (await invoiceDealRevision(tx, context.auth, row))))
         ) {
           throw new ORPCError("CONFLICT", {
             message: "The invoice changed. Review the current details before sending it.",

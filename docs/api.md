@@ -367,7 +367,7 @@ Leads, the outreach log, lead briefs, commission and the sales dashboard ([ADR 0
 
 `invoice.create` and `invoice.update` accept `dealId` for a visible deal of the invoice's company. On update, omit `dealId` to preserve it for the same company. Clearing it with `null` or replacing it within the same company requires visibility into the current deal. A company change clears the old link unless the update supplies a deal of the new company. Payments count toward the explicitly billed deal, or fall back to the won deal linked to the invoice's project. If neither link exists, the payment earns no deal commission.
 
-Staff invoice details include an opaque `dealRevision` for send review. Pass it as `reviewed.dealRevision` so `invoice.send` returns `CONFLICT` if the explicit deal changed after review, even when the sender cannot see the deal. The revision stays the same when an invoice is issued and can be checked after an ambiguous send response.
+Staff invoice details include an opaque `dealRevision` for send review. Pass it as `reviewed.dealRevision` so `invoice.send` returns `CONFLICT` if the billed deal changed after review, including when the deal is inherited from the project or outside the sender's visibility. The revision stays the same when an invoice is issued and can be checked after an ambiguous send response.
 
 A lead with a contact keeps its outreach log. The lead's `contactId` is returned to callers with `contact.view.all`, and its touches still appear in the deal's outreach log after conversion. When promoting a lead with no company, selecting an existing contact uses the contact's company. Creating a contact in that case creates a company named for the lead and requires `company.manage.all`.
 

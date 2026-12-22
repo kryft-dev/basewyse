@@ -179,10 +179,15 @@ async function touchedInWindow(
   return found !== undefined;
 }
 
+export function wonDealForProject(projectId: typeof invoice.projectId | string) {
+  return sql<string | null>`(select d.id from ${deal} d where d.project_id = ${projectId}
+    and d.outcome = 'won' order by d.closed_at desc, d.id desc limit 1)`;
+}
+
 /** The deal an invoice bills: its own, or the won deal that became its project. */
 const dealOfInvoice = sql<
   string | null
->`coalesce(${invoice.dealId}, (select d.id from ${deal} d where d.project_id = ${invoice.projectId} and d.outcome = 'won' order by d.closed_at desc limit 1))`;
+>`coalesce(${invoice.dealId}, ${wonDealForProject(invoice.projectId)})`;
 
 /**
  * The commission lines of the payments matching `where`, for everyone: one for the deal's owner

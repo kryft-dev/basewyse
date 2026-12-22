@@ -707,6 +707,35 @@ describe("invoices", () => {
     expect(sent.number).not.toBeNull();
     expect(sent.dealRevision).toBe(after.dealRevision);
   });
+
+  it("rejects a stale send review when a project change switches the inherited billed deal", async () => {
+    const { owner, join, oro } = await books();
+    const bookkeeper = await join("bookkeeper", ["bookkeeper"]);
+    const shop = await owner.deal.create({ companyId: oro.id, title: "Shop" });
+    const app = await owner.deal.create({ companyId: oro.id, title: "App" });
+    const first = await owner.deal.win({ id: shop.id, project: { mode: "create" } });
+    const second = await owner.deal.win({ id: app.id, project: { mode: "create" } });
+    const draft = await owner.invoice.create({
+      companyId: oro.id,
+      projectId: first.project!.id,
+      lines,
+    });
+    const before = await bookkeeper.api.invoice.get({ id: draft.id });
+    const reviewed = {
+      companyId: before.company.id,
+      currency: before.currency,
+      totalMinor: before.totalMinor,
+      dealRevision: before.dealRevision,
+    };
+    await owner.invoice.update({ id: draft.id, projectId: second.project!.id });
+    expect(await errorCode(bookkeeper.api.invoice.send({ id: draft.id, reviewed }))).toBe(
+      "CONFLICT",
+    );
+    const after = await bookkeeper.api.invoice.get({ id: draft.id });
+    expect(after.state).toBe("draft");
+    expect(after.deal).toBeNull();
+    expect(after.dealRevision).not.toBe(before.dealRevision);
+  });
 });
 
 describe("who handles money", () => {
