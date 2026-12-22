@@ -248,6 +248,7 @@ export const journalLine = pgTable(
     baseMinor: bigint("base_minor", { mode: "number" }).notNull(),
   },
   (t) => [
+    unique("journal_line_workspace_id_key").on(t.workspaceId, t.id),
     check(
       "journal_line_base_sign_check",
       sql`${t.baseMinor} = 0 or sign(${t.baseMinor}) = sign(${t.amountMinor})`,

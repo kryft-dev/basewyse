@@ -607,6 +607,135 @@ describe("invoices", () => {
       (await owner.invoice.list({ projectId: mine.id })).invoices.map((one) => one.id),
     ).toEqual([made.id]);
   });
+
+  it("keeps draft deal choices within the company and clears a previous choice on company change", async () => {
+    const { owner, oro } = await books();
+    const other = await owner.company.create({ name: "Acme" });
+    const shop = await owner.deal.create({ companyId: oro.id, title: "Shop" });
+    const app = await owner.deal.create({ companyId: other.id, title: "App" });
+    const { deals } = await owner.invoice.dealOptions({ companyId: oro.id });
+    expect(deals).toEqual([{ id: shop.id, title: shop.title, number: shop.number }]);
+    expect(await errorCode(owner.invoice.create({ companyId: oro.id, dealId: app.id }))).toBe(
+      "BAD_REQUEST",
+    );
+
+    const draft = await owner.invoice.create({ companyId: oro.id, dealId: shop.id });
+    expect(draft.deal).toEqual(deals[0]);
+    expect((await owner.invoice.update({ id: draft.id, notes: "Keep the deal" })).deal).toEqual(
+      deals[0],
+    );
+    expect(
+      await errorCode(owner.invoice.update({ id: draft.id, companyId: other.id, dealId: shop.id })),
+    ).toBe("BAD_REQUEST");
+    expect((await owner.invoice.update({ id: draft.id, companyId: other.id })).deal).toBeNull();
+    expect((await owner.invoice.update({ id: draft.id, dealId: app.id })).deal?.id).toBe(app.id);
+    expect((await owner.invoice.update({ id: draft.id, dealId: null })).deal).toBeNull();
+    expect((await owner.invoice.get({ id: draft.id })).deal).toBeNull();
+  });
+
+  it("applies deal visibility and invoice permissions when reading or selecting a deal", async () => {
+    const { owner, join, oro } = await books();
+    const manager = await join("account-manager", ["account_manager"]);
+    const bookkeeper = await join("bookkeeper", ["bookkeeper"]);
+    const client = await join("client", "client", oro.id);
+    const shop = await owner.deal.create({ companyId: oro.id, title: "Shop" });
+    const app = await manager.api.deal.create({ companyId: oro.id, title: "App" });
+    const project = await owner.project.create({
+      name: "Website",
+      companyId: oro.id,
+    });
+    await owner.project.addMember({ projectId: project.id, membershipId: manager.id });
+    const { deals } = await manager.api.invoice.dealOptions({ companyId: oro.id });
+    expect(deals.map((one) => one.id)).toEqual([app.id]);
+    expect((await bookkeeper.api.invoice.dealOptions({ companyId: oro.id })).deals).toEqual([]);
+    expect(await errorCode(client.api.invoice.dealOptions({ companyId: oro.id }))).toBe(
+      "FORBIDDEN",
+    );
+    expect(
+      await errorCode(
+        manager.api.invoice.create({ companyId: oro.id, projectId: project.id, dealId: shop.id }),
+      ),
+    ).toBe("BAD_REQUEST");
+    const draft = await manager.api.invoice.create({
+      companyId: oro.id,
+      projectId: project.id,
+      dealId: app.id,
+    });
+    expect(draft.deal?.id).toBe(app.id);
+    expect(await errorCode(manager.api.invoice.update({ id: draft.id, dealId: shop.id }))).toBe(
+      "BAD_REQUEST",
+    );
+    expect((await bookkeeper.api.invoice.get({ id: draft.id })).deal).toBeNull();
+    await bookkeeper.api.invoice.update({ id: draft.id, notes: "Keep the assigned deal" });
+    expect(await errorCode(bookkeeper.api.invoice.update({ id: draft.id, dealId: null }))).toBe(
+      "BAD_REQUEST",
+    );
+    const hidden = await owner.invoice.update({ id: draft.id, dealId: shop.id });
+    expect(await errorCode(manager.api.invoice.update({ id: draft.id, dealId: app.id }))).toBe(
+      "BAD_REQUEST",
+    );
+    expect(hidden.deal?.id).toBe(shop.id);
+    await owner.invoice.update({ id: draft.id, dealId: app.id });
+    expect((await owner.invoice.get({ id: draft.id })).deal?.id).toBe(app.id);
+  });
+
+  it("rejects a stale send review when the billed deal changed outside the sender's visibility", async () => {
+    const { owner, join, oro } = await books();
+    const bookkeeper = await join("bookkeeper", ["bookkeeper"]);
+    const shop = await owner.deal.create({ companyId: oro.id, title: "Shop" });
+    const app = await owner.deal.create({ companyId: oro.id, title: "App" });
+    const draft = await owner.invoice.create({ companyId: oro.id, dealId: shop.id, lines });
+    const before = await bookkeeper.api.invoice.get({ id: draft.id });
+    const reviewed = {
+      companyId: before.company.id,
+      currency: before.currency,
+      totalMinor: before.totalMinor,
+      dealRevision: before.dealRevision,
+    };
+    await owner.invoice.update({ id: draft.id, dealId: app.id });
+    expect(await errorCode(bookkeeper.api.invoice.send({ id: draft.id, reviewed }))).toBe(
+      "CONFLICT",
+    );
+    const after = await bookkeeper.api.invoice.get({ id: draft.id });
+    expect(after.state).toBe("draft");
+    expect(after.deal).toBeNull();
+    expect(after.dealRevision).not.toBe(before.dealRevision);
+    const sent = await bookkeeper.api.invoice.send({
+      id: draft.id,
+      reviewed: { ...reviewed, dealRevision: after.dealRevision },
+    });
+    expect(sent.number).not.toBeNull();
+    expect(sent.dealRevision).toBe(after.dealRevision);
+  });
+
+  it("rejects a stale send review when a project change switches the inherited billed deal", async () => {
+    const { owner, join, oro } = await books();
+    const bookkeeper = await join("bookkeeper", ["bookkeeper"]);
+    const shop = await owner.deal.create({ companyId: oro.id, title: "Shop" });
+    const app = await owner.deal.create({ companyId: oro.id, title: "App" });
+    const first = await owner.deal.win({ id: shop.id, project: { mode: "create" } });
+    const second = await owner.deal.win({ id: app.id, project: { mode: "create" } });
+    const draft = await owner.invoice.create({
+      companyId: oro.id,
+      projectId: first.project!.id,
+      lines,
+    });
+    const before = await bookkeeper.api.invoice.get({ id: draft.id });
+    const reviewed = {
+      companyId: before.company.id,
+      currency: before.currency,
+      totalMinor: before.totalMinor,
+      dealRevision: before.dealRevision,
+    };
+    await owner.invoice.update({ id: draft.id, projectId: second.project!.id });
+    expect(await errorCode(bookkeeper.api.invoice.send({ id: draft.id, reviewed }))).toBe(
+      "CONFLICT",
+    );
+    const after = await bookkeeper.api.invoice.get({ id: draft.id });
+    expect(after.state).toBe("draft");
+    expect(after.deal).toBeNull();
+    expect(after.dealRevision).not.toBe(before.dealRevision);
+  });
 });
 
 describe("who handles money", () => {
@@ -637,6 +766,11 @@ describe("who handles money", () => {
     expect(await errorCode(two.owner.invoice.create({ companyId: one.oro.id }))).toBe(
       "BAD_REQUEST",
     );
+    const deal = await one.owner.deal.create({ companyId: one.oro.id, title: "Agency work" });
+    expect((await two.owner.invoice.dealOptions({ companyId: one.oro.id })).deals).toEqual([]);
+    expect(
+      await errorCode(two.owner.invoice.create({ companyId: two.oro.id, dealId: deal.id })),
+    ).toBe("BAD_REQUEST");
     expect((await two.owner.money.summary()).owed).toEqual([]);
     // Row-level security: the other workspace's ledger is not there at all.
     const seen = await database.withWorkspace(two.ws.id, (tx) =>

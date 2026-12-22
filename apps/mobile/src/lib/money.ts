@@ -8,6 +8,9 @@ export type MoneySummary = Awaited<ReturnType<ApiClient["money"]["summary"]>>;
 export type InvoiceState = Invoice["state"];
 export type Amount = { currency: string; minor: number };
 
+export const billedDealLabel = (deal: NonNullable<InvoicePage["deal"]>) =>
+  `D-${deal.number} · ${deal.title}`;
+
 export const stateWords = {
   draft: "Draft",
   sent: "Sent",

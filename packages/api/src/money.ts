@@ -17,7 +17,7 @@
 //   was booked at, and the difference to exchange gains and losses.
 // - Voiding a sent invoice posts the exact reverse of its sending entry, pointing back at it.
 // Paid, partly paid, what is owed and every figure on the Money screen are read from the ledger.
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 
 import type { Transaction } from "@basewyse/db";
 import {
@@ -50,6 +50,7 @@ import type { Permission } from "@basewyse/db/permissions";
 import { z } from "zod";
 
 import { clientResourceReaders } from "./client-resource.ts";
+import { wonDealForProject } from "./commission.ts";
 import type { ApiContext } from "./context.ts";
 import {
   deliveryOf,
@@ -172,7 +173,12 @@ const Entry = z.object({
   ),
 });
 
-const InvoicePage = InvoiceSummary.extend({
+const InvoiceDeal = z.object({ id: z.uuid(), title: z.string(), number: z.number().int() });
+const invoiceDealColumns = { id: deal.id, title: deal.title, number: deal.number };
+
+const InvoiceDetails = InvoiceSummary.extend({
+  /** The explicitly billed deal, when visible to the caller. */
+  deal: InvoiceDeal.nullable(),
   notes: z.string(),
   /** Paid ahead of the work (CONTEXT.md, Customer advance). */
   advance: z.boolean(),
@@ -193,6 +199,10 @@ const InvoicePage = InvoiceSummary.extend({
   delivery: InvoiceDelivery.nullable(),
   /** The first time an authorized client member opened the invoice in the portal. */
   firstViewedAt: z.date().nullable(),
+});
+const InvoicePage = InvoiceDetails.extend({
+  /** An opaque value for checking that the billed deal stayed the same during send review. */
+  dealRevision: z.string(),
 });
 export type InvoicePage = z.infer<typeof InvoicePage>;
 
@@ -385,7 +395,7 @@ export async function overdueInvoices(tx: Transaction) {
   return rows.sort((a, b) => (a.dueOn ?? "").localeCompare(b.dueOn ?? ""));
 }
 
-export async function loadPage(tx: Transaction, invoiceId: string): Promise<InvoicePage> {
+async function readInvoicePage(tx: Transaction, invoiceId: string) {
   const [summary] = await loadInvoices(tx, eq(invoice.id, invoiceId));
   if (!summary) {
     throw new ORPCError("NOT_FOUND", { message: "No such invoice in this workspace." });
@@ -401,11 +411,15 @@ export async function loadPage(tx: Transaction, invoiceId: string): Promise<Invo
       creatorName: user.name,
       creatorEmail: user.email,
       from: workspace.name,
+      deal: invoiceDealColumns,
+      dealId: invoice.dealId,
+      projectId: invoice.projectId,
     })
     .from(invoice)
     .innerJoin(membership, eq(membership.id, invoice.createdById))
     .innerJoin(user, eq(user.id, membership.userId))
     .innerJoin(workspace, eq(workspace.id, invoice.workspaceId))
+    .leftJoin(deal, and(eq(deal.id, invoice.dealId), eq(deal.companyId, invoice.companyId)))
     .where(eq(invoice.id, invoiceId));
   const lines = await tx
     .select({
@@ -513,8 +527,9 @@ export async function loadPage(tx: Transaction, invoiceId: string): Promise<Invo
     .select({ viewedAt: invoiceFirstView.viewedAt })
     .from(invoiceFirstView)
     .where(eq(invoiceFirstView.invoiceId, invoiceId));
-  return {
+  const page: z.infer<typeof InvoiceDetails> = {
     ...summary,
+    deal: row.deal,
     notes: row.notes,
     advance: row.advance,
     recognisedAt: row.recognisedAt,
@@ -544,6 +559,48 @@ export async function loadPage(tx: Transaction, invoiceId: string): Promise<Invo
     })),
     delivery: await deliveryOf(tx, invoiceId),
     firstViewedAt: firstView?.viewedAt ?? null,
+  };
+  return { page, dealId: row.dealId, projectId: row.projectId };
+}
+
+export async function loadPage(tx: Transaction, invoiceId: string) {
+  return (await readInvoicePage(tx, invoiceId)).page;
+}
+
+async function invoiceDealRevision(
+  tx: Transaction,
+  auth: ApiContext["auth"],
+  row: { id: string; dealId: string | null; projectId: string | null },
+) {
+  const { dealId, projectId } = row;
+  const fallback = !dealId && projectId ? await fallbackDeal(tx, projectId) : null;
+  const { secret } = await auth.$context;
+  return createHmac("sha256", secret)
+    .update(`invoice.deal:${row.id}:${dealId ?? ""}:${fallback ?? ""}`)
+    .digest("base64url");
+}
+
+/** Resolve the commission fallback as the server without returning the deal to the caller. */
+function fallbackDeal(tx: Transaction, projectId: string) {
+  // Keep the lookup on the invoice's connection and restore its deal scope at the savepoint.
+  return tx.transaction(async (readTx) => {
+    const [{ scope }] = await readTx.execute<{ scope: string }>(
+      sql`select current_setting('app.scope.deals') as scope`,
+    );
+    await readTx.execute(sql`select set_config('app.scope.deals', 'all', true)`);
+    const [{ id }] = await readTx.execute<{ id: string | null }>(
+      sql`select ${wonDealForProject(projectId)} as id`,
+    );
+    await readTx.execute(sql`select set_config('app.scope.deals', ${scope}, true)`);
+    return id;
+  });
+}
+
+async function loadStaffPage(tx: Transaction, auth: ApiContext["auth"], invoiceId: string) {
+  const { page, dealId, projectId } = await readInvoicePage(tx, invoiceId);
+  return {
+    ...page,
+    dealRevision: await invoiceDealRevision(tx, auth, { id: invoiceId, dealId, projectId }),
   };
 }
 
@@ -746,28 +803,21 @@ async function matchesDraft(
   );
 }
 
+/** Checks that the billed deal belongs to the company and is in the author's deal scope. */
+async function checkDeal(tx: Transaction, companyId: string, dealId: string) {
+  const [found] = await tx
+    .select({ id: deal.id })
+    .from(deal)
+    .where(and(eq(deal.id, dealId), eq(deal.companyId, companyId)));
+  if (!found) {
+    throw new ORPCError("BAD_REQUEST", { message: "Choose an available deal for this company." });
+  }
+}
+
 /**
  * The team members who hear about an invoice (docs/api.md): everyone with invoice.view.all, and the
  * members of its project with invoice.view.project.
  */
-/**
- * Checks an invoice's deal is one of its company's. Read as the server: whoever invoices need not
- * see the pipeline.
- */
-async function checkDeal(context: ApiContext & Caller, companyId: string, dealId: string | null) {
-  if (!dealId) {
-    return;
-  }
-  const [found] = await context.database.withWorkspace(
-    context.workspaceId,
-    (tx) => tx.select({ companyId: deal.companyId }).from(deal).where(eq(deal.id, dealId)),
-    { membershipId: context.membership.id },
-  );
-  if (!found || found.companyId !== companyId) {
-    throw new ORPCError("BAD_REQUEST", { message: "An invoice's deal is one of its company's." });
-  }
-}
-
 export async function moneyReaders(tx: Transaction, projectId: string | null) {
   const everyone = await membersHolding(tx, "invoice.view.all");
   const onProject = projectId
@@ -805,7 +855,7 @@ async function changeInvoice(
 ) {
   const { page, to } = await context.inWorkspace(async (tx) => {
     const invoiceId = await change(tx);
-    const page = await loadPage(tx, invoiceId);
+    const page = await loadStaffPage(tx, context.auth, invoiceId);
     // Once sent, it is in its company's portal too, so their client members hear of it.
     const [scope] =
       page.number === null
@@ -948,7 +998,28 @@ export const invoiceProcedures = {
     .route({ method: "GET", path: "/invoices/{id}", summary: "An invoice" })
     .input(z.object({ id: z.uuid() }))
     .output(InvoicePage)
-    .handler(({ input, context }) => context.inWorkspace((tx) => loadPage(tx, input.id))),
+    .handler(({ input, context }) =>
+      context.inWorkspace((tx) => loadStaffPage(tx, context.auth, input.id)),
+    ),
+
+  /** The deals an invoice author can choose for a company, within their pipeline visibility. */
+  dealOptions: moneyStep("invoice.create")
+    .route({
+      method: "GET",
+      path: "/invoice-deal-options",
+      summary: "List deals for a draft invoice",
+    })
+    .input(z.object({ companyId: z.uuid() }))
+    .output(z.object({ deals: z.array(InvoiceDeal) }))
+    .handler(({ input, context }) =>
+      context.inWorkspace(async (tx) => ({
+        deals: await tx
+          .select(invoiceDealColumns)
+          .from(deal)
+          .where(eq(deal.companyId, input.companyId))
+          .orderBy(sql`lower(${deal.title})`, asc(deal.number)),
+      })),
+    ),
 
   /** Starts a draft invoice for a company, optionally on one of its projects. */
   create: moneyStep("invoice.create")
@@ -965,7 +1036,9 @@ export const invoiceProcedures = {
           input.projectId ?? null,
           input.programmeId ?? null,
         );
-        await checkDeal(context, input.companyId, input.dealId ?? null);
+        if (input.dealId) {
+          await checkDeal(tx, input.companyId, input.dealId);
+        }
         const id = input.requestId ? invoiceIdForRequest(context, input.requestId) : undefined;
         const [row] = await tx
           .insert(invoice)
@@ -1007,6 +1080,7 @@ export const invoiceProcedures = {
         companyId: z.uuid().optional(),
         projectId: z.uuid().nullable().optional(),
         programmeId: z.uuid().nullable().optional(),
+        dealId: z.uuid().nullable().optional(),
         currency: Currency.optional(),
         issuedOn: Day.nullable().optional(),
         dueOn: Day.nullable().optional(),
@@ -1024,7 +1098,7 @@ export const invoiceProcedures = {
             message: "Only a draft changes. Void a sent invoice and send a new one.",
           });
         }
-        const { id, lines, ...changes } = input;
+        const { id, lines, dealId: chosenDeal, ...changes } = input;
         const companyId = changes.companyId ?? row.companyId;
         const projectId = changes.projectId === undefined ? row.projectId : changes.projectId;
         const programmeId =
@@ -1034,9 +1108,24 @@ export const invoiceProcedures = {
           changes.dueOn === undefined ? row.dueOn : changes.dueOn,
         );
         await checkCompanyAndProject(tx, context, companyId, projectId, programmeId);
+        if (
+          companyId === row.companyId &&
+          row.dealId &&
+          chosenDeal !== undefined &&
+          chosenDeal !== row.dealId
+        ) {
+          await checkDeal(tx, companyId, row.dealId);
+        }
+        if (chosenDeal) {
+          await checkDeal(tx, companyId, chosenDeal);
+        }
+        const dealId =
+          chosenDeal === undefined && companyId === row.companyId
+            ? row.dealId
+            : (chosenDeal ?? null);
         await tx
           .update(invoice)
-          .set({ ...changes, companyId, projectId, programmeId, updatedAt: new Date() })
+          .set({ ...changes, companyId, projectId, programmeId, dealId, updatedAt: new Date() })
           .where(eq(invoice.id, id));
         if (lines) {
           await setLines(tx, context, id, lines);
@@ -1121,6 +1210,7 @@ export const invoiceProcedures = {
             companyId: z.uuid(),
             currency: Currency,
             totalMinor: z.number().int().min(0),
+            dealRevision: z.string().length(43).optional(),
             recipients: z.array(z.email()).optional(),
           })
           .optional(),
@@ -1138,7 +1228,9 @@ export const invoiceProcedures = {
           reviewed &&
           (row.companyId !== reviewed.companyId ||
             row.currency !== reviewed.currency ||
-            row.totalMinor !== reviewed.totalMinor)
+            row.totalMinor !== reviewed.totalMinor ||
+            (reviewed.dealRevision !== undefined &&
+              reviewed.dealRevision !== (await invoiceDealRevision(tx, context.auth, row))))
         ) {
           throw new ORPCError("CONFLICT", {
             message: "The invoice changed. Review the current details before sending it.",

@@ -606,6 +606,7 @@ function SendInvoiceDialog({
                 companyId: reviewed.company.id,
                 currency: reviewed.currency,
                 totalMinor: reviewed.totalMinor,
+                dealRevision: reviewed.dealRevision,
                 recipients,
               },
             }),
@@ -617,7 +618,8 @@ function SendInvoiceDialog({
             updated.data.number !== null &&
             updated.data.company.id === reviewed.company.id &&
             updated.data.currency === reviewed.currency &&
-            updated.data.totalMinor === reviewed.totalMinor
+            updated.data.totalMinor === reviewed.totalMinor &&
+            updated.data.dealRevision === reviewed.dealRevision
           ) {
             onSent(updated.data);
             return null;
@@ -629,6 +631,11 @@ function SendInvoiceDialog({
       }}
     >
       <div className="text-sm text-muted">
+        {reviewed?.deal && (
+          <p className="m-0 mb-2">
+            Billed deal {reviewed.deal.title} · D-{reviewed.deal.number}
+          </p>
+        )}
         {page.isError || preview.isError ? (
           <>
             <p role="alert" className="m-0 mb-2 text-bad">

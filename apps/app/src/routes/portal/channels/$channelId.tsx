@@ -10,13 +10,13 @@ export const Route = createFileRoute("/portal/channels/$channelId")({
     const channel = await context.queryClient.ensureQueryData(
       orpc.channel.get.queryOptions({ input: { id: params.channelId } }),
     );
-    if (channel.kind !== "client" || channel.project || !channel.programme) {
+    if (channel.kind !== "client") {
       throw notFound();
     }
     return channel.name;
   },
-  head: ({ loaderData }) => ({ meta: [{ title: loaderData ?? "Programme chat" }] }),
-  component: ProgrammeChat,
+  head: ({ loaderData }) => ({ meta: [{ title: loaderData ?? "Conversation" }] }),
+  component: PortalConversation,
   errorComponent: Unavailable,
   notFoundComponent: Unavailable,
 });
@@ -25,14 +25,14 @@ function Unavailable() {
   return (
     <section className="glass glass-card px-6 py-14 text-center">
       <p className="m-0 text-[17px] font-semibold">This chat is unavailable</p>
-      <Link to="/portal" className="mt-2 inline-block text-sm font-semibold text-ink">
-        Back to your portal
+      <Link to="/portal/messages" className="mt-2 inline-block text-sm font-semibold text-ink">
+        Back to messages
       </Link>
     </section>
   );
 }
 
-function ProgrammeChat() {
+function PortalConversation() {
   const { channelId } = Route.useParams();
   const { membershipId } = Route.useRouteContext();
   const page = useQuery({
@@ -40,26 +40,22 @@ function ProgrammeChat() {
     retry: false,
   });
   const channel = page.data;
-  if (
-    page.isError ||
-    !channel ||
-    channel.kind !== "client" ||
-    channel.project ||
-    !channel.programme
-  ) {
+  if (page.isError || !channel || channel.kind !== "client") {
     return <Unavailable />;
   }
   return (
     <>
-      <Link to="/portal" className="btn btn-glass btn-small w-fit no-underline">
+      <Link to="/portal/messages" className="btn btn-glass btn-small w-fit no-underline">
         <Icon name="back" size={16} />
-        Portal
+        Messages
       </Link>
       <ChannelView
         channelId={channelId}
         portal={{ me: membershipId }}
         className="h-[min(700px,calc(100dvh-13rem))] min-h-[420px]"
-        header={<h1 className="m-0 text-lg font-semibold">{channel.programme.name} chat</h1>}
+        header={
+          <h1 className="m-0 text-lg font-semibold">{channel.project?.name ?? channel.name}</h1>
+        }
       />
     </>
   );

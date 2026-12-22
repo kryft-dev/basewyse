@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, notFound, Outlet, redirect } from "@tanstack/react-router";
 
+import { usePortalReviews } from "#/components/portal-overview.tsx";
 import { PortalShell } from "#/components/portal-shell.tsx";
 import { client, orpc } from "#/lib/orpc.ts";
 import { resourceDestination } from "#/lib/resource-sign-in-path.ts";
-import { getMe } from "#/lib/session.ts";
+import { can, getMe } from "#/lib/session.ts";
 
 // The portal (CONTEXT.md, Portal): a client member's side of the workspace, at the same
 // instance, in its own simpler frame with the workspace's name, logo and accent colour.
@@ -60,6 +61,11 @@ function PortalLayout() {
   const { me } = Route.useRouteContext();
   const brand = useQuery(orpc.workspace.brand.queryOptions());
   const home = useQuery(orpc.portal.home.queryOptions());
+  const mayReview = can(me, "portal.approvals");
+  const reviews = usePortalReviews(mayReview);
+  const reviewCount = mayReview
+    ? (reviews.data ?? []).filter((one) => one.status === "pending").length
+    : 0;
   if (!brand.data) {
     return null;
   }
@@ -68,6 +74,8 @@ function PortalLayout() {
       brand={brand.data}
       companyName={home.data?.company?.name ?? null}
       userName={me.user.name}
+      permits={(permission) => can(me, permission)}
+      reviewCount={reviewCount}
     >
       <Outlet />
     </PortalShell>

@@ -76,18 +76,18 @@ function PortalApproval() {
   return (
     <>
       <Link
-        to={approval.project ? "/portal/projects/$projectId" : "/portal"}
-        params={{ projectId: approval.project?.id ?? "" }}
+        to="/portal/reviews"
         className="btn btn-glass btn-small w-fit gap-1.5 pr-4 pl-3 text-ink no-underline"
       >
         <Icon name="back" size={16} />
-        {approval.project?.name ?? "Your projects"}
+        Reviews
       </Link>
       <header className="flex flex-wrap items-end gap-3">
         <div className="flex min-w-0 flex-col gap-1">
           <span className="text-sm font-semibold text-muted">
-            {approval.kind === "preview" ? "Preview to approve" : "Approval"} · asked by{" "}
-            {approval.requestedBy.name}
+            {[approval.kind === "preview" ? "Preview" : "Review", approval.project?.name]
+              .filter(Boolean)
+              .join(" · ")}
           </span>
           <h1 className="m-0 text-[34px] leading-tight font-bold tracking-[-0.03em]">
             {approval.title}

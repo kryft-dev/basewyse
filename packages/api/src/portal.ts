@@ -4,20 +4,23 @@
 // The portal shows project status, client channels, and sent invoices with what is paid and owed.
 // Queries run with row-level security scoped to the client's company and programmes.
 import type { Transaction } from "@basewyse/db";
-import { PRODUCTION_FORMATS, PRODUCTION_STAGES } from "@basewyse/db/schema";
+import { CLOSED_TASK_STATUSES, PRODUCTION_FORMATS, PRODUCTION_STAGES } from "@basewyse/db/schema";
 import {
   channel,
   company,
   invoice,
   invoiceFirstView,
+  message,
   production,
   programme,
   project,
+  projectFile,
+  projectMilestone,
   task,
   taskStatus,
 } from "@basewyse/db/schema";
 import { ORPCError } from "@orpc/server";
-import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { Channel, loadChannels } from "./chat.ts";
@@ -31,13 +34,21 @@ import {
   loadPage,
   moneyReaders,
 } from "./money.ts";
+import { loadPortalSignatures, PortalSignature } from "./portal-documents.ts";
 import { can, portalProcedure, requirePermission } from "./procedures.ts";
 import { ProgrammeRef } from "./programmes.ts";
-import { loadPortalDelivery, projectDeliveryShape } from "./project-delivery.ts";
+import {
+  fileMetadata,
+  loadPortalDelivery,
+  ProjectFile,
+  projectDeliveryShape,
+} from "./project-delivery.ts";
 import type { Caller } from "./work.ts";
 import { CompanyRef } from "./work.ts";
 
 const ProjectStatus = z.enum(["active", "on_hold", "done"]);
+
+const PortalProjectNext = z.object({ title: z.string(), dueOn: z.iso.date() });
 
 export const PortalProject = z.object({
   id: z.uuid(),
@@ -51,7 +62,25 @@ export const PortalProject = z.object({
   lastMessageAt: z.date().nullable(),
   /** For a production: the stage it is at. */
   productionStage: z.enum(PRODUCTION_STAGES).nullable(),
+  /** Progress uses published milestones, or visible tasks if no milestones are published. */
+  progress: z
+    .object({
+      kind: z.enum(["milestones", "tasks"]),
+      completed: z.number().int(),
+      total: z.number().int(),
+    })
+    .nullable(),
+  /** The earliest outstanding date the agency shared with this contact. */
+  next: PortalProjectNext.nullable(),
+  waitingCount: z.number().int(),
 });
+
+const PortalReply = z.object({
+  channelId: z.uuid(),
+  latest: z.object({ body: z.string(), createdAt: z.date() }).nullable(),
+});
+
+const PortalFile = ProjectFile.extend({ project: CompanyRef });
 
 /** A task the agency shows the client: what it is and where it is, never who or why. */
 export const PortalTask = z.object({
@@ -116,11 +145,64 @@ function companyOf(caller: Caller) {
 const portalInvoices = (companyId: string) =>
   and(eq(invoice.companyId, companyId), isNotNull(invoice.number));
 
-async function loadProjects(tx: Transaction, caller: Caller, where?: ReturnType<typeof eq>) {
+async function loadProjects(
+  tx: Transaction,
+  caller: Caller,
+  channels: Array<Channel>,
+  requests: Array<z.infer<typeof PortalClientRequest>>,
+  where?: ReturnType<typeof eq>,
+) {
   const companyId = companyOf(caller);
   if (!companyId) {
     return [];
   }
+  const milestones = tx
+    .select({
+      total: sql<number>`count(*)::int`.as("milestone_total"),
+      completed:
+        sql<number>`count(*) filter (where ${projectMilestone.completedAt} is not null)::int`.as(
+          "milestone_completed",
+        ),
+    })
+    .from(projectMilestone)
+    .where(and(eq(projectMilestone.projectId, project.id), eq(projectMilestone.published, true)))
+    .as("milestones");
+  const nextMilestone = tx
+    .select({ title: projectMilestone.title, dueOn: projectMilestone.dueOn })
+    .from(projectMilestone)
+    .where(
+      and(
+        eq(projectMilestone.projectId, project.id),
+        eq(projectMilestone.published, true),
+        isNull(projectMilestone.completedAt),
+        isNotNull(projectMilestone.dueOn),
+      ),
+    )
+    .orderBy(asc(projectMilestone.dueOn), asc(projectMilestone.createdAt), asc(projectMilestone.id))
+    .limit(1)
+    .as("next_milestone");
+  const visibleTasks = and(
+    eq(task.projectId, project.id),
+    eq(task.clientVisible, true),
+    can(caller, "portal.tasks") ? undefined : sql`false`,
+  );
+  const tasks = tx
+    .select({
+      total: sql<number>`count(*)::int`.as("task_total"),
+      completed: sql<number>`count(*) filter (where ${task.status} = 'done')::int`.as(
+        "task_completed",
+      ),
+    })
+    .from(task)
+    .where(and(visibleTasks, notInArray(task.status, ["wont_do"])))
+    .as("tasks");
+  const nextTask = tx
+    .select({ title: task.title, dueOn: task.dueOn })
+    .from(task)
+    .where(and(visibleTasks, notInArray(task.status, CLOSED_TASK_STATUSES), isNotNull(task.dueOn)))
+    .orderBy(asc(task.dueOn), asc(task.number))
+    .limit(1)
+    .as("next_task");
   const rows = await tx
     .select({
       id: project.id,
@@ -128,28 +210,77 @@ async function loadProjects(tx: Transaction, caller: Caller, where?: ReturnType<
       status: project.status,
       programme: { id: programme.id, name: programme.name },
       productionStage: production.stage,
+      milestoneTotal: milestones.total,
+      milestoneCompleted: milestones.completed,
+      taskTotal: tasks.total,
+      taskCompleted: tasks.completed,
+      nextMilestone: { title: nextMilestone.title, dueOn: nextMilestone.dueOn },
+      nextTask: { title: nextTask.title, dueOn: nextTask.dueOn },
     })
     .from(project)
     .leftJoin(programme, eq(programme.id, project.programmeId))
     .leftJoin(production, eq(production.projectId, project.id))
+    .leftJoinLateral(milestones, sql`true`)
+    .leftJoinLateral(nextMilestone, sql`true`)
+    .leftJoinLateral(tasks, sql`true`)
+    .leftJoinLateral(nextTask, sql`true`)
     .where(and(eq(project.companyId, companyId), where))
     // Running projects first, then on hold, then done; by name within each.
     .orderBy(asc(project.status), asc(sql`lower(${project.name})`));
-  const channels = await loadChannels(
-    tx,
-    caller,
-    sql`${channel.kind} = 'client' and ${channel.projectId} is not null`,
-  );
   const byProject = new Map(channels.map((one) => [one.project?.id, one]));
-  return rows.map((row) => {
-    const found = byProject.get(row.id);
-    return {
-      ...row,
-      channelId: found?.id ?? null,
-      unreadCount: found?.unreadCount ?? 0,
-      lastMessageAt: found?.lastMessageAt ?? null,
-    };
-  });
+  const waitingByProject = new Map<string, number>();
+  for (const one of requests) {
+    if (one.project) {
+      waitingByProject.set(one.project.id, (waitingByProject.get(one.project.id) ?? 0) + 1);
+    }
+  }
+  return rows.map(
+    ({
+      milestoneTotal,
+      milestoneCompleted,
+      taskTotal,
+      taskCompleted,
+      nextMilestone,
+      nextTask,
+      ...row
+    }) => {
+      const found = byProject.get(row.id);
+      const next =
+        nextTask?.dueOn && (!nextMilestone?.dueOn || nextTask.dueOn < nextMilestone.dueOn)
+          ? nextTask
+          : nextMilestone;
+      const progress = milestoneTotal
+        ? { kind: "milestones" as const, completed: milestoneCompleted ?? 0, total: milestoneTotal }
+        : taskTotal
+          ? { kind: "tasks" as const, completed: taskCompleted ?? 0, total: taskTotal }
+          : null;
+      return {
+        ...row,
+        channelId: found?.id ?? null,
+        unreadCount: found?.unreadCount ?? 0,
+        lastMessageAt: found?.lastMessageAt ?? null,
+        next: next?.dueOn ? { title: next.title, dueOn: next.dueOn } : null,
+        progress,
+        waitingCount: waitingByProject.get(row.id) ?? 0,
+      };
+    },
+  );
+}
+
+async function loadReply(tx: Transaction, channels: Array<Channel>) {
+  const target = channels.toSorted(
+    (a, b) => (b.lastMessageAt?.getTime() ?? 0) - (a.lastMessageAt?.getTime() ?? 0),
+  )[0];
+  if (!target) {
+    return null;
+  }
+  const [latest] = await tx
+    .select({ body: message.body, createdAt: message.createdAt })
+    .from(message)
+    .where(and(eq(message.channelId, target.id), isNull(message.deletedAt)))
+    .orderBy(desc(message.createdAt), desc(message.id))
+    .limit(1);
+  return { channelId: target.id, latest: latest ?? null };
 }
 
 /** What is still owed across the company's invoices, one amount per currency. */
@@ -189,6 +320,7 @@ export async function portalInvoicePage(
     voidReason: _reason,
     reminders: _reminders,
     delivery: _delivery,
+    deal: _deal,
     firstViewedAt: _firstViewedAt,
     ...page
   } = await loadPage(tx, invoiceId);
@@ -219,6 +351,10 @@ export const portalProcedures = {
         clientRequests: z.array(PortalClientRequest),
         invoices: z.array(InvoiceSummary),
         owed: z.array(Amount),
+        signatures: z.array(PortalSignature),
+        messageChannels: z.array(Channel),
+        accountLead: z.string().nullable(),
+        reply: PortalReply.nullable(),
       }),
     )
     .handler(({ context }) =>
@@ -233,6 +369,10 @@ export const portalProcedures = {
             clientRequests: [],
             invoices: [],
             owed: [],
+            signatures: [],
+            messageChannels: [],
+            accountLead: null,
+            reply: null,
           };
         }
         const [found] = await tx
@@ -244,11 +384,11 @@ export const portalProcedures = {
           .from(programme)
           .where(eq(programme.companyId, companyId))
           .orderBy(asc(sql`lower(${programme.name})`), asc(programme.id));
-        const channels = await loadChannels(
-          tx,
-          context,
-          sql`${channel.kind} = 'client' and ${channel.projectId} is null and ${channel.programmeId} is not null`,
-        );
+        const messageChannels = await loadChannels(tx, context, eq(channel.kind, "client"));
+        const clientRequests = await loadPortalClientRequests(tx, context);
+        const [lead] = can(context, "portal.projects")
+          ? await tx.execute<{ name: string | null }>(sql`select client_account_lead() as name`)
+          : [];
         // Each part shows only with its portal permission (the client's roles).
         const invoices = can(context, "portal.invoices.view")
           ? await loadInvoices(tx, portalInvoices(companyId))
@@ -256,11 +396,17 @@ export const portalProcedures = {
         return {
           company: found ?? null,
           programmes,
-          projects: can(context, "portal.projects") ? await loadProjects(tx, context) : [],
-          channels,
-          clientRequests: await loadPortalClientRequests(tx, context),
+          projects: can(context, "portal.projects")
+            ? await loadProjects(tx, context, messageChannels, clientRequests)
+            : [],
+          channels: messageChannels.filter((one) => !one.project && one.programme),
+          messageChannels,
+          clientRequests,
           invoices,
           owed: owedOf(invoices),
+          signatures: await loadPortalSignatures(tx, context),
+          accountLead: lead?.name ?? null,
+          reply: await loadReply(tx, messageChannels),
         };
       }),
     ),
@@ -295,7 +441,15 @@ export const portalProcedures = {
       requirePermission(context, "portal.projects");
       return context.inWorkspace(async (tx) => {
         const companyId = companyOf(context);
-        const [found] = companyId ? await loadProjects(tx, context, eq(project.id, input.id)) : [];
+        const requests = await loadPortalClientRequests(tx, context, input.id);
+        const channels = await loadChannels(
+          tx,
+          context,
+          and(eq(channel.kind, "client"), eq(channel.projectId, input.id))!,
+        );
+        const [found] = companyId
+          ? await loadProjects(tx, context, channels, requests, eq(project.id, input.id))
+          : [];
         if (!companyId || !found) {
           throw new ORPCError("NOT_FOUND", { message: "No such project in this portal." });
         }
@@ -317,7 +471,7 @@ export const portalProcedures = {
               )
             : [],
           tasks: can(context, "portal.tasks") ? await loadPortalTasks(tx, input.id) : [],
-          clientRequests: await loadPortalClientRequests(tx, context, input.id),
+          clientRequests: requests,
           ...(await loadPortalDelivery(tx, context, input.id)),
           production:
             (
@@ -332,6 +486,22 @@ export const portalProcedures = {
             )[0] ?? null,
         };
       });
+    }),
+
+  /** Shared project files across the contact's current company and programme scope. */
+  files: portalProcedure
+    .route({ method: "GET", path: "/portal/files", summary: "Files shared with you" })
+    .output(z.array(PortalFile))
+    .handler(({ context }) => {
+      requirePermission(context, "portal.projects");
+      requirePermission(context, "portal.files.view");
+      return context.inWorkspace((tx) =>
+        tx
+          .select({ ...fileMetadata, project: { id: project.id, name: project.name } })
+          .from(projectFile)
+          .innerJoin(project, eq(project.id, projectFile.projectId))
+          .orderBy(desc(projectFile.createdAt), desc(projectFile.id)),
+      );
     }),
 
   /** One of the company's sent invoices: its lines, the payments against it, and what is owed. */

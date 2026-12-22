@@ -31,7 +31,7 @@ import {
   useInvoiceKeys,
 } from "#/components/finance/invoices.tsx";
 import type { InvoiceSummary } from "#/components/finance/invoices.tsx";
-import { dueDay, invoiceKey } from "#/lib/format.ts";
+import { dealKey, dueDay, invoiceKey } from "#/lib/format.ts";
 import { useKeys, useListNav } from "#/lib/keys/index.ts";
 import type { ListRowProps } from "#/lib/keys/index.ts";
 import { client, orpc } from "#/lib/orpc.ts";
@@ -336,7 +336,7 @@ function InvoiceListRow({
   );
 }
 
-/** A new draft: for which client (and project), in which currency. Its lines are written on its page. */
+/** A new draft: for which client, project and deal, in which currency. */
 function NewInvoice({
   companyId: preset,
   onClose,
@@ -353,6 +353,11 @@ function NewInvoice({
   const [companyId, setCompanyId] = useState<string | null>(preset ?? null);
   const [projectId, setProjectId] = useState<string>("none");
   const [programmeId, setProgrammeId] = useState<string | null>(null);
+  const [dealId, setDealId] = useState<string>("none");
+  const deals = useQuery({
+    ...orpc.invoice.dealOptions.queryOptions({ input: { companyId: companyId ?? "" } }),
+    enabled: companyId !== null,
+  });
   const programmes = useProgrammes(companyId);
   const [currency, setCurrency] = useState<string>(base);
   const theirs = (projects.data ?? []).filter((one) => one.company?.id === companyId);
@@ -371,6 +376,7 @@ function NewInvoice({
             companyId,
             projectId: projectId === "none" ? null : projectId,
             programmeId: projectId === "none" ? programmeId : null,
+            dealId: dealId === "none" ? undefined : dealId,
             currency,
           });
           queryClient.setQueryData(orpc.invoice.get.queryKey({ input: { id: made.id } }), made);
@@ -389,9 +395,13 @@ function NewInvoice({
         placeholder="Choose a client…"
         options={(companies.data ?? []).map((one) => ({ value: one.id, label: one.name }))}
         onChange={(next) => {
+          if (next === companyId) {
+            return;
+          }
           setCompanyId(next);
           setProjectId("none");
           setProgrammeId(null);
+          setDealId("none");
         }}
       />
       <div className="grid grid-cols-[minmax(0,1fr)_110px] gap-3">
@@ -414,6 +424,27 @@ function NewInvoice({
           onChange={setCurrency}
         />
       </div>
+      {companyId && deals.isPending && <p className="m-0 text-sm text-muted">Loading deals…</p>}
+      {companyId && !deals.isPending && (
+        <ChoiceField
+          label="Billed deal"
+          value={dealId}
+          options={[
+            {
+              value: "none",
+              label: projectId === "none" ? "No deal" : "Use project deal if available",
+            },
+            ...(deals.data?.deals ?? []).map((deal) => ({
+              value: deal.id,
+              label: `${dealKey(deal.number)} · ${deal.title}`,
+            })),
+          ]}
+          onChange={setDealId}
+        />
+      )}
+      {deals.isError && (
+        <p className="m-0 text-sm text-bad">{messageOf(deals.error, "Couldn't load deals.")}</p>
+      )}
       {projectId === "none" ? (
         <ProgrammeField
           programmes={programmes.data?.programmes ?? []}

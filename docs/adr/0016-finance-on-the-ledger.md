@@ -37,6 +37,12 @@ A country pack (`packages/db/src/tax.ts`) holds withholding rates by what is pai
 
 Statements (profit and loss, balance sheet, direct cash flow, trial balance), receivables aging, fees and FX by route, people costs and revenue against target are read from the ledger in base by `report.*` (`reports.financial.view`). They read the whole ledger, but sensitive accounts only with `ledger.view.equity`, and say when they left something out. Exports (`reports.export`) are CSV, Excel (a small writer of our own, no dependency) and PDF (Typst on the server, as for documents). The journal exports as a ledger-cli journal that hledger reads and that imports back to the same text; exporting it needs `ledger.view.equity`, since without partners' accounts it would not balance. Importing reads ledger-cli and hledger journals with includes, codes, tags, `@` and `@@` prices, an elided amount and `P` prices; it is all or nothing, refuses closed months, never posts an entry twice (by its code, or its text), and records receipt paths it cannot bring as missing receipts. Periodic transactions are skipped.
 
+## Bank statement reconciliation
+
+Open **Finance → Ledger → Reconciliation** and select a bank, cash, card or wallet account. Preview the CSV to check dates, currencies and amounts, then import the rows. Each statement row can match one or more journal lines on that account in the row's currency. Split allocations can cover only part of a journal line, and allocations for one row must sum to the exact signed statement amount. For example, a net deposit can match the gross deposit and the bank fee when both posted to the same bank account. Match converted funds to the posting in the statement currency at the amount that actually landed.
+
+Reconciliation links preserve imported evidence and journal amounts. The ledger shows which cash postings are unmatched, partially matched, or fully matched. Reversals appear as separate postings and prior matches remain visible. Importing evidence into a closed month is allowed. Changing a match requires reopening any closed statement or posting month it touches. The audit log records imports and changes to allocations. Viewing reconciliation requires `ledger.view`. Importing or changing matches also requires `ledger.post`.
+
 ## Considered
 
 - **Converting at report time instead of storing base on each line.** Rejected: a statement would change when a rate is corrected, and the exact settled amount (`@@`) would be lost.
@@ -49,4 +55,4 @@ Issuing an invoice posts its receivable and commits the initial email jobs toget
 
 ## Not yet
 
-Bank statement import and reconciliation, clients paying online, contractor pay rules other than commission (commission from net receipts came with sales, [ADR 0017](0017-sales-and-outreach.md)), payouts, scheduled report snapshots, budgets and funds, and per-workspace tax packs.
+Clients paying online, contractor pay rules other than commission (commission from net receipts came with sales, [ADR 0017](0017-sales-and-outreach.md)), payouts, scheduled report snapshots, budgets and funds, and per-workspace tax packs.

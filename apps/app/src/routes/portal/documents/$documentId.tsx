@@ -38,8 +38,8 @@ function PortalDocument() {
   const [error, setError] = useState<string | null>(null);
   if (page.isError) {
     return (
-      <Link to="/portal" className="btn btn-glass btn-small w-fit">
-        Back to your portal
+      <Link to="/portal/files" className="btn btn-glass btn-small w-fit">
+        Back to files
       </Link>
     );
   }
@@ -50,11 +50,11 @@ function PortalDocument() {
   return (
     <>
       <Link
-        to="/portal"
+        to="/portal/files"
         className="btn btn-glass btn-small w-fit gap-1.5 pr-4 pl-3 text-ink no-underline"
       >
         <Icon name="back" size={16} />
-        Your portal
+        Files
       </Link>
       <header className="flex flex-wrap items-end gap-3">
         <div className="flex min-w-0 flex-col gap-1">

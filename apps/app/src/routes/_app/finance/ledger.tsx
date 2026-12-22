@@ -35,6 +35,7 @@ import {
 } from "#/components/finance/common.tsx";
 import type { Period } from "#/components/finance/common.tsx";
 import { MemberLiabilities } from "#/components/finance/member-liabilities.tsx";
+import { Reconciliation } from "#/components/finance/reconciliation.tsx";
 import { count } from "#/lib/format.ts";
 import { useKeys, useListNav } from "#/lib/keys/index.ts";
 import { client, orpc } from "#/lib/orpc.ts";
@@ -49,13 +50,20 @@ import type { MenuAction, MenuEntry } from "#/ui/menu.tsx";
 import { Dock, PageHeader, Peek, Sheet } from "#/ui/pane.tsx";
 import { toast } from "#/ui/toast.tsx";
 
-const VIEWS = ["journal", "accounts", "trial", "member-liabilities"] as const;
+const VIEWS = ["journal", "accounts", "trial", "member-liabilities", "reconciliation"] as const;
 type View = (typeof VIEWS)[number];
 const VIEW_WORDS: Record<View, string> = {
   journal: "Journal",
   accounts: "Accounts",
   trial: "Trial balance",
   "member-liabilities": "Member liabilities",
+  reconciliation: "Reconciliation",
+};
+const RECONCILIATION_WORDS: Record<Entry["reconciliation"], string> = {
+  not_applicable: "No cash postings",
+  unmatched: "Unmatched",
+  partial: "Partially matched",
+  matched: "Matched",
 };
 
 export const Route = createFileRoute("/_app/finance/ledger")({
@@ -140,9 +148,12 @@ function LedgerPage() {
   const search = Route.useSearch();
   const { may } = useMay();
   const views = VIEWS.filter(
-    (one) => one !== "member-liabilities" || may("ledger.accounts.manage"),
+    (one) =>
+      (one !== "member-liabilities" || may("ledger.accounts.manage")) &&
+      (one !== "reconciliation" || may("ledger.view")),
   );
   const view = views.find((one) => one === search.view) ?? "journal";
+  const hasFigures = view !== "member-liabilities" && view !== "reconciliation";
   const { base } = useBooks();
   const accounts = useQuery(orpc.ledger.accounts.list.queryOptions());
   const periods = useQuery(orpc.period.list.queryOptions());
@@ -233,7 +244,7 @@ function LedgerPage() {
       keys: "mod+.",
       title: "Show the ledger’s figures",
       group: "View",
-      enabled: view !== "member-liabilities",
+      enabled: hasFigures,
       run: () => setSheet(true),
     },
     ...moreEntries().map((one) => ({
@@ -286,6 +297,8 @@ function LedgerPage() {
         <div className="@container min-w-0 flex-1 overflow-auto">
           {view === "member-liabilities" ? (
             <MemberLiabilities />
+          ) : view === "reconciliation" ? (
+            <Reconciliation initialAccountId={search.account} />
           ) : accounts.isPending || periods.isPending ? (
             <TableSkeleton rows={12} />
           ) : accounts.isError || periods.isError ? (
@@ -325,9 +338,9 @@ function LedgerPage() {
             <Trial />
           )}
         </div>
-        {view !== "member-liabilities" && <div className="hidden @[1100px]:flex">{rail}</div>}
+        {hasFigures && <div className="hidden @[1100px]:flex">{rail}</div>}
       </div>
-      {sheet && view !== "member-liabilities" && (
+      {sheet && hasFigures && (
         <Sheet label="The ledger’s figures" onClose={() => setSheet(false)}>
           <div className="max-h-[70vh] overflow-auto px-3 pb-4 [&_.bw-rail]:m-0 [&_.bw-rail]:w-full [&_.bw-rail]:bg-transparent [&_.bw-rail]:shadow-none">
             {rail}
@@ -676,12 +689,15 @@ function EntryRows({
           {entry.payee && <span className="muted"> · {entry.payee}</span>}
           {entry.reversedById && <span className="muted"> · reversed</span>}
           {entry.missingReceipt && <span className="bad text-sm"> · needs a receipt</span>}
+          {entry.reconciliation !== "not_applicable" && (
+            <span className="muted text-sm"> · {RECONCILIATION_WORDS[entry.reconciliation]}</span>
+          )}
         </span>
         <span />
         <span />
       </div>
-      {entry.lines.map((line, index) => (
-        <div key={index} className="tr line">
+      {entry.lines.map((line) => (
+        <div key={line.id} className="tr line">
           <span className="@max-[700px]:hidden" />
           <span className="@max-[700px]:hidden" />
           <span className="c pl-4">
@@ -727,13 +743,20 @@ function EntryPeek({
           </div>
         </div>
         <div className="bw-invoice">
-          {entry.lines.map((line, index) => (
+          {entry.lines.map((line) => (
             <div
-              key={index}
+              key={line.id}
               className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 py-1.5 text-sm"
             >
               <span className={`min-w-0 break-words ${line.baseMinor < 0 ? "pl-5" : ""}`}>
                 <AccountPath path={line.path} wrap />
+                {line.reconciledMinor !== null && (
+                  <span className="block text-xs text-muted">
+                    {line.reconciledMinor === 0
+                      ? "Unmatched"
+                      : `${amount(line.reconciledMinor, line.currency)} matched`}
+                  </span>
+                )}
               </span>
               <span className="text-right font-mono tabular-nums">
                 {line.baseMinor < 0
@@ -753,6 +776,7 @@ function EntryPeek({
           </div>
         </div>
         <div>
+          <PropRow label="Reconciliation">{RECONCILIATION_WORDS[entry.reconciliation]}</PropRow>
           {entry.reference && <PropRow label="Reference">{entry.reference}</PropRow>}
           <PropRow label="Source">{entry.source}</PropRow>
           <PropRow label="Posted by">{entry.createdBy}</PropRow>

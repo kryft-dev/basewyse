@@ -63,8 +63,7 @@ export default function PortalApprovalScreen() {
         <>
           <Glass radius={28} style={styles.card}>
             <Text style={styles.overline}>
-              {approval.kind === "preview" ? "Preview to approve" : "Approval"} · asked by{" "}
-              {approval.requestedBy.name}
+              {approval.kind === "preview" ? "Preview to approve" : "Approval"}
             </Text>
             <View style={styles.row}>
               <View style={[styles.pill, approval.status === "pending" && styles.pillWait]}>

@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { useRouteContext } from "@tanstack/react-router";
 import type { AnyRouter } from "@tanstack/react-router";
-import { forwardRef, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useId, useImperativeHandle, useRef, useState } from "react";
 
 import { messageOf } from "#/components/finance/common.tsx";
 import { age, count, initials, money } from "#/lib/format.ts";
@@ -397,6 +397,7 @@ export function InviteToPortal({
   const clientRoles = (roles.data ?? []).filter((one) => one.client);
   const [roleId, setRoleId] = useState<string | null>(null);
   const [email, setEmail] = useState("");
+  const contactSelectId = useId();
   const options = contacts.filter((one) => one.email);
   const [contactId, setContactId] = useState(contact?.id ?? "");
   const selected = options.find((one) => one.id === contactId);
@@ -446,9 +447,10 @@ export function InviteToPortal({
         </p>
       </div>
       {options.length > 0 && (
-        <label className="flex min-w-0 flex-col gap-1.5 text-sm text-muted">
-          Contact
+        <div className="flex min-w-0 flex-col gap-1.5 text-sm text-muted">
+          <label htmlFor={contactSelectId}>Contact</label>
           <select
+            id={contactSelectId}
             autoFocus
             value={contactId}
             onChange={(event) => setContactId(event.target.value)}
@@ -461,7 +463,7 @@ export function InviteToPortal({
               </option>
             ))}
           </select>
-        </label>
+        </div>
       )}
       {!selected && (
         <label className="flex min-w-0 flex-col gap-1.5 text-sm text-muted">

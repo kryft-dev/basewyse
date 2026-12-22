@@ -5,10 +5,11 @@
 // their company: on a signer line that names them, or that names nobody for their company. Each
 // signature records the typed name, their consent, the time, their address and the hash of the
 // version they saw. AI agents never sign.
+import type { Transaction } from "@basewyse/db";
 import { SIGNING_STATUSES } from "@basewyse/db/documents";
-import { document, documentEvent } from "@basewyse/db/schema";
+import { document, documentEvent, documentSignature, documentSigner } from "@basewyse/db/schema";
 import { ORPCError } from "@orpc/server";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { z } from "zod";
 
 import {
@@ -30,8 +31,12 @@ import { can, portalProcedure, requirePermission } from "./procedures.ts";
 import { Pdf, pdfFile } from "./templates.ts";
 import type { Caller } from "./work.ts";
 
-const PortalDocument = DocumentSummary.extend({
-  signersList: z.array(Signer.omit({ email: true, membershipId: true, contactId: true })),
+const PortalDocumentSummary = DocumentSummary.omit({ review: true, deal: true, template: true });
+const PortalSigner = Signer.omit({ email: true, membershipId: true, contactId: true }).extend({
+  signature: Signer.shape.signature.unwrap().omit({ ip: true }).nullable(),
+});
+const PortalDocument = PortalDocumentSummary.extend({
+  signersList: z.array(PortalSigner),
   versions: z.array(VersionLine),
   /** The signer line the caller may sign now, if any. */
   mySignerId: z.uuid().nullable(),
@@ -40,18 +45,96 @@ const PortalDocument = DocumentSummary.extend({
 
 const companyOf = (caller: Caller) => caller.membership.companyId ?? null;
 
+export const PortalSignature = PortalDocumentSummary.pick({
+  id: true,
+  title: true,
+  project: true,
+  programme: true,
+  expiresOn: true,
+});
+
+type SignerCaller = Caller & { user: { email: string; emailVerified: boolean } };
+type Candidate = Pick<
+  typeof documentSigner.$inferSelect,
+  "side" | "companyId" | "membershipId" | "contactId" | "email"
+>;
+
+function signerBelongsTo(caller: SignerCaller, one: Candidate) {
+  if (one.side !== "party" || one.companyId !== caller.membership.companyId) {
+    return false;
+  }
+  if (one.membershipId) {
+    return one.membershipId === caller.membership.id;
+  }
+  // A contact-backed signer keeps the address chosen on the draft, even before they join.
+  return (
+    !one.contactId ||
+    (caller.user.emailVerified && one.email === caller.user.email.trim().toLowerCase())
+  );
+}
+
+export async function loadPortalSignatures(tx: Transaction, caller: SignerCaller) {
+  const companyId = companyOf(caller);
+  if (
+    !companyId ||
+    !can(caller, "portal.documents.view") ||
+    !can(caller, "portal.documents.sign")
+  ) {
+    return [];
+  }
+  const rows = await tx
+    .select({
+      documentId: document.id,
+      side: documentSigner.side,
+      companyId: documentSigner.companyId,
+      membershipId: documentSigner.membershipId,
+      contactId: documentSigner.contactId,
+      email: documentSigner.email,
+    })
+    .from(document)
+    .innerJoin(documentSigner, eq(documentSigner.documentId, document.id))
+    .leftJoin(
+      documentSignature,
+      and(
+        eq(documentSignature.signerId, documentSigner.id),
+        eq(documentSignature.versionId, document.currentVersionId),
+      ),
+    )
+    .where(
+      and(
+        eq(document.companyId, companyId),
+        eq(documentSigner.side, "party"),
+        inArray(document.status, SIGNING_STATUSES),
+        isNotNull(document.currentVersionId),
+        isNull(documentSignature.id),
+      ),
+    )
+    .orderBy(asc(document.expiresOn), asc(document.id));
+  const ids = [
+    ...new Set(rows.filter((one) => signerBelongsTo(caller, one)).map((one) => one.documentId)),
+  ];
+  if (ids.length === 0) {
+    return [];
+  }
+  const documents = await loadDocuments(tx, inArray(document.id, ids));
+  return documents.map((one) => PortalSignature.parse(one));
+}
+
 export const portalDocumentProcedures = {
   /** The company's documents that were sent to it, newest change first. */
   list: portalProcedure
     .route({ method: "GET", path: "/portal/documents", summary: "Your documents" })
-    .output(z.array(DocumentSummary))
-    .handler(({ context }) => {
+    .output(z.array(PortalDocumentSummary))
+    .handler(async ({ context }) => {
       requirePermission(context, "portal.documents.view");
       const companyId = companyOf(context);
       if (!companyId) {
         return [];
       }
-      return context.inWorkspace((tx) => loadDocuments(tx, eq(document.companyId, companyId)));
+      const rows = await context.inWorkspace((tx) =>
+        loadDocuments(tx, eq(document.companyId, companyId)),
+      );
+      return rows.map((one) => PortalDocumentSummary.parse(one));
     }),
 
   /** One of the company's documents: who signs, its versions, and whether the caller may sign. */
@@ -90,17 +173,15 @@ export const portalDocumentProcedures = {
         const mine = can(context, "portal.documents.sign")
           ? mySigner(context, row.status, signers)
           : undefined;
-        return {
+        return PortalDocument.parse({
           ...summary,
-          signersList: signers.map(
-            ({ email: _email, membershipId: _member, contactId: _contact, ...rest }) => rest,
-          ),
+          signersList: signers,
           versions: (await versionsOf(tx, row.id)).filter(
             (one) => one.kind !== "uploaded" || row.currentVersionId === one.id,
           ),
           mySignerId: mine?.id ?? null,
           executedSha256: row.executedSha256,
-        };
+        });
       });
     }),
 
@@ -166,23 +247,12 @@ export const portalDocumentProcedures = {
 
 /** An unsigned line for the caller's company, while signing is open. */
 function mySigner(
-  caller: Caller & { user: { email: string; emailVerified: boolean } },
+  caller: SignerCaller,
   status: (typeof SIGNING_STATUSES)[number] | string,
   signers: Awaited<ReturnType<typeof signersOf>>,
 ) {
   if (!(SIGNING_STATUSES as ReadonlyArray<string>).includes(status)) {
     return undefined;
   }
-  const email = caller.user.emailVerified ? caller.user.email.trim().toLowerCase() : null;
-  return signers.find((one) => {
-    if (one.side !== "party" || one.signature || one.companyId !== caller.membership.companyId) {
-      return false;
-    }
-    if (one.membershipId) {
-      return one.membershipId === caller.membership.id;
-    }
-    // Contact-backed signer lines keep the email chosen on the draft. A later invite can give
-    // that account a membership, but another member of the company cannot take their place.
-    return !one.contactId || one.email === email;
-  });
+  return signers.find((one) => !one.signature && signerBelongsTo(caller, one));
 }

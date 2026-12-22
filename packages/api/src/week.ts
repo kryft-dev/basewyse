@@ -2,25 +2,13 @@
 // urgent across the team, what waits on clients, how last week went, and the margin's figures.
 // Each part is read only as far as the caller may see it: tasks on the projects they reach, money
 // with reports.financial.view, deals with deal.view.own or all.
-import { SIGNING_STATUSES } from "@basewyse/db/documents";
-import {
-  approval,
-  company,
-  document,
-  membership,
-  project,
-  projectMember,
-  task,
-  taskAssignee,
-  user,
-} from "@basewyse/db/schema";
+import { membership, projectMember, task, taskAssignee, user } from "@basewyse/db/schema";
 import { and, desc, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 
-import { loadApprovals } from "./approvals.ts";
 import { waitingOnClientRequests } from "./client-requests.ts";
-import { loadDocuments } from "./documents.ts";
+import { waitingOnClientResponses } from "./client-waiting.ts";
 import { settingsOf } from "./ledger.ts";
 import { Amount } from "./money.ts";
 import { loadDeals } from "./pipeline.ts";
@@ -138,41 +126,6 @@ export const weekProcedures = {
           )
         ).slice(0, 12);
 
-        // Waiting on clients: previews a client contact is asked to approve, documents out to sign.
-        const approvals = (
-          await loadApprovals(
-            tx,
-            and(
-              eq(approval.status, "pending"),
-              sql`(select m.client from ${membership} m where m.id = ${approval.approverId})`,
-              can(context, "production.view.all")
-                ? undefined
-                : eq(approval.requestedById, context.membership.id),
-            ),
-          )
-        ).filter((one) => one.approver.client);
-        const approvalCompanies =
-          approvals.length === 0
-            ? []
-            : await tx
-                .select({ projectId: project.id, id: company.id, name: company.name })
-                .from(project)
-                .innerJoin(company, eq(company.id, project.companyId))
-                .where(
-                  inArray(
-                    project.id,
-                    approvals.flatMap((one) => (one.project ? [one.project.id] : [])),
-                  ),
-                );
-        const companyOfProject = new Map(approvalCompanies.map((row) => [row.projectId, row]));
-        const documents =
-          can(context, "document.view.all") ||
-          can(context, "document.view.own") ||
-          can(context, "document.view.project")
-            ? (await loadDocuments(tx, inArray(document.status, SIGNING_STATUSES))).filter(
-                (one) => one.company && one.signers.signed < one.signers.total,
-              )
-            : [];
         const groups = new Map<
           string,
           { company: { id: string; name: string }; items: Array<z.infer<typeof WaitingItem>> }
@@ -182,33 +135,8 @@ export const weekProcedures = {
           group.items.push(item);
           groups.set(who.id, group);
         };
-        for (const one of approvals) {
-          const who = one.project ? companyOfProject.get(one.project.id) : undefined;
-          if (who) {
-            put(
-              { id: who.id, name: who.name },
-              {
-                kind: "approval",
-                id: one.id,
-                title: one.title,
-                on: one.approver.name,
-                since: one.createdAt,
-                projectId: one.project?.id ?? null,
-              },
-            );
-          }
-        }
-        for (const one of documents) {
-          if (one.company) {
-            put(one.company, {
-              kind: "document",
-              id: one.id,
-              title: one.title,
-              on: one.company.name,
-              since: one.sentAt ?? one.updatedAt,
-              projectId: one.project?.id ?? null,
-            });
-          }
+        for (const { company, item } of await waitingOnClientResponses(tx, context)) {
+          put(company, item);
         }
         for (const { company, item } of await waitingOnClientRequests(tx, context)) {
           put(company, item);

@@ -4,6 +4,7 @@ import { router } from "expo-router";
 import { useCallback, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { BilledDealField } from "@/components/billed-deal";
 import { Button } from "@/components/button";
 import { Field } from "@/components/field";
 import { Glass } from "@/components/glass";
@@ -21,7 +22,8 @@ import {
 } from "@/lib/invoice-send";
 import type { InvoiceReview } from "@/lib/invoice-send";
 import { useLiveQuery } from "@/lib/live-query";
-import { CURRENCIES, formatAmount, today, toMinor } from "@/lib/money";
+import { billedDealLabel, CURRENCIES, formatAmount, today, toMinor } from "@/lib/money";
+import type { InvoicePage } from "@/lib/money";
 import { useSession } from "@/lib/session";
 import { shadow, themed, usePalette } from "@/lib/theme";
 
@@ -65,6 +67,7 @@ export default function NewInvoice() {
   const [companyId, setCompanyId] = useState<string | null>(null);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [programmeId, setProgrammeId] = useState<string | null>(null);
+  const [deal, setDeal] = useState<InvoicePage["deal"]>(null);
   const programmeList = useLiveQuery(
     useCallback(
       async (api: ApiClient) => {
@@ -136,11 +139,18 @@ export default function NewInvoice() {
       return null;
     }
     return {
-      review: { companyId: company.id, companyName: company.name, currency, totalMinor: total },
+      review: {
+        companyId: company.id,
+        companyName: company.name,
+        currency,
+        totalMinor: total,
+        dealLabel: deal ? billedDealLabel(deal) : undefined,
+      },
       input: {
         companyId: company.id,
         projectId,
         programmeId: projectId ? null : programmeId,
+        dealId: deal?.id,
         currency,
         issuedOn,
         dueOn,
@@ -186,7 +196,11 @@ export default function NewInvoice() {
           let sendFailed = false;
           if (send && draft.number === null) {
             try {
-              await sendReviewedInvoice(api.invoice, draft.id, { ...pending.review, recipients });
+              await sendReviewedInvoice(api.invoice, draft.id, {
+                ...pending.review,
+                dealRevision: draft.dealRevision,
+                recipients,
+              });
             } catch {
               sendFailed = true;
             }
@@ -253,9 +267,13 @@ export default function NewInvoice() {
             options={companies.map((one) => ({ value: one.id, label: one.name }))}
             value={companyId}
             onChange={(value) => {
+              if (value === companyId) {
+                return;
+              }
               setCompanyId(value);
               setProjectId(null);
               setProgrammeId(null);
+              setDeal(null);
               setError(null);
             }}
           />
@@ -282,6 +300,16 @@ export default function NewInvoice() {
               ]}
               value={programmeId}
               onChange={setProgrammeId}
+            />
+          ) : null}
+          {companyId ? (
+            <BilledDealField
+              key={companyId}
+              companyId={companyId}
+              deal={deal}
+              project={projectId !== null}
+              disabled={busy !== null}
+              onChange={setDeal}
             />
           ) : null}
           <Choices

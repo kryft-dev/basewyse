@@ -6,7 +6,7 @@ import { groupByProgramme } from "#/lib/programmes.ts";
 // projects by status (done ones folded away), invoices, documents or chat. The rail holds
 // contacts with Invite to portal, open documents, open invoices, deals and the latest chat.
 import { DOCUMENT_STATUS_LABELS } from "@basewyse/db/documents";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -21,6 +21,7 @@ import {
   useOwedByClient,
 } from "#/components/work/clients.tsx";
 import type { ClientPage, Owed } from "#/components/work/clients.tsx";
+import { formatDay } from "#/components/deals.tsx";
 import { ClientRequests } from "#/components/work/client-requests.tsx";
 import { CompanyContactForm } from "#/components/work/contacts.tsx";
 import type { Contact } from "#/components/work/contacts.tsx";
@@ -32,6 +33,7 @@ import {
   PROJECT_STATUSES,
   ProjectGlyph,
   ProjectPeek,
+  Progress,
   ProjectRow,
   ProjectSkeleton,
   projectStatusWords,
@@ -40,11 +42,12 @@ import {
   useProjectKeys,
 } from "#/components/work/projects.tsx";
 import type { NewProjectHandle, ProjectSummary } from "#/components/work/projects.tsx";
+import { ProjectHealth } from "#/components/work/project-overview.tsx";
 import { ListSkeleton } from "#/components/work/task-list.tsx";
 import { age, count, dueDay, invoiceKey, money } from "#/lib/format.ts";
 import { ESC, useEscape, useKeys, useListNav } from "#/lib/keys/index.ts";
 import { hrefFor } from "#/lib/objects.ts";
-import { orpc } from "#/lib/orpc.ts";
+import { client, orpc } from "#/lib/orpc.ts";
 import { can, canAny } from "#/lib/session.ts";
 import { Button } from "#/ui/button.tsx";
 import { Capsules } from "#/ui/capsules.tsx";
@@ -142,6 +145,7 @@ function ClientBody({ page }: { page: ClientPage }) {
   const [renaming, setRenaming] = useState(false);
   const [inviting, setInviting] = useState<{ contact?: Contact } | null>(null);
   const [addingContact, setAddingContact] = useState(false);
+  const [editingOwner, setEditingOwner] = useState(false);
   const [sheet, setSheet] = useState(false);
   const mayStart = can(me, "project.create");
   const mayInvite = can(me, "people.invite.client");
@@ -161,6 +165,10 @@ function ClientBody({ page }: { page: ClientPage }) {
   const startContact = () => {
     setSheet(false);
     setAddingContact(true);
+  };
+  const editOwner = () => {
+    setSheet(false);
+    setEditingOwner(true);
   };
   const railActions = {
     onInvite: mayInvite ? startInvite : undefined,
@@ -242,6 +250,14 @@ function ClientBody({ page }: { page: ClientPage }) {
       enabled: mayManageContacts,
       run: startContact,
     },
+    {
+      id: "client-page.owner",
+      title: "Change client owner…",
+      group: "Client",
+      icon: <Glyph name="people" size={14} />,
+      enabled: actions.mayManage,
+      run: editOwner,
+    },
     ...tabs.map((value, index) => ({
       id: `client-page.tab-${value}`,
       title: `Show ${TAB_WORDS[value].toLowerCase()}`,
@@ -281,6 +297,7 @@ function ClientBody({ page }: { page: ClientPage }) {
             onRenamed={() => setRenaming(false)}
             onRename={actions.mayManage ? () => setRenaming(true) : undefined}
             onMore={() => setSheet(true)}
+            onOwner={actions.mayManage ? editOwner : undefined}
           />
           <div className="border-t border-line">
             {tab === "money" ? (
@@ -315,6 +332,7 @@ function ClientBody({ page }: { page: ClientPage }) {
           />
         </Sheet>
       )}
+      {editingOwner && <ClientOwnerSheet page={page} onClose={() => setEditingOwner(false)} />}
       {addingContact && (
         <CompanyContactForm company={page} onClose={() => setAddingContact(false)} />
       )}
@@ -342,6 +360,7 @@ function ClientHead({
   onRename,
   onRenamed,
   onMore,
+  onOwner,
 }: {
   page: ClientPage;
   owed: Owed | undefined;
@@ -350,6 +369,7 @@ function ClientHead({
   onRename?: () => void;
   onRenamed: () => void;
   onMore: () => void;
+  onOwner?: () => void;
 }) {
   const actions = useClientActions();
   const { me } = Route.useRouteContext();
@@ -423,6 +443,44 @@ function ClientHead({
           <Glyph name="people" size={13} /> Contacts and more
         </button>
       </div>
+      <dl className="m-0 mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm">
+        <div className="flex items-center gap-2">
+          <dt className="text-muted">Client owner</dt>
+          <dd className="m-0 font-medium">
+            {onOwner ? (
+              <button
+                type="button"
+                className="cursor-pointer rounded-lg border-0 bg-hover px-2 py-1 font-[inherit] text-ink hover:bg-glass-hover"
+                onClick={onOwner}
+              >
+                {page.owner?.name ?? "Assign owner"}
+              </button>
+            ) : (
+              (page.owner?.name ?? "Unassigned")
+            )}
+          </dd>
+        </div>
+        <div className="flex items-center gap-2">
+          <dt className="text-muted">Last activity</dt>
+          <dd className="m-0 font-medium" suppressHydrationWarning>
+            {age(page.lastActivityAt)}
+          </dd>
+        </div>
+        {page.nextMilestone && (
+          <div className="flex items-center gap-2">
+            <dt className="text-muted">Next milestone</dt>
+            <dd className="m-0 font-medium">
+              <Link
+                to="/projects/$projectId"
+                params={{ projectId: page.nextMilestone.projectId }}
+                className="text-ink underline-offset-4 hover:underline"
+              >
+                {page.nextMilestone.title} · {formatDay(page.nextMilestone.dueOn)}
+              </Link>
+            </dd>
+          </div>
+        )}
+      </dl>
       <dl className="m-0 mt-5 grid grid-cols-[repeat(auto-fill,minmax(128px,1fr))] gap-x-8 gap-y-4">
         <Figure
           label="Active projects"
@@ -430,7 +488,7 @@ function ClientHead({
           note={onHold > 0 ? `${onHold} on hold` : undefined}
         />
         <Figure label="Open tasks" value={String(openTasks)} note="on running projects" />
-        <Figure label="Waiting on them" value={String(page.clientRequests.length)} />
+        <Figure label="Waiting on them" value={String(page.waitingCount)} />
         <Figure
           label="Owes"
           mono={Boolean(owed)}
@@ -486,7 +544,108 @@ function Figure({
   );
 }
 
+function ClientOwnerSheet({ page, onClose }: { page: ClientPage; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const team = useQuery(orpc.member.list.queryOptions());
+  const [ownerId, setOwnerId] = useState(page.owner?.id ?? "");
+  const save = useMutation({
+    mutationFn: () => client.company.updateOwner({ id: page.id, ownerId: ownerId || null }),
+    onSuccess: ({ owner }) => {
+      queryClient.setQueryData<ClientPage>(clientQuery(page.id).queryKey, (current) =>
+        current ? { ...current, owner } : current,
+      );
+      void queryClient.invalidateQueries({ queryKey: orpc.company.key() });
+      onClose();
+    },
+  });
+
+  return (
+    <Sheet label="Client owner" onClose={onClose}>
+      <form
+        className="flex flex-col gap-3 px-5 pb-5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (team.isSuccess && !save.isPending) {
+            save.mutate();
+          }
+        }}
+      >
+        <label htmlFor="client-owner" className="text-sm font-medium">
+          Owner for {page.name}
+        </label>
+        <select
+          id="client-owner"
+          className="control rounded-xl"
+          value={ownerId}
+          onChange={(event) => setOwnerId(event.target.value)}
+          disabled={!team.isSuccess || save.isPending}
+        >
+          <option value="">Unassigned</option>
+          {(team.data ?? []).map((one) => (
+            <option key={one.id} value={one.id}>
+              {one.name}
+            </option>
+          ))}
+        </select>
+        {team.isError && (
+          <p role="alert" className="m-0 text-sm text-bad">
+            Couldn’t load the team.
+          </p>
+        )}
+        {save.isError && (
+          <p role="alert" className="m-0 text-sm text-bad">
+            Couldn’t save the owner. Try again.
+          </p>
+        )}
+        <div className="flex justify-end gap-2">
+          <Button tone="quiet" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            submit
+            tone="primary"
+            disabled={!team.isSuccess || save.isPending || ownerId === (page.owner?.id ?? "")}
+          >
+            {save.isPending ? "Saving…" : "Save owner"}
+          </Button>
+        </div>
+      </form>
+    </Sheet>
+  );
+}
+
 // ---- Work ----------------------------------------------------------------------------------------
+
+function hubProjectDetails(project: ClientPage["projects"][number]) {
+  const total = project.completedTaskCount + project.openTaskCount;
+  return {
+    sub: (
+      <>
+        {project.lead?.name}
+        {project.lead && " · "}
+        <span suppressHydrationWarning>Activity · {age(project.lastActivityAt)}</span>
+      </>
+    ),
+    meta: (
+      <span className="inline-flex items-center gap-2 max-sm:hidden">
+        {project.waitingCount > 0 && (
+          <span className="text-wait-ink">{project.waitingCount} waiting</span>
+        )}
+        {project.health && <ProjectHealth health={project.health} />}
+      </span>
+    ),
+    due: project.dueOn ? dueDay(project.dueOn, { closed: project.status === "done" }) : undefined,
+    tail:
+      total > 0 ? (
+        <span className="flex items-center gap-1.5 text-xs text-muted tabular-nums">
+          <Progress done={project.completedTaskCount} total={total} width="w-10 max-sm:hidden" />
+          <span title={`${project.completedTaskCount} of ${total} tasks done`}>
+            {project.completedTaskCount}/{total}
+          </span>
+        </span>
+      ) : undefined,
+  };
+}
 
 function ClientWork({
   page,
@@ -609,6 +768,7 @@ function ClientWork({
                         targets={() => (nav.selection.has(project.id) ? nav.selected : [project])}
                         menuExtra={menuExtra(project)}
                         showClient={false}
+                        details={hubProjectDetails(project)}
                         renaming={renamingId === project.id}
                         onRename={(target) => setRenamingId(target.id)}
                         onRenamed={() => setRenamingId(null)}

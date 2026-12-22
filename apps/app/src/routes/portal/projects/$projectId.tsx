@@ -6,11 +6,13 @@ import { ChannelView, ClientMark } from "#/components/chat.tsx";
 import { formatDay, formatMoney } from "#/components/deals.tsx";
 import { Icon } from "#/components/icons.tsx";
 import { invoiceLabel, StatePill } from "#/components/money.tsx";
+import { PortalProgress } from "#/components/portal-overview.tsx";
 import { StatusPill } from "#/components/project-status.tsx";
 import { formatWords, Pill, StageTrack } from "#/components/production.tsx";
 import { PortalProjectClientRequests } from "#/components/work/client-requests.tsx";
 import { PortalProjectSharing } from "#/components/work/project-sharing.tsx";
 import { orpc } from "#/lib/orpc.ts";
+import { can } from "#/lib/session.ts";
 import { isClosed, statusWords } from "#/lib/tasks.ts";
 
 export const Route = createFileRoute("/portal/projects/$projectId")({
@@ -24,7 +26,7 @@ export const Route = createFileRoute("/portal/projects/$projectId")({
     <section className="glass glass-card px-6 py-14 text-center">
       <p className="m-0 text-[17px] font-semibold">This project is not here</p>
       <p className="mt-1.5 mb-0 text-[15px] text-muted">
-        <Link to="/portal" className="font-semibold text-ink">
+        <Link to="/portal/projects" className="font-semibold text-ink">
           Back to your projects
         </Link>
       </p>
@@ -35,15 +37,15 @@ export const Route = createFileRoute("/portal/projects/$projectId")({
 /** One project in the portal: its status, the conversation with the team, and its invoices. */
 function PortalProject() {
   const { projectId } = Route.useParams();
-  const { membershipId } = Route.useRouteContext();
+  const { me, membershipId } = Route.useRouteContext();
   const page = useQuery({
     ...orpc.portal.project.queryOptions({ input: { id: projectId } }),
     retry: false,
   });
   if (page.isError) {
     return (
-      <Link to="/portal" className="btn btn-glass btn-small w-fit">
-        Back to your portal
+      <Link to="/portal/projects" className="btn btn-glass btn-small w-fit">
+        Back to projects
       </Link>
     );
   }
@@ -55,7 +57,7 @@ function PortalProject() {
   return (
     <>
       <Link
-        to="/portal"
+        to="/portal/projects"
         className="btn btn-glass btn-small w-fit gap-1.5 pr-4 pl-3 text-ink no-underline"
       >
         <Icon name="back" size={16} />
@@ -75,6 +77,23 @@ function PortalProject() {
         </div>
         <LiveBadge />
       </header>
+
+      {(project.next || project.progress) && (
+        <section
+          className="glass glass-card flex flex-col gap-3 p-5"
+          aria-labelledby="project-progress"
+        >
+          <h2 id="project-progress" className="m-0 text-[17px] font-bold">
+            Progress
+          </h2>
+          {project.progress && <PortalProgress progress={project.progress} />}
+          {project.next && (
+            <p className="m-0 text-sm text-muted">
+              Next · {project.next.title} · {formatDay(project.next.dueOn)}
+            </p>
+          )}
+        </section>
+      )}
 
       {project.clientTeam.length > 0 && (
         <section aria-labelledby="project-team" className="glass glass-card p-5">
@@ -160,42 +179,44 @@ function PortalProject() {
               </>
             }
           />
-        ) : (
+        ) : can(me, "portal.channel") ? (
           <p className="glass glass-card m-0 px-6 py-10 text-center text-[15px] text-muted">
             This project has no conversation yet.
           </p>
-        )}
+        ) : null}
 
-        <section aria-labelledby="project-invoices" className="glass glass-card self-start p-5">
-          <h2 id="project-invoices" className="m-0 mb-3 text-[17px] font-bold">
-            Invoices
-          </h2>
-          {project.invoices.length === 0 ? (
-            <p className="m-0 text-[14px] text-muted">None for this project yet.</p>
-          ) : (
-            <ul className="m-0 flex list-none flex-col gap-1 p-0">
-              {project.invoices.map((invoice) => (
-                <li key={invoice.id}>
-                  <Link
-                    to="/portal/invoices/$invoiceId"
-                    params={{ invoiceId: invoice.id }}
-                    preload={false}
-                    className="-mx-2 flex items-center gap-3 rounded-[16px] px-2 py-2 text-ink no-underline hover:bg-[rgb(255_255_255/0.55)]"
-                  >
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="text-[14px] font-semibold">{invoiceLabel(invoice)}</span>
-                      <span className="text-[13px] text-muted" suppressHydrationWarning>
-                        {formatMoney(invoice.totalMinor, invoice.currency)}
-                        {invoice.dueOn ? ` · due ${formatDay(invoice.dueOn)}` : ""}
+        {can(me, "portal.invoices.view") && (
+          <section aria-labelledby="project-invoices" className="glass glass-card self-start p-5">
+            <h2 id="project-invoices" className="m-0 mb-3 text-[17px] font-bold">
+              Invoices
+            </h2>
+            {project.invoices.length === 0 ? (
+              <p className="m-0 text-[14px] text-muted">None for this project yet.</p>
+            ) : (
+              <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                {project.invoices.map((invoice) => (
+                  <li key={invoice.id}>
+                    <Link
+                      to="/portal/invoices/$invoiceId"
+                      params={{ invoiceId: invoice.id }}
+                      preload={false}
+                      className="-mx-2 flex items-center gap-3 rounded-[16px] px-2 py-2 text-ink no-underline hover:bg-[rgb(255_255_255/0.55)]"
+                    >
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="text-[14px] font-semibold">{invoiceLabel(invoice)}</span>
+                        <span className="text-[13px] text-muted" suppressHydrationWarning>
+                          {formatMoney(invoice.totalMinor, invoice.currency)}
+                          {invoice.dueOn ? ` · due ${formatDay(invoice.dueOn)}` : ""}
+                        </span>
                       </span>
-                    </span>
-                    <StatePill invoice={invoice} />
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+                      <StatePill invoice={invoice} />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
       </div>
     </>
   );

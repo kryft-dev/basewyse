@@ -98,6 +98,7 @@ import {
   renderRunArchive,
   renderStatus,
 } from "./production.ts";
+import { bankStatementMatch, bankStatementRow } from "./reconciliation.ts";
 import { lead, leadBrief, outreachTouch, salesSettings } from "./outreach.ts";
 import { dealStageLog, lostReason, pipelineStage, salesSource } from "./sales.ts";
 import { task, taskAssignee, taskSequence, taskStatus } from "./task.ts";
@@ -119,6 +120,7 @@ export * from "./production.ts";
 export * from "./project-delivery.ts";
 export * from "./project.ts";
 export * from "./rls.ts";
+export * from "./reconciliation.ts";
 export * from "./records.ts";
 export * from "./outreach.ts";
 export * from "./sales.ts";
@@ -194,6 +196,8 @@ export const schema = {
   journalEntry,
   journalLine,
   ledgerBalance,
+  bankStatementRow,
+  bankStatementMatch,
   invoice,
   invoiceDelivery,
   invoiceFirstView,

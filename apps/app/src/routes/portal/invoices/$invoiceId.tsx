@@ -23,8 +23,8 @@ export const Route = createFileRoute("/portal/invoices/$invoiceId")({
     <section className="glass glass-card px-6 py-14 text-center">
       <p className="m-0 text-[17px] font-semibold">This invoice is not here</p>
       <p className="mt-1.5 mb-0 text-[15px] text-muted">
-        <Link to="/portal" className="font-semibold text-ink">
-          Back to your portal
+        <Link to="/portal/invoices" className="font-semibold text-ink">
+          Back to invoices
         </Link>
       </p>
     </section>
@@ -43,8 +43,8 @@ function PortalInvoice() {
   });
   if (page.isError) {
     return (
-      <Link to="/portal" className="btn btn-glass btn-small w-fit">
-        Back to your portal
+      <Link to="/portal/invoices" className="btn btn-glass btn-small w-fit">
+        Back to invoices
       </Link>
     );
   }
@@ -57,7 +57,7 @@ function PortalInvoice() {
   return (
     <>
       <Link
-        to="/portal"
+        to="/portal/invoices"
         className="btn btn-glass btn-small w-fit gap-1.5 pr-4 pl-3 text-ink no-underline"
       >
         <Icon name="back" size={16} />

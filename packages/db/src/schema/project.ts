@@ -80,6 +80,8 @@ export const company = pgTable(
     signatoryTitle: text("signatory_title").default("").notNull(),
     /** Other public details a template reads from the party, by name. */
     details: jsonb("details").$type<JsonObject>().default({}).notNull(),
+    /** The agency member responsible for the client's relationship. */
+    ownerId: uuid("owner_id"),
     createdById: uuid("created_by_id").notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -91,6 +93,11 @@ export const company = pgTable(
     foreignKey({
       name: "company_created_by_fk",
       columns: [t.workspaceId, t.createdById],
+      foreignColumns: [membership.workspaceId, membership.id],
+    }),
+    foreignKey({
+      name: "company_owner_fk",
+      columns: [t.workspaceId, t.ownerId],
       foreignColumns: [membership.workspaceId, membership.id],
     }),
     inWorkspace("company_in_workspace", t.workspaceId),

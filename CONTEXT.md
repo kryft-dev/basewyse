@@ -400,6 +400,12 @@ _Avoid_: deposit, prepayment
 One balanced posting to the ledger, with a code numbered per month (`JE-2026-12-001`), a memo, a payee and its receipts. Never edited; a wrong one is reversed by a new one.
 _Avoid_: transaction, adjustment (an adjustment is an entry with no source)
 
+**Bank statement row**:
+One imported bank, cash, card or wallet transaction, attached to its ledger account and kept in the original currency.
+
+**Reconciliation**:
+Matching a bank statement row to one or more journal lines on its account and in its currency. The signed allocations add up to the statement amount, and a line can be allocated in parts. A match records how the bank evidence ties to the ledger.
+
 **Tax pack**:
 One country's tax rules as data: withholding rates by what is paid for and the payee's filer status, taxes on fees, the cash-payment limit, when withholding is deposited, and the tax calendar. Pakistan's ships first. Never tax advice: the agency checks the rates and can always enter what was actually withheld.
 _Avoid_: tax engine, tax rules (in code)

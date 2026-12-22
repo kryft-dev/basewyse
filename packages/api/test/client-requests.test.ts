@@ -112,7 +112,12 @@ describe("client requests", () => {
     const request = await create();
     const details = { id: request.id, dueOn: "2027-01-18", status: "open" };
     expect((await owner.inbox.list()).clientRequests).toMatchObject([details]);
-    expect((await owner.company.get({ id: company.id })).clientRequests).toMatchObject([details]);
+    expect(await owner.company.get({ id: company.id })).toMatchObject({
+      clientRequests: [details],
+      waitingCount: 1,
+      projects: [{ id: project.id, waitingCount: 1 }],
+      lastActivityAt: expect.any(Date),
+    });
     expect((await owner.project.get({ id: project.id })).clientRequests).toMatchObject([details]);
     expect((await owner.week.get()).waitingOnClients[0].items).toMatchObject([
       { kind: "request", id: request.id, dueOn: details.dueOn, on: contact.name, canManage: true },
@@ -121,10 +126,14 @@ describe("client requests", () => {
     const portalProject = await assignee.api.portal.project({ id: project.id });
     expect(portalHome.clientRequests).toEqual(portalProject.clientRequests);
     expect(portalHome.clientRequests).toMatchObject([details]);
+    expect(portalHome.projects).toMatchObject([{ id: project.id, waitingCount: 1 }]);
     expect(JSON.stringify(portalHome)).not.toContain("Private staffing plan");
     expect(portalHome.clientRequests[0]).not.toHaveProperty("privateNotes");
     expect(await errorCode(other.owner.clientRequest.get({ id: request.id }))).toBe("NOT_FOUND");
     expect((await peer.api.portal.home()).clientRequests).toEqual([]);
+    expect((await peer.api.portal.home()).projects).toMatchObject([
+      { id: project.id, waitingCount: 0 },
+    ]);
     expect(await errorCode(peer.api.portal.requests.resolve({ id: request.id }))).toBe("NOT_FOUND");
     expect(await errorCode(viewer.api.portal.requests.resolve({ id: request.id }))).toBe(
       "FORBIDDEN",
@@ -153,7 +162,11 @@ describe("client requests", () => {
     await assignee.api.portal.requests.resolve({ id: request.id });
     expect((await owner.inbox.list()).clientRequests).toEqual([]);
     expect((await owner.week.get()).waitingOnClients).toEqual([]);
-    expect((await owner.company.get({ id: company.id })).clientRequests).toEqual([]);
+    expect(await owner.company.get({ id: company.id })).toMatchObject({
+      clientRequests: [],
+      waitingCount: 0,
+      projects: [{ id: project.id, waitingCount: 0 }],
+    });
     expect((await owner.project.get({ id: project.id })).clientRequests).toEqual([]);
     expect((await assignee.api.portal.home()).clientRequests).toEqual([]);
     expect((await assignee.api.portal.project({ id: project.id })).clientRequests).toEqual([]);

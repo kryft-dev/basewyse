@@ -345,10 +345,13 @@ describe("who signs", () => {
     const { owner, client, viewer, other, draft } = await setUp();
     // A draft is not in the portal at all.
     expect(await client.api.portal.documents.list()).toEqual([]);
+    expect((await client.api.portal.home()).signatures).toEqual([]);
     expect(await errorCode(client.api.portal.documents.get({ id: draft.id }))).toBe("NOT_FOUND");
     await owner.document.send({ id: draft.id });
     expect((await client.api.portal.documents.list()).map((one) => one.id)).toEqual([draft.id]);
     // A client viewer sees it but may not sign.
+    expect((await client.api.portal.home()).signatures).toMatchObject([{ id: draft.id }]);
+    expect((await viewer.api.portal.home()).signatures).toEqual([]);
     expect((await viewer.api.portal.documents.get({ id: draft.id })).mySignerId).toBeNull();
     expect(
       await errorCode(
@@ -372,6 +375,12 @@ describe("who signs", () => {
       consent: true,
     });
     expect(signed.status).toBe("partly_signed");
+    expect((await client.api.portal.home()).signatures).toEqual([]);
+    const signedPage = await client.api.portal.documents.get({ id: draft.id });
+    expect(signedPage).not.toHaveProperty("deal");
+    expect(
+      signedPage.signersList.find((one) => one.side === "party")?.signature,
+    ).not.toHaveProperty("ip");
     // What they signed is recorded with their address and the hash of the version.
     const trail = await owner.document.get({ id: draft.id });
     const signature = trail.events.find((one) => one.type === "signed");
