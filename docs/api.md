@@ -259,6 +259,14 @@ Use `programme.memberAccess({ companyId })` to see client memberships and `progr
 
 `portal.home` includes visible `programmes` and standalone programme `channels` alongside `projects`, `invoices`, and `owed`. Visible projects and invoices carry their programme when applicable. Each detail, file, message, and approval checks the member's current scope. A programme change applies to existing portal sessions, and subsequent notifications and socket events follow the new access. Programme invoice previews, delivery, and reminders use eligible recipients who can see that programme's invoices.
 
+### Client hub and portal home
+
+`company.get` includes the active client owner, outstanding client request counts, recent activity and next milestone, plus project health, lead, dates and task counts within the caller's access. `company.updateOwner` (`POST /api/v1/companies/{id}/owner`) accepts an active team member's `ownerId` or `null` to clear it. It requires `company.manage.all`.
+
+`portal.home` includes programme-scoped projects, messages, invoices, assigned client requests and documents the caller may sign. Project progress uses published milestones or, when none are published, tasks shown to the caller. The next date comes from an open published milestone or a visible open task. The account lead's name is available when the contact can reach an opted-in project staffed by that lead. The reply preview comes from a client channel the caller can read and reply in.
+
+`portal.files` (`GET /api/v1/portal/files`) lists shared project files the current contact can reach. `portal.projectFile` checks access again at download. Reviews, invoice details and signatures use portal-specific responses that expose the information needed to act.
+
 #### Project milestones and files
 
 `project.get` includes milestones and the files the caller has permission to read. Project managers with `milestone.manage` can create completion and billing milestones and choose when to publish them. Team members with `file.upload` and file access can upload files to the project or attach them to a milestone. Project managers with `file.share_client` can share files and revoke sharing.
@@ -310,6 +318,25 @@ The ledger, expenses, tax and the finance dashboard ([ADR 0016](adr/0016-finance
 | `export.statement`                                                         | `GET /api/v1/exports/statements/{kind}?format=csv          | xlsx                                                                                                                                                                                                                                                                                                                           | pdf`                                                                                                                                                     | A statement as a file (`reports.export`)                                                                  |
 | `export.journal`                                                           | `GET /api/v1/exports/journal?format=ledger                 | csv                                                                                                                                                                                                                                                                                                                            | xlsx`                                                                                                                                                    | The journal as a ledger-cli journal, CSV or Excel (`reports.export`, `ledger.view`, `ledger.view.equity`) |
 
+### Bank statement reconciliation
+
+All six procedures require `ledger.view`. Importing and changing matches also need `ledger.post`.
+
+| Procedure                          | HTTP                                                        | Details                                                                                                                                                                                                               |
+| ---------------------------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ledger.reconciliation.preview`    | `POST /api/v1/ledger/reconciliation/preview`                | Validates `accountId`, optional fallback `currency` and `csv`. Returns the account, row errors and duplicate flags.                                                                                                   |
+| `ledger.reconciliation.import`     | `POST /api/v1/ledger/reconciliation/import`                 | Repeats preview validation and returns imported and duplicate counts.                                                                                                                                                 |
+| `ledger.reconciliation.list`       | `GET /api/v1/ledger/reconciliation/rows`                    | Filters by `accountId`, `currency`, `from`, `to`, and `status`. Returns rows and unmatched totals by currency for the full date and currency selection. Totals are signed or unsigned decimal strings in minor units. |
+| `ledger.reconciliation.candidates` | `GET /api/v1/ledger/reconciliation/rows/{rowId}/candidates` | Lists journal lines on that account in the statement currency. Accepts `search`, `from`, `to`, `limit` and `offset`.                                                                                                  |
+| `ledger.reconciliation.match`      | `POST /api/v1/ledger/reconciliation/rows/{rowId}/match`     | Replaces the match using `allocations` containing `lineId` and signed integer `amountMinor`.                                                                                                                          |
+| `ledger.reconciliation.unmatch`    | `POST /api/v1/ledger/reconciliation/rows/{rowId}/unmatch`   | Removes the allocations while both the statement month and all posting months involved are open.                                                                                                                      |
+
+Provide a UTF-8 comma-separated CSV for one cash account, up to 500 KB and 2,000 data rows. Use headers `date,amount,description` and optional `currency,reference,id`. Supply dates as `YYYY-MM-DD` and use signed decimal amounts with the currency's precision. On a bank asset account, money in is positive and money out is negative. A row without a currency uses the fallback currency or the account's configured currency.
+
+Use the bank's stable transaction ID in `id` when possible. Reimport skips a row when the account, currency, ID and transaction details match. A repeated ID with different details is flagged for review. Rows without an ID use their date, currency, amount, description, reference and occurrence within the file. Keep stable IDs when distinct, otherwise identical rows are exported separately.
+
+Each ledger entry returns its `reconciliation` status and each line returns `reconciledMinor`, where `null` means the line is outside reconciliation and `0` means the cash line has no allocation. Amounts are in the journal line's original currency.
+
 ## Sales
 
 Leads, the outreach log, lead briefs, commission and the sales dashboard ([ADR 0017](adr/0017-sales-and-outreach.md)). Nothing here sends anything: outreach is written by people and logged with proof. Clients get `FORBIDDEN` for all of them.
@@ -336,7 +363,9 @@ Leads, the outreach log, lead briefs, commission and the sales dashboard ([ADR 0
 | `commission.overview`                    | `GET /api/v1/commission`                              | Earned and expected commission for a `year`, per member and line by line, in base: one's own with `commission.view.own`, everyone's with `commission.view.all`                                                                                                                                                                                                              |
 | `commission.statement`                   | `GET /api/v1/commission/payments/{paymentId}`         | One payment's commission lines (`NOT_FOUND` if none are the caller's)                                                                                                                                                                                                                                                                                                       |
 
-`invoice.create` and `invoice.update` take a `dealId`: payments against the invoice earn commission for that deal. An invoice with no deal counts for the won deal that became its project.
+`invoice.dealOptions` (`GET /api/v1/invoice-deal-options`, requires `invoice.create`) takes `companyId` and returns `{ deals }`. Each choice has `id`, `title`, and `number` and follows the author's deal visibility. `invoice.get` includes the explicit `deal` when visible.
+
+`invoice.create` and `invoice.update` accept `dealId` for a visible deal of the invoice's company. On update, omit `dealId` to preserve it for the same company, or pass `null` to clear it. A company change clears the old link unless the update supplies a deal of the new company. Payments count toward the explicitly billed deal, or fall back to the won deal linked to the invoice's project. If neither link exists, the payment earns no deal commission.
 
 A lead with a contact keeps its outreach log. The lead's `contactId` is returned to callers with `contact.view.all`, and its touches still appear in the deal's outreach log after conversion. When promoting a lead with no company, selecting an existing contact uses the contact's company. Creating a contact in that case creates a company named for the lead and requires `company.manage.all`.
 

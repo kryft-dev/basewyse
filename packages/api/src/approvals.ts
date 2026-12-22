@@ -78,6 +78,28 @@ export const Approval = z.object({
 });
 export type Approval = z.infer<typeof Approval>;
 
+const PortalApproval = Approval.pick({
+  id: true,
+  project: true,
+  kind: true,
+  title: true,
+  details: true,
+  linkUrl: true,
+  status: true,
+  note: true,
+  decidedAt: true,
+  createdAt: true,
+}).extend({
+  asset: Asset.pick({
+    id: true,
+    kind: true,
+    name: true,
+    fileName: true,
+    contentType: true,
+    sizeBytes: true,
+  }).nullable(),
+});
+
 /** A member's name on screen, as a column. */
 const nameOf = (id: AnyPgColumn) =>
   sql<string>`(select coalesce(nullif(u.name, ''), split_part(u.email, '@', 1)) from ${membership} m join ${user} u on u.id = m.user_id where m.id = ${id})`;
@@ -412,22 +434,23 @@ export const portalApprovalProcedures = {
   /** The approvals that name the caller, pending first. */
   list: portalProcedure
     .route({ method: "GET", path: "/portal/approvals", summary: "Your approvals" })
-    .output(z.array(Approval))
-    .handler(({ context }) => {
+    .output(z.array(PortalApproval))
+    .handler(async ({ context }) => {
       requirePermission(context, "portal.approvals");
-      return context.inWorkspace((tx) =>
+      const rows = await context.inWorkspace((tx) =>
         loadApprovals(
           tx,
           approvalForClient(context.membership.id, context.membership.companyId ?? null),
         ),
       );
+      return rows.map((one) => PortalApproval.parse(one));
     }),
 
   /** One of the caller's approvals. */
   get: portalProcedure
     .route({ method: "GET", path: "/portal/approvals/{id}", summary: "An approval" })
     .input(z.object({ id: z.uuid() }))
-    .output(Approval)
+    .output(PortalApproval)
     .handler(async ({ input, context }) => {
       requirePermission(context, "portal.approvals");
       const [one] = await context.inWorkspace((tx) =>
@@ -442,7 +465,7 @@ export const portalApprovalProcedures = {
       if (!one) {
         throw new ORPCError("NOT_FOUND", { message: "No such approval in this portal." });
       }
-      return one;
+      return PortalApproval.parse(one);
     }),
 
   /** The file to look at before deciding. */
@@ -485,9 +508,9 @@ export const portalApprovalProcedures = {
       summary: "Approve or reject",
     })
     .input(Decision)
-    .output(Approval)
-    .handler(({ input, context }) => {
+    .output(PortalApproval)
+    .handler(async ({ input, context }) => {
       requirePermission(context, "portal.approvals");
-      return decide(context, input);
+      return PortalApproval.parse(await decide(context, input));
     }),
 };

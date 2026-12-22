@@ -7,6 +7,7 @@
 import {
   CLOSED_TASK_STATUSES,
   channelMember,
+  company,
   invitation,
   membership,
   project,
@@ -64,6 +65,7 @@ export const removeMember = teamProcedure
       // Then as basewyse_app, under row-level security, like every workspace query, as the
       // server's own work: it reaches the removed member's rows wherever they are.
       await enterWorkspace(tx, context.workspaceId);
+      await tx.update(company).set({ ownerId: null }).where(eq(company.ownerId, input.id));
       const onProject = tx
         .select({ id: projectMember.projectId })
         .from(projectMember)

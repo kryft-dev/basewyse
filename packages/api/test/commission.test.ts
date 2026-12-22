@@ -83,6 +83,95 @@ describe("the maths", () => {
 });
 
 describe("commission", () => {
+  it("allocates a partner's partial payments to the chosen job or the project's won deal", async () => {
+    const { owner, join } = await agency();
+    const shopRep = await join("shop-rep", ["sales_rep"]);
+    const appRep = await join("app-rep", ["sales_rep"]);
+    await owner.commission.setRule({
+      memberId: shopRep.id,
+      startsOn: day(-10),
+      tiers: [{ upToMinor: null, basisPoints: 500 }],
+    });
+    await owner.commission.setRule({
+      memberId: appRep.id,
+      startsOn: day(-10),
+      tiers: [{ upToMinor: null, basisPoints: 1000 }],
+    });
+    const studio = await owner.company.create({ name: "Partner Studio" });
+    const { sources } = await owner.source.list();
+    const saved = await owner.source.save({
+      sources: [
+        ...sources.map(({ id, name, kind }) => ({ id, name, kind })),
+        { name: studio.name, kind: "partner", companyId: studio.id },
+      ],
+    });
+    const partner = saved.sources.find((one) => one.kind === "partner")!;
+    const shop = await owner.deal.create({
+      title: "Shop",
+      sourceId: partner.id,
+      ownerId: shopRep.id,
+    });
+    const app = await owner.deal.create({
+      title: "App",
+      sourceId: partner.id,
+      ownerId: appRep.id,
+    });
+    const won = await owner.deal.win({ id: shop.id, project: { mode: "create" } });
+    await owner.deal.win({ id: app.id });
+    const projectId = won.project!.id;
+    expect(
+      (await owner.invoice.dealOptions({ companyId: studio.id })).deals.map((one) => one.id),
+    ).toEqual([app.id, shop.id]);
+
+    const input = {
+      companyId: studio.id,
+      lines: [{ description: "Partner work", quantity: 1, unitPriceMinor: 10_000 }],
+    };
+    const linked = await owner.invoice.create({ ...input, projectId, dealId: shop.id });
+    expect((await owner.invoice.update({ id: linked.id, dealId: app.id })).deal?.id).toBe(app.id);
+    const fallback = await owner.invoice.create({ ...input, projectId });
+    const unlinked = await owner.invoice.create(input);
+    expect(fallback.deal).toBeNull();
+    expect(unlinked.deal).toBeNull();
+
+    async function payPart(invoiceId: string) {
+      await owner.invoice.send({ id: invoiceId });
+      const page = await owner.payment.record({
+        invoiceId,
+        amountMinor: 4000,
+        receivedOn: day(0),
+        legs: [{ kind: "platform_fee", currency: "USD", amountMinor: 500 }],
+      });
+      expect(page.state).toBe("partly_paid");
+      return { paymentId: page.payments[0].id };
+    }
+
+    const explicitPayment = await payPart(linked.id);
+    expect(await errorCode(owner.invoice.update({ id: linked.id, dealId: shop.id }))).toBe(
+      "CONFLICT",
+    );
+    expect((await owner.commission.statement(explicitPayment)).lines).toEqual([
+      expect.objectContaining({
+        deal: { id: app.id, title: app.title },
+        member: expect.objectContaining({ id: appRep.id }),
+        netBaseMinor: 3500,
+        amountMinor: 350,
+      }),
+    ]);
+    const fallbackPayment = await payPart(fallback.id);
+    expect((await owner.commission.statement(fallbackPayment)).lines).toEqual([
+      expect.objectContaining({
+        deal: { id: shop.id, title: shop.title },
+        member: expect.objectContaining({ id: shopRep.id }),
+        netBaseMinor: 3500,
+        amountMinor: 175,
+      }),
+    ]);
+    const unlinkedPayment = await payPart(unlinked.id);
+    expect((await owner.commission.statement(unlinkedPayment)).lines).toEqual([]);
+    expect(await errorCode(shopRep.api.commission.statement(unlinkedPayment))).toBe("NOT_FOUND");
+  });
+
   it("accrues from the net of a multi-leg payment, by deal tier, with the referrer's share", async () => {
     const { owner, rep, referrer, invoiceId } = await wonDeal();
     // Withheld, the platform's cut, a withdrawal fee, converted at 282, a bank fee.

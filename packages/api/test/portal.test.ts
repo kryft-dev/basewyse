@@ -134,12 +134,15 @@ describe("the portal", () => {
         "lastMessageAt",
         "milestones",
         "name",
+        "next",
         "production",
         "productionStage",
+        "progress",
         "programme",
         "status",
         "tasks",
         "unreadCount",
+        "waitingCount",
       ].toSorted(),
     );
 
@@ -466,6 +469,7 @@ const CLIENT_MAY = new Set([
   "message.edit",
   "message.delete",
   "portal.home",
+  "portal.files",
   "portal.project",
   "portal.projectFile",
   "portal.requests.resolve",
@@ -596,6 +600,7 @@ describe("the access matrix for client members", () => {
       ["invitation.resend", () => errorCode(api.invitation.resend({ id: pending.id }))],
       ["invitation.cancel", () => errorCode(api.invitation.cancel({ id: pending.id }))],
       ["portal.home", () => errorCode(api.portal.home())],
+      ["portal.files", () => errorCode(api.portal.files())],
       ["portal.project", () => errorCode(api.portal.project({ id: f.px.id }))],
       ["portal.projectFile", () => errorCode(api.portal.projectFile({ id: sharedFile.id }))],
       ["portal.requests.resolve", () => errorCode(api.portal.requests.resolve({ id: request.id }))],
@@ -620,6 +625,10 @@ describe("the access matrix for client members", () => {
       ["portal.invoice", () => errorCode(api.portal.invoice({ id: f.xInvoice.id }))],
       ["company.list", () => errorCode(api.company.list())],
       ["company.get", () => errorCode(api.company.get({ id: f.x.id }))],
+      [
+        "company.updateOwner",
+        () => errorCode(api.company.updateOwner({ id: f.x.id, ownerId: null })),
+      ],
       ["company.owed", () => errorCode(api.company.owed())],
       ["company.create", () => errorCode(api.company.create({ name: "Another" }))],
       ["programme.list", () => errorCode(api.programme.list({ companyId: f.x.id }))],
@@ -731,6 +740,7 @@ describe("the access matrix for client members", () => {
         },
       ],
       ["invoice.create", () => errorCode(api.invoice.create({ companyId: f.x.id, lines }))],
+      ["invoice.dealOptions", () => errorCode(api.invoice.dealOptions({ companyId: f.x.id }))],
       ["invoice.update", () => errorCode(api.invoice.update({ id: f.xDraft.id, notes: "Mine" }))],
       ["invoice.send", () => errorCode(api.invoice.send({ id: f.xDraft.id }))],
       ["invoice.void", () => errorCode(api.invoice.void({ id: f.xInvoice.id, reason: "Mine" }))],
@@ -910,6 +920,36 @@ describe("the access matrix for client members", () => {
       ],
       ["ledger.entries.list", () => errorCode(api.ledger.entries.list())],
       ["ledger.entries.get", () => errorCode(api.ledger.entries.get({ id: f.x.id }))],
+      [
+        "ledger.reconciliation.preview",
+        () => errorCode(api.ledger.reconciliation.preview({ accountId: f.x.id, csv: "" })),
+      ],
+      [
+        "ledger.reconciliation.import",
+        () => errorCode(api.ledger.reconciliation.import({ accountId: f.x.id, csv: "" })),
+      ],
+      [
+        "ledger.reconciliation.list",
+        () => errorCode(api.ledger.reconciliation.list({ accountId: f.x.id })),
+      ],
+      [
+        "ledger.reconciliation.candidates",
+        () => errorCode(api.ledger.reconciliation.candidates({ rowId: f.x.id })),
+      ],
+      [
+        "ledger.reconciliation.match",
+        () =>
+          errorCode(
+            api.ledger.reconciliation.match({
+              rowId: f.x.id,
+              allocations: [{ lineId: f.x.id, amountMinor: 1 }],
+            }),
+          ),
+      ],
+      [
+        "ledger.reconciliation.unmatch",
+        () => errorCode(api.ledger.reconciliation.unmatch({ rowId: f.x.id })),
+      ],
       [
         "ledger.post",
         () =>

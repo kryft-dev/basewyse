@@ -96,7 +96,7 @@ function WaitingApprovals({ approvals }: { approvals: ReadonlyArray<PortalApprov
         <Pressable
           key={one.id}
           accessibilityRole="link"
-          accessibilityLabel={`${one.title}, asked by ${one.requestedBy.name}`}
+          accessibilityLabel={one.title}
           onPress={() => router.push({ pathname: "/portal/approval/[id]", params: { id: one.id } })}
           style={({ pressed }) => [styles.waitingRow, pressed ? styles.pressed : null]}
         >
@@ -108,7 +108,7 @@ function WaitingApprovals({ approvals }: { approvals: ReadonlyArray<PortalApprov
               {one.title}
             </Text>
             <Text style={styles.talk} numberOfLines={1}>
-              {[one.project?.name, `asked by ${one.requestedBy.name}`].filter(Boolean).join(" · ")}
+              {one.project?.name}
             </Text>
           </View>
           <Icon name="chevron" size={18} color={colors.muted} />

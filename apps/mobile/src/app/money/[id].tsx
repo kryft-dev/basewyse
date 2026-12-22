@@ -2,6 +2,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import { ActivityIndicator, Share, StyleSheet, Text, View } from "react-native";
 
+import { BilledDealField, billedDealLabel } from "@/components/billed-deal";
 import { Button } from "@/components/button";
 import { Glass } from "@/components/glass";
 import { Icon } from "@/components/icon";
@@ -38,7 +39,13 @@ export default function InvoiceScreen() {
     >
       {page.error ? <Text style={styles.error}>{page.error}</Text> : null}
       {invoice ? (
-        <Details invoice={invoice} reload={page.reload} sendFailed={sendFailed === "1"} />
+        <Details
+          key={invoice.id}
+          invoice={invoice}
+          reload={page.reload}
+          refresh={page.refresh}
+          sendFailed={sendFailed === "1"}
+        />
       ) : (
         <Glass radius={28} style={styles.loading}>
           <ActivityIndicator color={colors.accent} />
@@ -51,14 +58,20 @@ export default function InvoiceScreen() {
 function Details({
   invoice,
   reload,
+  refresh,
   sendFailed,
 }: {
   invoice: InvoicePage;
   reload: () => void;
+  refresh: () => Promise<void>;
   sendFailed: boolean;
 }) {
   const styles = useStyles();
   const { api, can } = useSession();
+  const dealSaving = useRef(false);
+  const [savingDeal, setSavingDeal] = useState(false);
+  const [dealError, setDealError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
   const money = (minor: number) => formatAmount(minor, invoice.currency);
   const open = invoice.state === "sent" || invoice.state === "partly_paid";
   const dates = [
@@ -67,6 +80,24 @@ function Details({
     invoice.project ? invoice.project.name : null,
     invoice.programme?.name ?? null,
   ].filter(Boolean);
+
+  async function saveDeal(deal: InvoicePage["deal"]) {
+    if (!api || sending || dealSaving.current) {
+      return;
+    }
+    dealSaving.current = true;
+    setSavingDeal(true);
+    setDealError(null);
+    try {
+      await api.invoice.update({ id: invoice.id, dealId: deal?.id ?? null });
+      await refresh();
+    } catch (error_) {
+      setDealError(describeError(error_));
+    } finally {
+      dealSaving.current = false;
+      setSavingDeal(false);
+    }
+  }
 
   return (
     <>
@@ -87,6 +118,23 @@ function Details({
         ) : null}
       </Glass>
 
+      {invoice.state === "draft" && can("invoice.create") ? (
+        <BilledDealField
+          key={invoice.company.id}
+          companyId={invoice.company.id}
+          deal={invoice.deal}
+          project={invoice.project !== null}
+          disabled={savingDeal || sending}
+          onChange={(deal) => void saveDeal(deal)}
+        />
+      ) : invoice.deal ? (
+        <Text style={styles.meta}>Billed deal · {billedDealLabel(invoice.deal)}</Text>
+      ) : null}
+      {dealError ? (
+        <Text style={styles.error} accessibilityLiveRegion="polite">
+          {dealError}
+        </Text>
+      ) : null}
       {open && can("payment.record") ? (
         <Button
           label="Record a payment"
@@ -95,7 +143,14 @@ function Details({
         />
       ) : null}
       {invoice.state === "draft" && can("invoice.send") ? (
-        <SendDraft key={invoice.id} invoice={invoice} reload={reload} sendFailed={sendFailed} />
+        <SendDraft
+          invoice={invoice}
+          reload={reload}
+          sendFailed={sendFailed}
+          disabled={savingDeal}
+          busy={sending}
+          setBusy={setSending}
+        />
       ) : null}
       {invoice.number !== null && invoice.state !== "void" ? (
         <DeliveryActions key={invoice.id} invoice={invoice} reload={reload} />
@@ -135,20 +190,25 @@ function SendDraft({
   invoice,
   reload,
   sendFailed,
+  disabled,
+  busy,
+  setBusy,
 }: {
   invoice: InvoicePage;
   reload: () => void;
   sendFailed: boolean;
+  disabled: boolean;
+  busy: boolean;
+  setBusy: (busy: boolean) => void;
 }) {
   const styles = useStyles();
   const { api } = useSession();
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(
     sendFailed ? "The send could not be confirmed. Review the draft and try again." : null,
   );
   const [run] = useState(createInvoiceAction);
   const send = async () => {
-    if (!api) {
+    if (!api || disabled) {
       return;
     }
     const review = invoiceReview(invoice);
@@ -182,7 +242,7 @@ function SendDraft({
       <Button
         label="Send invoice"
         busy={busy}
-        disabled={invoice.totalMinor <= 0}
+        disabled={disabled || invoice.totalMinor <= 0}
         icon={<Icon name="arrow" size={20} />}
         onPress={() => void send()}
       />

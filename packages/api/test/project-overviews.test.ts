@@ -92,6 +92,17 @@ describe("project overviews", () => {
 
     const designer = await join("Design Lead", ["designer"]);
     const departed = await join("Departed", ["developer"]);
+    expect(
+      await errorCode(designer.api.company.updateOwner({ id: company.id, ownerId: designer.id })),
+    ).toBe("FORBIDDEN");
+    expect(await errorCode(owner.company.updateOwner({ id: company.id, ownerId: client.id }))).toBe(
+      "BAD_REQUEST",
+    );
+    await owner.company.updateOwner({ id: company.id, ownerId: departed.id });
+    expect((await owner.company.get({ id: company.id })).owner).toEqual({
+      id: departed.id,
+      name: "Departed",
+    });
     for (const member of [designer, departed]) {
       await owner.project.addMember({ projectId: id, membershipId: member.id });
     }
@@ -105,8 +116,11 @@ describe("project overviews", () => {
     await owner.project.addUpdate({ id, health: "at_risk", body: "Internal update" });
 
     expect((await client.api.portal.project({ id })).clientTeam).toEqual([]);
+    expect((await client.api.portal.home()).accountLead).toBeNull();
     await owner.project.update({ id, clientTeamVisible: true, leadId: departed.id });
     expect((await client.api.portal.project({ id })).clientTeam).toContain("Departed");
+    expect((await client.api.portal.home()).accountLead).toBe("Departed");
+    expect((await restricted.api.portal.home()).accountLead).toBeNull();
     const before = events.length;
     await owner.member.remove({ id: departed.id });
     const [stored] = await database.db
@@ -114,6 +128,8 @@ describe("project overviews", () => {
       .from(project)
       .where(eq(project.id, id));
     expect(stored.leadId).toBeNull();
+    expect((await owner.company.get({ id: company.id })).owner).toBeNull();
+    expect((await client.api.portal.home()).accountLead).toBeNull();
     expect(events.slice(before)).toContainEqual({
       type: "project.changed",
       workspaceId: ws.id,

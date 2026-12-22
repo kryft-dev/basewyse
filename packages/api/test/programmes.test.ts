@@ -152,7 +152,7 @@ describe("programme scope", () => {
   });
 
   it("enforces the scope in raw database reads and writes, and revokes files and previously issued links", async () => {
-    const { owner, ws, company, north, south, ada, ben, legacy } = await studio();
+    const { owner, ownerId, ws, company, north, south, ada, ben, legacy } = await studio();
     const northProject = await owner.project.create({
       companyId: company.id,
       programmeId: north.id,
@@ -162,6 +162,47 @@ describe("programme scope", () => {
       companyId: company.id,
       programmeId: south.id,
       name: "South project",
+    });
+    await owner.company.updateOwner({ id: company.id, ownerId });
+    expect((await ada.api.portal.home()).accountLead).toBeNull();
+    await owner.project.update({ id: northProject.id, clientTeamVisible: true });
+    const publicMilestone = await owner.projectMilestone.create({
+      projectId: northProject.id,
+      kind: "completion",
+      title: "Review layouts",
+      published: true,
+      dueOn: "2027-02-10",
+    });
+    await owner.projectMilestone.create({
+      projectId: northProject.id,
+      kind: "completion",
+      title: "Shared kickoff",
+      published: true,
+      completed: true,
+      dueOn: "2027-01-01",
+    });
+    await owner.projectMilestone.create({
+      projectId: northProject.id,
+      kind: "completion",
+      title: "Private deadline",
+      dueOn: "2027-01-05",
+    });
+    const deliverable = await owner.projectFile.upload({
+      projectId: northProject.id,
+      milestoneId: publicMilestone.id,
+      shared: true,
+      file: new File(["Layout"], "layout.txt", { type: "text/plain" }),
+    });
+    const visibleTask = await owner.task.create({
+      projectId: northProject.id,
+      title: "Read the brief",
+      dueOn: "2027-02-05",
+    });
+    await owner.task.update({ id: visibleTask.id, clientVisible: true });
+    await owner.task.create({
+      projectId: northProject.id,
+      title: "Internal scope",
+      dueOn: "2027-01-07",
     });
     const northChannel = await owner.channel.createProgramme({ programmeId: north.id });
     const southChannel = await owner.channel.createProgramme({ programmeId: south.id });
@@ -212,10 +253,56 @@ describe("programme scope", () => {
       "BAD_REQUEST",
     );
     const asked = await owner.approval.request({ ...request, approverId: ada.id });
-    expect((await ada.api.portal.home()).channels.map((one) => one.id)).toContain(northChannel.id);
-    expect((await ben.api.portal.home()).channels.map((one) => one.id)).not.toContain(
-      northChannel.id,
+    const home = await ada.api.portal.home();
+    const otherHome = await ben.api.portal.home();
+    expect(home).toMatchObject({
+      accountLead: "owner",
+      channels: [{ id: northChannel.id }],
+      projects: [
+        {
+          id: northProject.id,
+          progress: { kind: "milestones", completed: 1, total: 2 },
+          next: { title: "Read the brief", dueOn: "2027-02-05" },
+        },
+      ],
+      reply: { channelId: northChannel.id },
+      signatures: [{ id: terms.id }],
+    });
+    expect(JSON.stringify(home)).not.toMatch(/Private deadline|Internal scope|South only/);
+    expect(otherHome).toMatchObject({
+      accountLead: null,
+      signatures: [],
+      reply: { channelId: southChannel.id },
+    });
+    expect(otherHome.messageChannels).not.toContainEqual(
+      expect.objectContaining({ id: northChannel.id }),
     );
+    expect(await ada.api.portal.files()).toMatchObject([
+      { id: deliverable.id, project: { id: northProject.id } },
+    ]);
+    expect(await ben.api.portal.files()).toEqual([]);
+    const openTask = (await ada.api.portal.project({ id: northProject.id })).tasks.find(
+      (one) => one.id === visibleTask.id,
+    );
+    expect(openTask).toMatchObject({ title: "Read the brief" });
+    expect(openTask).not.toHaveProperty("createdById");
+    expect(await errorCode(ada.api.task.complete({ id: visibleTask.id }))).toBe("FORBIDDEN");
+    const review = await ada.api.portal.approvals.get({ id: asked.id });
+    expect(review).not.toHaveProperty("requestedBy");
+    expect(review.asset).not.toHaveProperty("createdBy");
+    expect(
+      await errorCode(ben.api.portal.approvals.decide({ id: asked.id, decision: "approved" })),
+    ).toBe("NOT_FOUND");
+    expect(
+      await errorCode(
+        ben.api.portal.documents.sign({ id: terms.id, typedName: "Ben", consent: true }),
+      ),
+    ).toBe("NOT_FOUND");
+    expect(
+      await errorCode(
+        ada.api.message.send({ channelId: southChannel.id, body: "Outside my programme" }),
+      ),
+    ).toBe("NOT_FOUND");
     expect(await errorCode(ben.api.portal.invoice({ id: bill.id }))).toBe("NOT_FOUND");
     expect(await errorCode(ben.api.message.attachment({ id: attachmentId }))).toBe("NOT_FOUND");
     expect(await errorCode(ben.api.portal.documents.get({ id: terms.id }))).toBe("NOT_FOUND");
@@ -302,6 +389,14 @@ describe("programme scope", () => {
     expect(await openDocumentLink(requestContext(ada.headers), pdfToken)).not.toBeNull();
     expect(await errorCode(ada.api.message.attachment({ id: attachmentId }))).toBe("no error");
     expect(await errorCode(ada.api.portal.approvals.file({ id: asked.id }))).toBe("no error");
+    const reply = await ada.api.message.send({
+      channelId: home.reply!.channelId,
+      body: "I can see the layout",
+    });
+    expect((await ada.api.portal.home()).reply?.latest).toEqual({
+      body: reply.body,
+      createdAt: reply.createdAt,
+    });
 
     await owner.programme.setMemberAccess({ membershipId: ada.id, programmeIds: [south.id] });
     expect(await errorCode(ada.api.print.invoice(printToken))).toBe("NOT_FOUND");
@@ -310,6 +405,8 @@ describe("programme scope", () => {
       await errorCode(ada.api.portal.approvals.decide({ id: asked.id, decision: "approved" })),
     ).toBe("NOT_FOUND");
     expect(await errorCode(ada.api.portal.approvals.file({ id: asked.id }))).toBe("NOT_FOUND");
+    expect(await ada.api.portal.files()).toEqual([]);
+    expect((await ada.api.portal.home()).signatures).toEqual([]);
     expect(await errorCode(ada.api.message.get({ channelId: northChannel.id, id: sent.id }))).toBe(
       "NOT_FOUND",
     );

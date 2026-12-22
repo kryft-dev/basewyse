@@ -13,6 +13,7 @@ import type { Transaction } from "@basewyse/db";
 import { CHART_TEMPLATES, kindOfPath } from "@basewyse/db/charts";
 import type { ChartTemplate } from "@basewyse/db/charts";
 import {
+  bankStatementMatch,
   entryReceipt,
   journalEntry,
   journalLine,
@@ -87,6 +88,8 @@ export const AccountShape = z.object({
 export type AccountShape = z.infer<typeof AccountShape>;
 
 export const EntryLine = z.object({
+  id: z.uuid(),
+  reconciledMinor: z.int().nullable(),
   accountId: z.uuid(),
   account: z.string(),
   path: z.string(),
@@ -117,6 +120,7 @@ export const EntryShape = z.object({
   reversesId: z.uuid().nullable(),
   reversedById: z.uuid().nullable(),
   lines: z.array(EntryLine),
+  reconciliation: z.enum(["not_applicable", "unmatched", "partial", "matched"]),
   receipts: z.array(Receipt),
   /** It posts to an account that requires a receipt, and has no stored one. */
   missingReceipt: z.boolean(),
@@ -280,6 +284,13 @@ export async function loadEntries(
   const lines = await tx
     .select({
       entryId: journalLine.entryId,
+      id: journalLine.id,
+      reconciledMinor: sql<number | null>`(
+        select case when count(*) > 0 then sum(m.amount_minor)
+                    when ${ledgerAccount.cash} then 0 end
+        from ${bankStatementMatch} m
+        where m.workspace_id = ${journalLine.workspaceId} and m.line_id = ${journalLine.id}
+      )`.mapWith(Number),
       accountId: journalLine.accountId,
       account: ledgerAccount.name,
       path: ledgerAccount.path,
@@ -307,8 +318,17 @@ export async function loadEntries(
   return rows.map(({ byName, byEmail, ...row }) => {
     const mine = lines.filter((one) => one.entryId === row.id);
     const files = receipts.filter((one) => one.entryId === row.id);
+    const reconcilable = mine.filter((line) => line.reconciledMinor !== null);
+    const reconciliation = !reconcilable.length
+      ? "not_applicable"
+      : reconcilable.every((line) => line.reconciledMinor === line.amountMinor)
+        ? "matched"
+        : reconcilable.some((line) => line.reconciledMinor !== 0)
+          ? "partial"
+          : "unmatched";
     return {
       ...row,
+      reconciliation,
       locked: Boolean(row.locked),
       createdBy: displayName(byName, byEmail),
       lines: mine.map(({ entryId: _e, receiptRequired: _r, ...line }) => line),

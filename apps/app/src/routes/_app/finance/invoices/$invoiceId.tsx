@@ -38,7 +38,7 @@ import {
   useInvoiceKeys,
 } from "#/components/finance/invoices.tsx";
 import type { InvoicePage } from "#/components/finance/invoices.tsx";
-import { invoiceKey } from "#/lib/format.ts";
+import { dealKey, invoiceKey } from "#/lib/format.ts";
 import { ESC, useEscape, useKeys, useSubject } from "#/lib/keys/index.ts";
 import { hrefFor } from "#/lib/objects.ts";
 import { client, orpc } from "#/lib/orpc.ts";
@@ -152,42 +152,47 @@ function useDraftChange(page: InvoicePage) {
     words: string,
     before: Changes,
     optimistic?: (page: InvoicePage) => InvoicePage,
+    onSettled?: () => void,
   ) => {
     const rollback = patchPage(
       queryClient,
       page.id,
       optimistic ?? ((one) => withScalars(one, changes)),
     );
-    void client.invoice.update({ id: page.id, ...changes }).then(
-      (saved) => {
-        queryClient.setQueryData(orpc.invoice.get.queryKey({ input: { id: page.id } }), saved);
-        refreshMoney(queryClient);
-        toast({
-          message: words,
-          undo: async () => {
-            const back = await client.invoice.update({ id: page.id, ...before });
-            queryClient.setQueryData(orpc.invoice.get.queryKey({ input: { id: page.id } }), back);
-            refreshMoney(queryClient);
-          },
-        });
-      },
-      (error: unknown) => {
-        rollback();
-        toast({ message: "Couldn't save the draft.", detail: messageOf(error, ""), tone: "bad" });
-      },
-    );
+    void client.invoice
+      .update({ id: page.id, ...changes })
+      .then(
+        (saved) => {
+          queryClient.setQueryData(orpc.invoice.get.queryKey({ input: { id: page.id } }), saved);
+          refreshMoney(queryClient);
+          toast({
+            message: words,
+            undo: async () => {
+              const back = await client.invoice.update({ id: page.id, ...before });
+              queryClient.setQueryData(orpc.invoice.get.queryKey({ input: { id: page.id } }), back);
+              refreshMoney(queryClient);
+            },
+          });
+        },
+        (error: unknown) => {
+          rollback();
+          toast({ message: "Couldn't save the draft.", detail: messageOf(error, ""), tone: "bad" });
+        },
+      )
+      .finally(onSettled);
   };
 }
 
 function InvoiceView({ page }: { page: InvoicePage }) {
   const router = useRouter();
-  const actions = useInvoiceActions();
+  const invoiceActions = useInvoiceActions();
   const { may } = useMay();
   const [sheet, setSheet] = useState(false);
   const invoice = { ...page, company: page.company.name };
   const draft = page.state === "draft";
   const editable = draft && may("invoice.create");
   const rail = useRail(page, editable);
+  const actions = rail.billingBusy ? { ...invoiceActions, maySend: false } : invoiceActions;
   useSubject({ key: invoiceKey(page.number), label: page.company.name, icon: icon("invoice") });
   useInvoiceKeys(actions, () => [invoice], { scope: "page" });
   useKeys([
@@ -339,17 +344,29 @@ function anchor(ref: React.RefObject<HTMLDivElement | null>) {
   return ref.current?.querySelector("button") ?? ref.current ?? document.body;
 }
 
+const dealLabel = (deal: NonNullable<InvoicePage["deal"]>) =>
+  `${dealKey(deal.number)} · ${deal.title}`;
+
 function useRail(page: InvoicePage, editable: boolean) {
   const change = useDraftChange(page);
   const { base } = useBooks();
   const companies = useQuery({ ...orpc.company.list.queryOptions(), enabled: editable });
   const projects = useQuery({ ...orpc.project.list.queryOptions(), enabled: editable });
+  const deals = useQuery({
+    ...orpc.invoice.dealOptions.queryOptions({ input: { companyId: page.company.id } }),
+    enabled: editable,
+  });
   const programmes = useProgrammes(editable && !page.project ? page.company.id : null);
   const [dialog, setDialog] = useState<React.ReactNode>(null);
+  const [billingBusy, setBillingBusy] = useState(false);
   const clientRef = useRef<HTMLDivElement>(null);
   const dueRef = useRef<HTMLDivElement>(null);
+  const noDeal = page.project ? "Use project deal if available" : "No deal";
 
-  const pickClient = (at: Element = anchor(clientRef)) =>
+  const pickClient = (at: Element = anchor(clientRef)) => {
+    if (billingBusy) {
+      return;
+    }
     openPicker({
       anchor: at,
       title: "Bill to",
@@ -358,6 +375,7 @@ function useRail(page: InvoicePage, editable: boolean) {
       onSelect: (companyId) => {
         const name = companies.data?.find((one) => one.id === companyId)?.name ?? "";
         if (companyId !== page.company.id) {
+          setBillingBusy(true);
           change(
             { companyId, projectId: null, programmeId: null },
             `Billed to ${name}`,
@@ -365,6 +383,7 @@ function useRail(page: InvoicePage, editable: boolean) {
               companyId: page.company.id,
               projectId: page.project?.id ?? null,
               programmeId: page.programmeId,
+              dealId: page.deal?.id,
             },
             (one) => ({
               ...one,
@@ -372,9 +391,39 @@ function useRail(page: InvoicePage, editable: boolean) {
               project: null,
               programme: null,
               programmeId: null,
+              deal: null,
             }),
+            () => setBillingBusy(false),
           );
         }
+      },
+    });
+  };
+  const pickDeal = (at: Element) =>
+    openPicker({
+      anchor: at,
+      title: "Billed deal",
+      options: [
+        { value: "none", label: noDeal },
+        ...(deals.data?.deals ?? []).map((deal) => ({
+          value: deal.id,
+          label: dealLabel(deal),
+        })),
+      ],
+      value: page.deal?.id ?? "none",
+      onSelect: (value) => {
+        const deal = deals.data?.deals.find((one) => one.id === value) ?? null;
+        if ((deal?.id ?? null) === (page.deal?.id ?? null)) {
+          return;
+        }
+        setBillingBusy(true);
+        change(
+          { dealId: deal?.id ?? null },
+          deal ? `Billed deal set to ${dealLabel(deal)}` : "Billed deal cleared",
+          { dealId: page.deal?.id ?? null },
+          (one) => ({ ...one, deal }),
+          () => setBillingBusy(false),
+        );
       },
     });
   const pickProject = (at: Element) =>
@@ -486,10 +535,25 @@ function useRail(page: InvoicePage, editable: boolean) {
       </PropRow>
       <RailLabel>Bill to</RailLabel>
       <div ref={clientRef}>
-        <PropRow label="Client" onPick={editable ? (at) => pickClient(at) : undefined}>
+        <PropRow
+          label="Client"
+          onPick={editable && !billingBusy ? (at) => pickClient(at) : undefined}
+        >
           {page.company.name}
         </PropRow>
       </div>
+      {(editable || page.deal) && (
+        <PropRow
+          label="Billed deal"
+          empty={editable && deals.isPending ? "Loading deals…" : noDeal}
+          onPick={editable && !billingBusy && !deals.isPending ? pickDeal : undefined}
+        >
+          {page.deal ? dealLabel(page.deal) : undefined}
+        </PropRow>
+      )}
+      {editable && deals.isError && (
+        <p className="m-0 text-xs text-bad">{messageOf(deals.error, "Couldn't load deals.")}</p>
+      )}
       <PropRow label="Project" empty="None" onPick={editable ? pickProject : undefined}>
         {page.project?.name}
       </PropRow>
@@ -556,7 +620,7 @@ function useRail(page: InvoicePage, editable: boolean) {
       </RailFoot>
     </Rail>
   );
-  return { node, dialog, pickDue: () => pickDue(), pickClient: () => pickClient() };
+  return { node, dialog, billingBusy, pickDue: () => pickDue(), pickClient: () => pickClient() };
 }
 
 function DayDialog({

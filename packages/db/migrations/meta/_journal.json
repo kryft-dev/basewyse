@@ -372,6 +372,20 @@
       "when": 1797890233801,
       "tag": "0052_project_delivery",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1797967801180,
+      "tag": "0053_bank_reconciliation",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1797967821803,
+      "tag": "0054_client_hub",
+      "breakpoints": true
     }
   ]
 }

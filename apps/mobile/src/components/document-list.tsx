@@ -15,7 +15,9 @@ export function DocumentList({
   empty,
   onOpen,
 }: {
-  documents: ReadonlyArray<DocumentSummary>;
+  documents: ReadonlyArray<
+    Pick<DocumentSummary, "id" | "title" | "kind" | "company" | "signers" | "status">
+  >;
   loading: boolean;
   empty: string;
   onOpen: (id: string) => void;

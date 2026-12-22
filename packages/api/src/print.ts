@@ -200,9 +200,11 @@ export const printProcedures = {
           if (!issuerSession && (await resourceLinkRequiresSession(tx, scope))) {
             throw new ORPCError("NOT_FOUND", { message: EXPIRED });
           }
-          return member.client
-            ? portalInvoicePage(tx, member.companyId, claims.i)
-            : loadPage(tx, claims.i);
+          if (member.client) {
+            return portalInvoicePage(tx, member.companyId, claims.i);
+          }
+          const { deal: _deal, ...page } = await loadPage(tx, claims.i);
+          return page;
         },
         scopeFor(member, access),
       );

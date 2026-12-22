@@ -34,6 +34,7 @@ import { assetProcedures } from "./assets.ts";
 import { brandKitProcedures } from "./brand-kits.ts";
 import { financeProcedures, fxProcedures } from "./finance.ts";
 import { ledgerProcedures, periodProcedures } from "./books.ts";
+import { reconciliationProcedures } from "./reconciliation.ts";
 import { taxProcedures } from "./tax.ts";
 import { reportProcedures, targetProcedures } from "./reports.ts";
 import { exportProcedures, importProcedures } from "./exports.ts";
@@ -369,7 +370,11 @@ export const router = {
   payment: paymentProcedures,
   finance: financeProcedures,
   fx: fxProcedures,
-  ledger: { ...ledgerProcedures, import: importProcedures },
+  ledger: {
+    ...ledgerProcedures,
+    import: importProcedures,
+    reconciliation: reconciliationProcedures,
+  },
   period: periodProcedures,
   expense: expenseProcedures,
   bill: billProcedures,

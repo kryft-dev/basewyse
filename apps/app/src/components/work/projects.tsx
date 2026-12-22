@@ -395,6 +395,7 @@ export function ProjectRow({
   targets,
   menuExtra,
   showClient = true,
+  details,
   renaming,
   onRename,
   onRenamed,
@@ -405,6 +406,7 @@ export function ProjectRow({
   targets: () => ReadonlyArray<ProjectSummary>;
   menuExtra: ReadonlyArray<MenuEntry>;
   showClient?: boolean;
+  details?: Pick<React.ComponentProps<typeof Row>, "sub" | "meta" | "due" | "tail">;
   renaming?: boolean;
   onRename: (project: ProjectSummary) => void;
   onRenamed: () => void;
@@ -454,6 +456,7 @@ export function ProjectRow({
           <Glyph name="people" size={13} />
         </span>
       }
+      {...details}
     />
   );
 }

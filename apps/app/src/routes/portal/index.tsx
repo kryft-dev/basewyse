@@ -1,308 +1,271 @@
-import { groupByProgramme } from "#/lib/programmes.ts";
-import type { Programme } from "#/lib/programmes.ts";
-import type { ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useState } from "react";
 
-import { LiveBadge } from "#/components/app-shell.tsx";
 import { formatDay, formatMoney } from "#/components/deals.tsx";
-import { Icon } from "#/components/icons.tsx";
-import { formatAmounts, invoiceLabel, StatePill } from "#/components/money.tsx";
-import { StatusPill } from "#/components/project-status.tsx";
-import { DocumentStatusPill, kindLabel } from "#/components/documents.tsx";
+import { formatAmounts, invoiceLabel } from "#/components/money.tsx";
+import {
+  actionButton,
+  invoiceIsDue,
+  PortalAction,
+  PortalHeading,
+  PortalNote,
+  PortalProjects,
+  PortalReviewRow,
+  portalRows,
+  portalSubheading,
+  usePortalReviews,
+} from "#/components/portal-overview.tsx";
+import type { PortalHomeData } from "#/components/portal-overview.tsx";
 import { PortalClientRequestList } from "#/components/work/client-requests.tsx";
-import { orpc } from "#/lib/orpc.ts";
+import { client, orpc } from "#/lib/orpc.ts";
 import { can } from "#/lib/session.ts";
 
 export const Route = createFileRoute("/portal/")({
   component: PortalHome,
 });
 
-/** The portal's front page: the company's projects, what it owes, and its invoices. */
 function PortalHome() {
   const { me } = Route.useRouteContext();
   const home = useQuery({ ...orpc.portal.home.queryOptions(), retry: false });
-  const maySeeApprovals = can(me, "portal.approvals");
-  const approvals = useQuery({
-    ...orpc.portal.approvals.list.queryOptions(),
-    enabled: maySeeApprovals,
-    retry: false,
-  });
-  const waiting =
-    maySeeApprovals && approvals.isSuccess
-      ? approvals.data.filter((one) => one.status === "pending")
-      : [];
-  if (home.isError || !home.data) {
+  const mayReview = can(me, "portal.approvals");
+  const reviews = usePortalReviews(mayReview);
+  if (home.isError) {
+    return <PortalNote alert>Couldn’t load your portal.</PortalNote>;
+  }
+  if (!home.data) {
     return null;
   }
-  const { company, projects, invoices, owed, channels, clientRequests } = home.data;
-
+  const { company, projects, invoices, owed, clientRequests, signatures, accountLead, reply } =
+    home.data;
   if (!company) {
-    return (
-      <section className="glass glass-card px-6 py-14 text-center">
-        <p className="m-0 text-[17px] font-semibold">Nothing here yet</p>
-        <p className="mt-1.5 mb-0 text-[15px] text-muted">
-          Your portal is not linked to a company. Ask the team who invited you.
-        </p>
-      </section>
-    );
+    return <PortalNote>Ask the team who invited you to link your portal to a company.</PortalNote>;
   }
 
+  const waiting =
+    mayReview && reviews.isSuccess ? reviews.data.filter((one) => one.status === "pending") : [];
+  const due = can(me, "portal.invoices.pay") ? invoices.filter(invoiceIsDue) : [];
+  const count = clientRequests.length + waiting.length + due.length + signatures.length;
+  const name = me.user.name.trim().split(/\s+/)[0];
+  const showProjects = can(me, "portal.projects");
+  const showInvoices = can(me, "portal.invoices.view");
+  const waitingForReviews = mayReview && reviews.isPending;
   return (
     <>
-      <header className="flex flex-wrap items-end gap-3">
-        <div className="flex min-w-0 flex-col gap-1">
-          <span className="text-sm font-semibold text-muted">{company.name}</span>
-          <h1 className="m-0 text-[34px] leading-tight font-bold tracking-[-0.03em]">
-            Your projects
-          </h1>
-        </div>
-        <LiveBadge />
+      <header className="px-1 pt-2">
+        <PortalHeading>{name ? `Hi, ${name}` : "Welcome"}</PortalHeading>
+        {!waitingForReviews && !reviews.isError && (
+          <p className="mt-2 mb-0 text-muted">
+            {count === 0
+              ? "You’re all caught up."
+              : `${count} ${count === 1 ? "item needs" : "items need"} your attention.`}
+          </p>
+        )}
       </header>
-
-      {(waiting.length > 0 || clientRequests.length > 0) && (
-        <section aria-label="Waiting on you" className="glass glass-card flex flex-col gap-2 p-5">
-          <h2 className="m-0 text-[17px] font-bold">Waiting on you</h2>
-          {clientRequests.length > 0 && (
-            <PortalClientRequestList requests={clientRequests} showProject />
-          )}
-          {waiting.length > 0 && (
-            <ul className="m-0 flex list-none flex-col gap-1 p-0">
-              {waiting.map((one) => (
-                <li key={one.id}>
-                  <Link
-                    to="/portal/approvals/$approvalId"
-                    params={{ approvalId: one.id }}
-                    className="-mx-2 flex items-center gap-3 rounded-[18px] px-3 py-2.5 text-ink no-underline hover:bg-[rgb(255_255_255/0.55)]"
-                  >
-                    <span className="grid size-10 flex-none place-items-center rounded-full bg-accent text-[var(--bw-on-accent)]">
-                      <Icon name="check" size={18} />
-                    </span>
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="text-[15px] font-semibold">{one.title}</span>
-                      <span className="text-[13px] text-muted">
-                        {[one.project?.name, `asked by ${one.requestedBy.name}`]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </span>
-                    </span>
-                    <Icon name="chevron" size={16} color="var(--bw-muted)" />
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
-
-      <section aria-label="Projects" className="flex flex-col gap-4">
-        {projects.length === 0 ? (
-          <div className="glass glass-card px-6 py-10 text-center sm:col-span-2">
-            <p className="m-0 text-[17px] font-semibold">No projects yet</p>
-            <p className="mt-1.5 mb-0 text-[15px] text-muted">
-              Projects for {company.name} show up here once they start.
-            </p>
-          </div>
-        ) : (
-          <ProgrammeGroups items={projects} direct="Direct projects">
-            {(items) => (
-              <div className="grid gap-3 sm:grid-cols-2">
-                {items.map((project) => (
-                  <Link
-                    key={project.id}
-                    to="/portal/projects/$projectId"
-                    params={{ projectId: project.id }}
-                    className="glass glass-card flex flex-col gap-4 p-5 text-ink no-underline transition-transform hover:-translate-y-0.5"
-                  >
-                    <div className="flex items-start gap-3">
-                      <span
-                        aria-hidden="true"
-                        className="grid size-11 flex-none place-items-center rounded-[16px] bg-white/85 text-base font-semibold shadow-[0_2px_8px_rgb(20_20_22/0.08)]"
-                      >
-                        {project.name.trim().charAt(0).toUpperCase()}
-                      </span>
-                      <span className="flex min-w-0 flex-1 flex-col items-start gap-1.5">
-                        <span className="truncate text-[17px] font-semibold">{project.name}</span>
-                        <StatusPill status={project.status} />
-                      </span>
-                      <Icon name="chevron" size={16} color="var(--bw-muted)" />
-                    </div>
-                    <div className="flex items-center gap-2 border-t border-line pt-3 text-[14px] text-muted">
-                      <Icon name="channels" size={15} />
-                      <span className="flex-1">Conversation with the team</span>
-                      {project.unreadCount > 0 && (
-                        <span
-                          className="inline-flex h-[22px] min-w-[22px] items-center justify-center rounded-full bg-accent px-2 text-xs font-bold text-[var(--bw-on-accent)] tabular-nums"
-                          aria-label={`${project.unreadCount} unread`}
-                        >
-                          {project.unreadCount}
-                        </span>
-                      )}
-                    </div>
-                  </Link>
-                ))}
+      <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_19rem]">
+        <div className="flex min-w-0 flex-col gap-6">
+          <section className="flex min-w-0 flex-col gap-3" aria-labelledby="portal-actions">
+            <h2 id="portal-actions" className={portalSubheading}>
+              Needs you
+            </h2>
+            {count === 0 && !waitingForReviews && !reviews.isError && (
+              <PortalNote>
+                New requests, reviews, invoices and signatures will appear here.
+              </PortalNote>
+            )}
+            {mayReview && reviews.isError && (
+              <PortalNote alert>Couldn’t load your reviews.</PortalNote>
+            )}
+            {clientRequests.length > 0 && (
+              <div className="glass glass-card px-4 py-1 sm:px-5">
+                <PortalClientRequestList requests={clientRequests} showProject />
               </div>
             )}
-          </ProgrammeGroups>
-        )}
-      </section>
-
-      {channels.length > 0 && (
-        <section aria-label="Programme chats" className="flex flex-col gap-3">
-          <h2 className="m-0 text-[22px] font-bold tracking-[-0.02em]">Programme chats</h2>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {channels.map((channel) => (
-              <Link
-                key={channel.id}
-                to="/portal/channels/$channelId"
-                params={{ channelId: channel.id }}
-                className="glass glass-card flex items-center gap-3 px-5 py-4 text-ink no-underline"
-              >
-                <Icon name="channels" size={16} />
-                <span className="flex-1 font-semibold">
-                  {channel.programme?.name ?? channel.name}
-                </span>
-                <Icon name="chevron" size={16} color="var(--bw-muted)" />
-              </Link>
-            ))}
-          </div>
-        </section>
-      )}
-
-      <PortalDocuments />
-
-      <section aria-labelledby="invoices-heading" className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-baseline gap-3">
-          <h2 id="invoices-heading" className="m-0 text-[22px] font-bold tracking-[-0.02em]">
-            Invoices
-          </h2>
-          <span className="text-[15px] text-muted" suppressHydrationWarning>
-            {owed.length > 0 ? `${formatAmounts(owed, false)} to pay` : "Nothing to pay"}
-          </span>
-        </div>
-        {invoices.length === 0 ? (
-          <p className="glass glass-card m-0 px-6 py-10 text-center text-[15px] text-muted">
-            Invoices the team sends you show up here.
-          </p>
-        ) : (
-          <ProgrammeGroups items={invoices} direct="Direct invoices">
-            {(items) => (
-              <ul className="glass glass-card m-0 list-none overflow-hidden p-0">
-                {items.map((invoice, index) => (
-                  <li key={invoice.id} className={index > 0 ? "border-t border-line" : ""}>
+            {count > clientRequests.length && (
+              <ul className={portalRows}>
+                {waiting.map((one) => (
+                  <PortalReviewRow key={one.id} review={one} />
+                ))}
+                {due.map((invoice) => (
+                  <PortalAction
+                    key={invoice.id}
+                    title={invoiceLabel(invoice)}
+                    detail={[
+                      invoice.project?.name,
+                      invoice.dueOn && `Due ${formatDay(invoice.dueOn)}`,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                    icon="receipt"
+                  >
                     <Link
                       to="/portal/invoices/$invoiceId"
                       params={{ invoiceId: invoice.id }}
                       preload={false}
-                      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-5 py-4 text-ink no-underline transition-colors hover:bg-[rgb(255_255_255/0.45)] sm:grid-cols-[minmax(0,1fr)_120px_130px_auto]"
+                      className={actionButton}
                     >
-                      <span className="flex min-w-0 flex-col gap-[3px]">
-                        <span className="text-[15px] font-semibold">{invoiceLabel(invoice)}</span>
-                        <span className="truncate text-[13px] text-muted" suppressHydrationWarning>
-                          {invoice.project?.name ?? company.name}
-                          {invoice.dueOn ? ` · due ${formatDay(invoice.dueOn)}` : ""}
-                        </span>
-                      </span>
-                      <span
-                        className="hidden text-right text-[15px] tabular-nums sm:block"
-                        suppressHydrationWarning
-                      >
-                        {formatMoney(invoice.totalMinor, invoice.currency)}
-                      </span>
-                      <span
-                        className="hidden text-right text-[14px] text-muted tabular-nums sm:block"
-                        suppressHydrationWarning
-                      >
-                        {invoice.dueMinor > 0 && invoice.state !== "void"
-                          ? `${formatMoney(invoice.dueMinor, invoice.currency)} owed`
-                          : ""}
-                      </span>
-                      <span className="flex items-center justify-end gap-3">
-                        <StatePill invoice={invoice} />
-                        <Icon name="chevron" size={16} color="var(--bw-muted)" />
-                      </span>
+                      Pay {formatMoney(invoice.dueMinor, invoice.currency)}
                     </Link>
-                  </li>
+                  </PortalAction>
+                ))}
+                {signatures.map((one) => (
+                  <PortalAction
+                    key={one.id}
+                    icon="document"
+                    title={one.title}
+                    detail={[
+                      one.project?.name ?? one.programme?.name,
+                      one.expiresOn && `Sign by ${formatDay(one.expiresOn)}`,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  >
+                    <Link
+                      to="/portal/documents/$documentId"
+                      params={{ documentId: one.id }}
+                      aria-label={`Read and sign ${one.title}`}
+                      className={actionButton}
+                    >
+                      Read and sign
+                    </Link>
+                  </PortalAction>
                 ))}
               </ul>
             )}
-          </ProgrammeGroups>
+          </section>
+          {showProjects && (
+            <section className="flex min-w-0 flex-col gap-3" aria-labelledby="portal-projects">
+              <h2 id="portal-projects" className={portalSubheading}>
+                Where things are
+              </h2>
+              <PortalProjects projects={projects} />
+            </section>
+          )}
+        </div>
+        {(showInvoices || accountLead || reply) && (
+          <aside aria-label="Account" className="flex min-w-0 flex-col gap-4">
+            {showInvoices && <PortalBalance owed={owed} invoices={invoices} />}
+            {(accountLead || reply) && <PortalTeam accountLead={accountLead} reply={reply} />}
+          </aside>
         )}
-      </section>
+      </div>
     </>
   );
 }
 
-/** The company's documents: those waiting on a signature first. */
-function PortalDocuments() {
-  const list = useQuery({ ...orpc.portal.documents.list.queryOptions(), retry: false });
-  const documents = list.data ?? [];
-  if (list.isError || documents.length === 0) {
-    return null;
-  }
-  const waiting = documents.filter(
-    (one) => one.status === "sent" || one.status === "partly_signed",
-  );
+function PortalBalance({ owed, invoices }: Pick<PortalHomeData, "owed" | "invoices">) {
+  const dueDate = invoices
+    .filter(invoiceIsDue)
+    .flatMap((one) => (one.dueOn ? [one.dueOn] : []))
+    .sort()[0];
+  const openCount = invoices.filter(invoiceIsDue).length;
+  const paidCount = invoices.filter((one) => one.state === "paid").length;
   return (
-    <section aria-labelledby="documents-heading" className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-baseline gap-3">
-        <h2 id="documents-heading" className="m-0 text-[22px] font-bold tracking-[-0.02em]">
-          Documents
-        </h2>
-        <span className="text-[15px] text-muted">
-          {waiting.length > 0 ? `${waiting.length} to sign` : "Nothing to sign"}
-        </span>
-      </div>
-      <ProgrammeGroups
-        items={[...waiting, ...documents.filter((one) => !waiting.includes(one))]}
-        direct="Direct documents"
+    <section className="glass glass-card flex flex-col gap-2 p-5" aria-labelledby="portal-balance">
+      <h2 id="portal-balance" className="m-0 text-sm font-semibold text-muted">
+        What you owe
+      </h2>
+      <p className="m-0 text-2xl font-bold tracking-tight tabular-nums" suppressHydrationWarning>
+        {owed.length > 0 ? formatAmounts(owed, false) : "Nothing to pay"}
+      </p>
+      {dueDate && (
+        <p className="m-0 text-sm text-muted" suppressHydrationWarning>
+          Next due {formatDay(dueDate)}
+        </p>
+      )}
+      <Link
+        to="/portal/invoices"
+        className="mt-1 w-fit rounded-lg text-sm font-medium text-ink underline-offset-4 hover:underline"
       >
-        {(items) => (
-          <ul className="glass glass-card m-0 list-none overflow-hidden p-0">
-            {items.map((one, index) => (
-              <li key={one.id} className={index > 0 ? "border-t border-line" : ""}>
-                <Link
-                  to="/portal/documents/$documentId"
-                  params={{ documentId: one.id }}
-                  className="flex items-center gap-4 px-5 py-4 text-ink no-underline transition-colors hover:bg-[rgb(255_255_255/0.45)]"
-                >
-                  <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
-                    <span className="truncate text-[15px] font-semibold">{one.title}</span>
-                    <span className="text-[13px] text-muted">
-                      {kindLabel(one.kind)} ·{" "}
-                      {one.signers.onPaper
-                        ? "Signed on paper"
-                        : `${one.signers.signed} of ${one.signers.total} signed`}
-                    </span>
-                  </span>
-                  <DocumentStatusPill status={one.status} />
-                  <Icon name="chevron" size={16} color="var(--bw-muted)" />
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
-      </ProgrammeGroups>
+        Invoices · {openCount} open · {paidCount} paid
+      </Link>
     </section>
   );
 }
 
-function ProgrammeGroups<T extends { programme?: Programme | null }>({
-  items,
-  direct,
-  children,
-}: {
-  items: ReadonlyArray<T>;
-  direct: string;
-  children: (group: ReadonlyArray<T>) => ReactNode;
-}) {
-  const groups = groupByProgramme(items);
-  return groups.map(({ programme, items: group }) => (
-    <div key={programme?.id ?? "direct"} className="flex flex-col gap-2">
-      {(programme || groups.length > 1) && (
-        <h3 className="m-0 text-sm font-semibold text-muted">{programme?.name ?? direct}</h3>
+function PortalTeam({ accountLead, reply }: Pick<PortalHomeData, "accountLead" | "reply">) {
+  return (
+    <section className="glass glass-card flex flex-col gap-3 p-5" aria-labelledby="portal-team">
+      <h2 id="portal-team" className="m-0 text-[17px] font-bold">
+        Your team
+      </h2>
+      {accountLead && (
+        <p className="m-0 flex flex-col text-sm">
+          <span className="font-semibold">{accountLead}</span>
+          <span className="text-xs text-muted">Account lead</span>
+        </p>
       )}
-      {children(group)}
-    </div>
-  ));
+      {reply && <PortalReply key={reply.channelId} reply={reply} />}
+    </section>
+  );
+}
+
+function PortalReply({ reply }: { reply: NonNullable<PortalHomeData["reply"]> }) {
+  const queryClient = useQueryClient();
+  const [body, setBody] = useState("");
+  const send = useMutation({
+    mutationFn: (message: string) =>
+      client.message.send({ channelId: reply.channelId, body: message }),
+    onSuccess: async () => {
+      setBody("");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: orpc.portal.home.key() }),
+        queryClient.invalidateQueries({
+          queryKey: orpc.message.list.key({ input: { channelId: reply.channelId } }),
+        }),
+      ]);
+    },
+  });
+  return (
+    <>
+      {reply.latest && (
+        <p className="m-0 line-clamp-3 rounded-xl bg-hover px-3 py-2 text-sm text-muted [overflow-wrap:anywhere]">
+          {reply.latest.body}
+        </p>
+      )}
+      <Link
+        to="/portal/channels/$channelId"
+        params={{ channelId: reply.channelId }}
+        className="w-fit text-sm font-medium text-ink underline-offset-4 hover:underline"
+      >
+        View conversation
+      </Link>
+      <form
+        className="flex flex-col items-end gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const message = body.trim();
+          if (message && !send.isPending) {
+            send.mutate(message);
+          }
+        }}
+      >
+        <label htmlFor="portal-reply" className="self-start text-sm font-medium">
+          Reply to the team
+        </label>
+        <textarea
+          id="portal-reply"
+          className="control !h-auto w-full resize-y rounded-xl py-2"
+          rows={3}
+          value={body}
+          disabled={send.isPending}
+          maxLength={4000}
+          onChange={(event) => setBody(event.target.value)}
+        />
+        {send.isError && (
+          <p role="alert" className="m-0 self-start text-sm text-bad">
+            Couldn’t send your reply. Try again.
+          </p>
+        )}
+        {send.isSuccess && (
+          <p role="status" className="m-0 self-start text-sm text-muted">
+            Reply sent
+          </p>
+        )}
+        <button type="submit" className={actionButton} disabled={!body.trim() || send.isPending}>
+          {send.isPending ? "Sending…" : "Send reply"}
+        </button>
+      </form>
+    </>
+  );
 }

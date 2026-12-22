@@ -546,6 +546,7 @@ export function FormDialog({
   tone = "primary",
   children,
   busy = false,
+  wide = false,
 }: {
   title: string;
   sub?: ReactNode;
@@ -556,6 +557,7 @@ export function FormDialog({
   tone?: "primary" | "danger";
   children: ReactNode;
   busy?: boolean;
+  wide?: boolean;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
@@ -591,6 +593,7 @@ export function FormDialog({
       <form
         ref={form}
         className="bw-float bw-dialog"
+        data-wide={wide ? "" : undefined}
         aria-labelledby={titleId}
         onSubmit={(event) => void go(event)}
         onKeyDown={(event) => {

@@ -24,6 +24,9 @@ import { Route as AppThisWeekRouteImport } from './routes/_app/this-week'
 import { Route as AppUiRouteImport } from './routes/_app/ui'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as PortalIndexRouteImport } from './routes/portal/index'
+import { Route as PortalFilesRouteImport } from './routes/portal/files'
+import { Route as PortalMessagesRouteImport } from './routes/portal/messages'
+import { Route as PortalReviewsRouteImport } from './routes/portal/reviews'
 import { Route as SignInIndexRouteImport } from './routes/sign-in/index'
 import { Route as SignInLinkRouteImport } from './routes/sign-in/link'
 import { Route as AppChannelsIndexRouteImport } from './routes/_app/channels/index'
@@ -61,7 +64,9 @@ import { Route as ApiV1SplatRouteImport } from './routes/api/v1/$'
 import { Route as PortalApprovalsApprovalIdRouteImport } from './routes/portal/approvals/$approvalId'
 import { Route as PortalChannelsChannelIdRouteImport } from './routes/portal/channels/$channelId'
 import { Route as PortalDocumentsDocumentIdRouteImport } from './routes/portal/documents/$documentId'
+import { Route as PortalInvoicesIndexRouteImport } from './routes/portal/invoices/index'
 import { Route as PortalInvoicesInvoiceIdRouteImport } from './routes/portal/invoices/$invoiceId'
+import { Route as PortalProjectsIndexRouteImport } from './routes/portal/projects/index'
 import { Route as PortalProjectsProjectIdRouteImport } from './routes/portal/projects/$projectId'
 import { Route as PrintInvoicesInvoiceIdRouteImport } from './routes/print/invoices/$invoiceId'
 import { Route as PrintLinkTokenRouteImport } from './routes/print/link/$token'
@@ -144,6 +149,21 @@ const ApiHealthRoute = ApiHealthRouteImport.update({
 const PortalIndexRoute = PortalIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => PortalRoute,
+} as any)
+const PortalFilesRoute = PortalFilesRouteImport.update({
+  id: '/files',
+  path: '/files',
+  getParentRoute: () => PortalRoute,
+} as any)
+const PortalMessagesRoute = PortalMessagesRouteImport.update({
+  id: '/messages',
+  path: '/messages',
+  getParentRoute: () => PortalRoute,
+} as any)
+const PortalReviewsRoute = PortalReviewsRouteImport.update({
+  id: '/reviews',
+  path: '/reviews',
   getParentRoute: () => PortalRoute,
 } as any)
 const SignInIndexRoute = SignInIndexRouteImport.update({
@@ -333,9 +353,19 @@ const PortalDocumentsDocumentIdRoute =
     path: '/documents/$documentId',
     getParentRoute: () => PortalRoute,
   } as any)
+const PortalInvoicesIndexRoute = PortalInvoicesIndexRouteImport.update({
+  id: '/invoices/',
+  path: '/invoices/',
+  getParentRoute: () => PortalRoute,
+} as any)
 const PortalInvoicesInvoiceIdRoute = PortalInvoicesInvoiceIdRouteImport.update({
   id: '/invoices/$invoiceId',
   path: '/invoices/$invoiceId',
+  getParentRoute: () => PortalRoute,
+} as any)
+const PortalProjectsIndexRoute = PortalProjectsIndexRouteImport.update({
+  id: '/projects/',
+  path: '/projects/',
   getParentRoute: () => PortalRoute,
 } as any)
 const PortalProjectsProjectIdRoute = PortalProjectsProjectIdRouteImport.update({
@@ -399,6 +429,9 @@ export interface FileRoutesByFullPath {
   '/this-week': typeof AppThisWeekRoute
   '/ui': typeof AppUiRoute
   '/api/health': typeof ApiHealthRoute
+  '/portal/files': typeof PortalFilesRoute
+  '/portal/messages': typeof PortalMessagesRoute
+  '/portal/reviews': typeof PortalReviewsRoute
   '/sign-in/link': typeof SignInLinkRoute
   '/portal/': typeof PortalIndexRoute
   '/sign-in/': typeof SignInIndexRoute
@@ -442,6 +475,8 @@ export interface FileRoutesByFullPath {
   '/production/': typeof AppProductionIndexRoute
   '/projects/': typeof AppProjectsIndexRoute
   '/sales/': typeof AppSalesIndexRoute
+  '/portal/invoices/': typeof PortalInvoicesIndexRoute
+  '/portal/projects/': typeof PortalProjectsIndexRoute
   '/finance/invoices/$invoiceId': typeof AppFinanceInvoicesInvoiceIdRoute
   '/sales/leads/$leadId': typeof AppSalesLeadsLeadIdRoute
   '/api/documents/file/$token': typeof ApiDocumentsFileTokenRoute
@@ -460,6 +495,9 @@ export interface FileRoutesByTo {
   '/this-week': typeof AppThisWeekRoute
   '/ui': typeof AppUiRoute
   '/api/health': typeof ApiHealthRoute
+  '/portal/files': typeof PortalFilesRoute
+  '/portal/messages': typeof PortalMessagesRoute
+  '/portal/reviews': typeof PortalReviewsRoute
   '/sign-in/link': typeof SignInLinkRoute
   '/portal': typeof PortalIndexRoute
   '/sign-in': typeof SignInIndexRoute
@@ -503,6 +541,8 @@ export interface FileRoutesByTo {
   '/production': typeof AppProductionIndexRoute
   '/projects': typeof AppProjectsIndexRoute
   '/sales': typeof AppSalesIndexRoute
+  '/portal/invoices': typeof PortalInvoicesIndexRoute
+  '/portal/projects': typeof PortalProjectsIndexRoute
   '/finance/invoices/$invoiceId': typeof AppFinanceInvoicesInvoiceIdRoute
   '/sales/leads/$leadId': typeof AppSalesLeadsLeadIdRoute
   '/api/documents/file/$token': typeof ApiDocumentsFileTokenRoute
@@ -525,6 +565,9 @@ export interface FileRoutesById {
   '/_app/this-week': typeof AppThisWeekRoute
   '/_app/ui': typeof AppUiRoute
   '/api/health': typeof ApiHealthRoute
+  '/portal/files': typeof PortalFilesRoute
+  '/portal/messages': typeof PortalMessagesRoute
+  '/portal/reviews': typeof PortalReviewsRoute
   '/sign-in/link': typeof SignInLinkRoute
   '/portal/': typeof PortalIndexRoute
   '/sign-in/': typeof SignInIndexRoute
@@ -568,6 +611,8 @@ export interface FileRoutesById {
   '/_app/production/': typeof AppProductionIndexRoute
   '/_app/projects/': typeof AppProjectsIndexRoute
   '/_app/sales/': typeof AppSalesIndexRoute
+  '/portal/invoices/': typeof PortalInvoicesIndexRoute
+  '/portal/projects/': typeof PortalProjectsIndexRoute
   '/_app/finance/invoices/$invoiceId': typeof AppFinanceInvoicesInvoiceIdRoute
   '/_app/sales/leads/$leadId': typeof AppSalesLeadsLeadIdRoute
   '/api/documents/file/$token': typeof ApiDocumentsFileTokenRoute
@@ -590,6 +635,9 @@ export interface FileRouteTypes {
     | '/this-week'
     | '/ui'
     | '/api/health'
+    | '/portal/files'
+    | '/portal/messages'
+    | '/portal/reviews'
     | '/sign-in/link'
     | '/portal/'
     | '/sign-in/'
@@ -633,6 +681,8 @@ export interface FileRouteTypes {
     | '/production/'
     | '/projects/'
     | '/sales/'
+    | '/portal/invoices/'
+    | '/portal/projects/'
     | '/finance/invoices/$invoiceId'
     | '/sales/leads/$leadId'
     | '/api/documents/file/$token'
@@ -651,6 +701,9 @@ export interface FileRouteTypes {
     | '/this-week'
     | '/ui'
     | '/api/health'
+    | '/portal/files'
+    | '/portal/messages'
+    | '/portal/reviews'
     | '/sign-in/link'
     | '/portal'
     | '/sign-in'
@@ -694,6 +747,8 @@ export interface FileRouteTypes {
     | '/production'
     | '/projects'
     | '/sales'
+    | '/portal/invoices'
+    | '/portal/projects'
     | '/finance/invoices/$invoiceId'
     | '/sales/leads/$leadId'
     | '/api/documents/file/$token'
@@ -715,6 +770,9 @@ export interface FileRouteTypes {
     | '/_app/this-week'
     | '/_app/ui'
     | '/api/health'
+    | '/portal/files'
+    | '/portal/messages'
+    | '/portal/reviews'
     | '/sign-in/link'
     | '/portal/'
     | '/sign-in/'
@@ -758,6 +816,8 @@ export interface FileRouteTypes {
     | '/_app/production/'
     | '/_app/projects/'
     | '/_app/sales/'
+    | '/portal/invoices/'
+    | '/portal/projects/'
     | '/_app/finance/invoices/$invoiceId'
     | '/_app/sales/leads/$leadId'
     | '/api/documents/file/$token'
@@ -888,6 +948,27 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/portal/'
       preLoaderRoute: typeof PortalIndexRouteImport
+      parentRoute: typeof PortalRoute
+    }
+    '/portal/files': {
+      id: '/portal/files'
+      path: '/files'
+      fullPath: '/portal/files'
+      preLoaderRoute: typeof PortalFilesRouteImport
+      parentRoute: typeof PortalRoute
+    }
+    '/portal/messages': {
+      id: '/portal/messages'
+      path: '/messages'
+      fullPath: '/portal/messages'
+      preLoaderRoute: typeof PortalMessagesRouteImport
+      parentRoute: typeof PortalRoute
+    }
+    '/portal/reviews': {
+      id: '/portal/reviews'
+      path: '/reviews'
+      fullPath: '/portal/reviews'
+      preLoaderRoute: typeof PortalReviewsRouteImport
       parentRoute: typeof PortalRoute
     }
     '/sign-in/': {
@@ -1149,11 +1230,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PortalDocumentsDocumentIdRouteImport
       parentRoute: typeof PortalRoute
     }
+    '/portal/invoices/': {
+      id: '/portal/invoices/'
+      path: '/invoices'
+      fullPath: '/portal/invoices/'
+      preLoaderRoute: typeof PortalInvoicesIndexRouteImport
+      parentRoute: typeof PortalRoute
+    }
     '/portal/invoices/$invoiceId': {
       id: '/portal/invoices/$invoiceId'
       path: '/invoices/$invoiceId'
       fullPath: '/portal/invoices/$invoiceId'
       preLoaderRoute: typeof PortalInvoicesInvoiceIdRouteImport
+      parentRoute: typeof PortalRoute
+    }
+    '/portal/projects/': {
+      id: '/portal/projects/'
+      path: '/projects'
+      fullPath: '/portal/projects/'
+      preLoaderRoute: typeof PortalProjectsIndexRouteImport
       parentRoute: typeof PortalRoute
     }
     '/portal/projects/$projectId': {
@@ -1323,21 +1418,31 @@ const AppRouteChildren: AppRouteChildren = {
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 
 interface PortalRouteChildren {
+  PortalFilesRoute: typeof PortalFilesRoute
+  PortalMessagesRoute: typeof PortalMessagesRoute
+  PortalReviewsRoute: typeof PortalReviewsRoute
   PortalIndexRoute: typeof PortalIndexRoute
   PortalApprovalsApprovalIdRoute: typeof PortalApprovalsApprovalIdRoute
   PortalChannelsChannelIdRoute: typeof PortalChannelsChannelIdRoute
   PortalDocumentsDocumentIdRoute: typeof PortalDocumentsDocumentIdRoute
   PortalInvoicesInvoiceIdRoute: typeof PortalInvoicesInvoiceIdRoute
   PortalProjectsProjectIdRoute: typeof PortalProjectsProjectIdRoute
+  PortalInvoicesIndexRoute: typeof PortalInvoicesIndexRoute
+  PortalProjectsIndexRoute: typeof PortalProjectsIndexRoute
 }
 
 const PortalRouteChildren: PortalRouteChildren = {
+  PortalFilesRoute: PortalFilesRoute,
+  PortalMessagesRoute: PortalMessagesRoute,
+  PortalReviewsRoute: PortalReviewsRoute,
   PortalIndexRoute: PortalIndexRoute,
   PortalApprovalsApprovalIdRoute: PortalApprovalsApprovalIdRoute,
   PortalChannelsChannelIdRoute: PortalChannelsChannelIdRoute,
   PortalDocumentsDocumentIdRoute: PortalDocumentsDocumentIdRoute,
   PortalInvoicesInvoiceIdRoute: PortalInvoicesInvoiceIdRoute,
   PortalProjectsProjectIdRoute: PortalProjectsProjectIdRoute,
+  PortalInvoicesIndexRoute: PortalInvoicesIndexRoute,
+  PortalProjectsIndexRoute: PortalProjectsIndexRoute,
 }
 
 const PortalRouteWithChildren =
