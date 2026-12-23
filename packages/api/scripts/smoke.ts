@@ -451,13 +451,12 @@ assert(await teammateLive.opened, "the teammate's socket opened");
 assert(await waitFor(teammateLive.messages, '"ready"'), "the teammate's socket said ready");
 
 const requesterEmail = `smoke-approval-${Date.now()}@example.com`;
-const requesterInvite = await api.invitation.create({
+const requesterAt = Date.now();
+await api.invitation.create({
   email: requesterEmail,
   roleIds: [roleId("project_manager")],
 });
-const requester = apiFor(
-  await acceptAfterSignIn(requesterEmail, requesterInvite.id, workspace, "/inbox"),
-);
+const requester = apiFor(await acceptInvite(requesterEmail, requesterAt));
 const staffApproval = await requester.approval.request({
   title: "Review the new brief",
   approverId: inbox.membershipId,
