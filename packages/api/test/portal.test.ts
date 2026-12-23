@@ -693,6 +693,7 @@ describe("the access matrix for client members", () => {
         () => errorCode(api.project.removeMember({ projectId: f.px.id, membershipId: f.staff.id })),
       ],
       ["task.get", () => errorCode(api.task.get({ id: task }))],
+      ["task.eligiblePeople", () => errorCode(api.task.eligiblePeople({ taskId: task }))],
       ["task.create", () => errorCode(api.task.create({ title: "Mine" }))],
       ["task.setAssignees", () => errorCode(api.task.setAssignees({ id: task, assigneeIds: [] }))],
       ["task.claim", () => errorCode(api.task.claim({ id: task }))],
@@ -709,6 +710,7 @@ describe("the access matrix for client members", () => {
       ["channel.list", () => errorCode(api.channel.list())],
       ["channel.get", () => errorCode(api.channel.get({ id: f.xClient }))],
       ["channel.create", () => errorCode(api.channel.create({ name: "mine" }))],
+      ["channel.openDirect", () => errorCode(api.channel.openDirect({ memberIds: [f.ownerId] }))],
       ["channel.join", () => errorCode(api.channel.join({ id: general }))],
       ["channel.leave", () => errorCode(api.channel.leave({ id: general }))],
       [
@@ -817,6 +819,7 @@ describe("the access matrix for client members", () => {
       ["document.requestReview", () => errorCode(api.document.requestReview({ id: sent.id }))],
       ["document.review", () => errorCode(api.document.review({ id: sent.id, flag: "green" }))],
       ["document.comment", () => errorCode(api.document.comment({ id: sent.id, body: "Mine" }))],
+      ["document.remind", () => errorCode(api.document.remind({ id: sent.id }))],
       ["document.send", () => errorCode(api.document.send({ id: sent.id }))],
       ["document.withdraw", () => errorCode(api.document.withdraw({ id: sent.id }))],
       [

@@ -14,6 +14,9 @@ export function kindWords(channel: Pick<Channel, "kind" | "company" | "isPrivate
   if (channel.kind === "project") {
     return "Internal";
   }
+  if (channel.kind === "direct") {
+    return "Direct";
+  }
   return channel.isPrivate ? "Private" : "Public";
 }
 

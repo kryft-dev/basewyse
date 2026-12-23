@@ -12,6 +12,7 @@ import {
   message,
   messageAttachment,
   messageMention,
+  threadRead,
 } from "./chat.ts";
 import { commissionAttributionDecision, payRule } from "./commission.ts";
 import { contact } from "./contacts.ts";
@@ -21,6 +22,7 @@ import { invoiceCheckout, invoiceCheckoutRefund } from "./invoice-checkout.ts";
 import {
   document,
   documentComment,
+  documentReminder,
   documentEvent,
   documentSignature,
   documentSigner,
@@ -194,6 +196,7 @@ export const schema = {
   message,
   messageMention,
   messageAttachment,
+  threadRead,
   ledgerAccount,
   accountKind,
   journalEntry,
@@ -231,6 +234,7 @@ export const schema = {
   templateVersion,
   document,
   documentComment,
+  documentReminder,
   documentEvent,
   documentSignature,
   documentSigner,

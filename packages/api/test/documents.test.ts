@@ -6,8 +6,20 @@ import { eq, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
+import { claimDocumentReminder, deliverDocumentReminder } from "../src/document-reminders.ts";
+import type { DocumentReminderMail } from "../src/document-reminders.ts";
+import { expireDueDocument } from "../src/document-worker.ts";
+import { utcDay } from "../src/documents.ts";
 import { AGENT_HEADER } from "../src/index.ts";
-import { agency, clientFor, closeAll, database, errorCode } from "./harness.ts";
+import {
+  agency,
+  clientFor,
+  closeAll,
+  database,
+  errorCode,
+  events,
+  givePresets,
+} from "./harness.ts";
 
 afterAll(closeAll);
 
@@ -657,5 +669,184 @@ describe("documents and identity numbers", () => {
     expect((await owner.template.preview({ versionId: amendment.latestVersionId })).type).toBe(
       "application/pdf",
     );
+  }, 60_000);
+});
+
+describe("document follow-up", () => {
+  const worker = {
+    database,
+    realtime: {
+      publish: async (event: (typeof events)[number]) => {
+        events.push(event);
+      },
+    },
+  };
+
+  it("keeps field and page anchors and records views once per version and client", async () => {
+    const { owner, client, draft, nda } = await setUp();
+    const id = draft.id;
+    const field = await owner.document.comment({
+      id,
+      body: "Use the agreed purpose",
+      anchor: { kind: "field", fieldKey: "purpose" },
+    });
+    expect(field.anchor).toEqual({
+      kind: "field",
+      fieldKey: "purpose",
+      templateVersionId: nda.latestVersionId,
+    });
+    const first = await owner.document.send({ id });
+    const firstId = first.currentVersionId!;
+    const page = (number: number) =>
+      owner.document.comment({
+        id,
+        body: "Review this clause",
+        anchor: { kind: "page", versionId: firstId, page: number, quote: "Agreed purpose" },
+      });
+    const anchored = await page(1);
+    expect(await errorCode(page(10_000))).toBe("BAD_REQUEST");
+    await Promise.all([
+      client.api.portal.documents.get({ id }),
+      client.api.portal.documents.pdf({ id, versionId: firstId }),
+    ]);
+    await owner.document.withdraw({ id });
+    const second = await owner.document.send({ id });
+    await client.api.portal.documents.get({ id });
+    await client.api.portal.documents.pdf({ id, versionId: firstId });
+    const updated = await owner.document.get({ id });
+    expect(updated.comments.find((one) => one.id === anchored.id)?.anchor).toEqual({
+      kind: "page",
+      versionId: firstId,
+      page: 1,
+      quote: "Agreed purpose",
+    });
+    expect(
+      updated.events
+        .filter((one) => one.type === "viewed")
+        .map((one) => [one.memberId, one.detail.version]),
+    ).toEqual([
+      [client.id, firstId],
+      [client.id, second.currentVersionId],
+    ]);
+  }, 60_000);
+
+  it("reminds authorized pending signers and skips recipients whose permission was revoked", async () => {
+    const { owner, ws, client, viewer, other, draft, ownerHeaders } = await setUp();
+    const id = draft.id;
+    await owner.document.review({ id, flag: "red" });
+    expect(await errorCode(owner.document.remind({ id }))).toBe("CONFLICT");
+    expect(await errorCode(owner.document.send({ id }))).toBe("CONFLICT");
+    await owner.document.review({ id, flag: "green" });
+    await owner.document.send({ id });
+    const asAgent = new Headers(ownerHeaders);
+    asAgent.set(AGENT_HEADER, "reviewer");
+    expect(await errorCode(clientFor(asAgent).document.remind({ id }))).toBe("FORBIDDEN");
+    expect(await errorCode(viewer.api.document.remind({ id }))).toBe("FORBIDDEN");
+
+    const responses = await Promise.all([
+      owner.document.remind({ id }),
+      owner.document.remind({ id }),
+    ]);
+    expect(responses.map((one) => one.queued).toSorted((a, b) => a - b)).toEqual([0, 2]);
+    await givePresets(ws.id, client.id, ["client_viewer"]);
+    const deliveries: Array<DocumentReminderMail> = [];
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const reminder = await database.withWorkspace(ws.id, claimDocumentReminder);
+      expect(reminder).toBeDefined();
+      await database.withWorkspace(ws.id, (tx) =>
+        deliverDocumentReminder(tx, reminder, async (mail) => {
+          deliveries.push(mail);
+        }),
+      );
+    }
+    expect(deliveries.map((one) => one.to)).toEqual([(await owner.me()).user.email]);
+    expect(
+      deliveries.some((one) => [client.email, viewer.email, other.email].includes(one.to)),
+    ).toBe(false);
+    const history = (await owner.document.get({ id })).events.map((one) => one.type);
+    expect(history).toEqual(
+      expect.arrayContaining(["reminder_queued", "reminder_skipped", "reminder_sent"]),
+    );
+  }, 60_000);
+
+  it("recovers the committed last signature before expiring and keeps the locked evidence", async () => {
+    const { ws, owner, ownerId, draft } = await setUp();
+    const id = draft.id;
+    const expiresOn = utcDay();
+    const after = "9999-01-01";
+    await owner.document.update({ id, expiresOn });
+    await owner.document.setSigners({ id, signers: [{ side: "agency" }] });
+    const sent = await owner.document.send({ id });
+    const signedVersion = sent.versions[0];
+    // Simulate the signer process stopping after its signature committed, before sealing.
+    await database.withWorkspace(ws.id, (tx) =>
+      tx.insert(documentSignature).values({
+        workspaceId: ws.id,
+        documentId: id,
+        versionId: signedVersion.id,
+        signerId: sent.signersList[0].id,
+        sha256: signedVersion.sha256,
+        method: "agency",
+        membershipId: ownerId,
+        typedName: "Owner",
+        consent: true,
+      }),
+    );
+    expect(await errorCode(owner.document.expire({ id }))).toBe("CONFLICT");
+    await expireDueDocument(worker, ws.id, id, expiresOn);
+    expect((await owner.document.get({ id })).status).toBe("sent");
+    await Promise.all([
+      expireDueDocument(worker, ws.id, id, after),
+      expireDueDocument(worker, ws.id, id, after),
+    ]);
+    const sealed = await owner.document.get({ id });
+    expect(sealed.status).toBe("executed");
+    expect(sealed.versions.map((one) => one.kind)).toEqual(["executed", "rendered"]);
+    await expireDueDocument(worker, ws.id, id, after);
+    const expired = await owner.document.get({ id });
+    expect(expired.status).toBe("expired");
+    expect(expired.executedSha256).toBe(sealed.executedSha256);
+    expect(expired.signersList[0].signature?.typedName).toBe("Owner");
+    expect(expired.events.filter((one) => one.type === "expired")).toMatchObject([
+      { detail: { automatic: true, expiresOn } },
+    ]);
+    expect(sha(await (await owner.document.pdf({ id })).arrayBuffer())).toBe(sealed.executedSha256);
+  }, 60_000);
+
+  it("expires unsigned documents and signed scans without altering either PDF", async () => {
+    const { ws, owner, client, draft, nda, oro } = await setUp();
+    const id = draft.id;
+    const expiresOn = utcDay();
+    const after = "9999-01-01";
+    await owner.document.update({ id, expiresOn });
+    const sent = await owner.document.send({ id });
+    await expireDueDocument(worker, ws.id, id, after);
+    const unsigned = await owner.document.get({ id });
+    expect(unsigned.status).toBe("expired");
+    expect(unsigned.versions).toEqual(sent.versions);
+    expect(unsigned.versions[0].sha256).toBe(
+      sha(await (await client.api.portal.documents.pdf({ id })).arrayBuffer()),
+    );
+    expect(
+      await errorCode(client.api.portal.documents.sign({ id, consent: true, typedName: "Client" })),
+    ).toBe("FORBIDDEN");
+
+    const scan = await owner.document.create({
+      templateVersionId: nda.latestVersionId,
+      companyId: oro.id,
+    });
+    await owner.document.update({ id: scan.id, expiresOn });
+    const executed = await owner.document.uploadSigned({
+      id: scan.id,
+      file: await owner.document.pdf({ id }),
+    });
+    await expireDueDocument(worker, ws.id, scan.id, after);
+    const expired = await owner.document.get({ id: scan.id });
+    expect(expired).toMatchObject({ status: "expired", signers: { onPaper: true } });
+    expect(expired.executedSha256).toBe(executed.executedSha256);
+    expect(sha(await (await client.api.portal.documents.pdf({ id: scan.id })).arrayBuffer())).toBe(
+      executed.executedSha256,
+    );
+    expect(await errorCode(owner.document.remind({ id: scan.id }))).toBe("CONFLICT");
   }, 60_000);
 });

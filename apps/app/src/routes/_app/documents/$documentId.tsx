@@ -1,25 +1,25 @@
 import { ProgrammeField, useProgrammes } from "#/components/work/programmes.tsx";
-import { REVIEW_FLAGS } from "@basewyse/db/documents";
-import type { ReviewFlag } from "@basewyse/db/documents";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
-import { Textarea } from "@ui-sdk/react/textarea";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useRef, useState } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { LiveBadge } from "#/components/app-shell.tsx";
-import { ClientLink } from "#/components/client-link.tsx";
-import { formatDay } from "#/components/deals.tsx";
 import {
+  DocumentAuditTrail,
+  DocumentReferences,
+  DocumentReview,
+  DocumentViewHistory,
+} from "#/components/document-review.tsx";
+import {
+  DocumentCard,
   DocumentStatusPill,
   FieldsForm,
   formatWhen,
   fromDraft,
   Hash,
   kindLabel,
-  PdfFrame,
   ReviewFlagBadge,
   SignForm,
   toDraft,
@@ -29,9 +29,16 @@ import type { DraftValues } from "#/components/documents.tsx";
 import { FormDialog, TextField } from "#/components/finance/common.tsx";
 import { Icon } from "#/components/icons.tsx";
 import { SubmitButton } from "#/components/submit-button.tsx";
+import { readingVersion, VERSION_LABELS, viewHistory } from "#/lib/document-reading.ts";
+import type { DocumentPage as Page, DocumentVersion, PageAnchor } from "#/lib/document-reading.ts";
+import { useKeys } from "#/lib/keys/index.ts";
 import { client, orpc } from "#/lib/orpc.ts";
 import { can } from "#/lib/session.ts";
 import { Button } from "#/ui/button.tsx";
+import { Glyph } from "#/ui/icons.tsx";
+import { openPicker } from "#/ui/menu.tsx";
+import { Dock, PageHeader } from "#/ui/pane.tsx";
+import { Thread } from "#/ui/thread.tsx";
 import { toast } from "#/ui/toast.tsx";
 
 export const Route = createFileRoute("/_app/documents/$documentId")({
@@ -46,24 +53,154 @@ export const Route = createFileRoute("/_app/documents/$documentId")({
   errorComponent: DocumentMissing,
 });
 
-type Page = Awaited<ReturnType<typeof client.document.get>>;
-
 function DocumentPage() {
   const { documentId } = Route.useParams();
   const page = useQuery(orpc.document.get.queryOptions({ input: { id: documentId } }));
-  const link = useQuery({
-    ...orpc.document.link.queryOptions({ input: { id: documentId } }),
-    // A fresh link whenever the document changes, so the preview shows what it is now.
-    queryKey: ["document-link", documentId, page.data?.updatedAt.toISOString()],
-  });
-  if (!page.data) {
-    return null;
+  if (page.isError) {
+    return <DocumentMissing />;
   }
-  const doc = page.data;
-  const src = link.data ? `${link.data.path}?at=${doc.updatedAt.getTime()}` : undefined;
+  return page.data ? <DocumentWorkspace key={documentId} doc={page.data} /> : null;
+}
+
+function DocumentWorkspace({ doc }: { doc: Page }) {
+  const { me } = Route.useRouteContext();
+  const queryClient = useQueryClient();
+  const [reading, setReading] = useState<{ versionId?: string; page?: number; jump?: number }>({});
+  const [dialog, setDialog] = useState<"remind" | "expire" | null>(null);
+  const readerHeading = useRef<HTMLHeadingElement>(null);
+  const versionsButton = useRef<HTMLButtonElement>(null);
+  const closeVersions = useRef<(() => void) | null>(null);
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const commentInput = useRef<HTMLTextAreaElement>(null);
+  const version = readingVersion(doc, reading.versionId);
+  const currentVersion = readingVersion(doc);
+  const { url, pdf } = useReadingPdf(doc, version);
+  const draft =
+    !version && !!doc.templateVersionId && (doc.status === "draft" || doc.status === "in_review");
+  const viewUrl =
+    url && `${url}#pagemode=none&view=FitH${reading.page ? `&page=${reading.page}` : ""}`;
+  const history = viewHistory(doc.events);
+  const refresh = () => queryClient.invalidateQueries({ queryKey: orpc.document.key() });
+  useEffect(() => () => closeVersions.current?.(), []);
+  const showVersions = () => {
+    if (closeVersions.current) {
+      closeVersions.current();
+      return;
+    }
+    const anchor = versionsButton.current;
+    if (!anchor) {
+      return;
+    }
+    closeVersions.current = openPicker({
+      anchor,
+      title: "Document versions",
+      options: [
+        {
+          value: "current",
+          label: "Current reading",
+          hint: currentVersion ? `v${currentVersion.number}` : "Draft preview",
+        },
+        ...doc.versions.map((one) => ({
+          value: one.id,
+          label: `v${one.number} · ${VERSION_LABELS[one.kind]}`,
+          keywords: [one.fileName, one.sha256],
+        })),
+      ],
+      value: reading.versionId ?? "current",
+      onSelect: (value) => setReading(value === "current" ? {} : { versionId: value }),
+      onClose: () => {
+        closeVersions.current = null;
+        setVersionsOpen(false);
+      },
+    });
+    setVersionsOpen(true);
+  };
+  const openComment = () => commentInput.current?.focus();
+  const openPage = (anchor: PageAnchor) => {
+    setReading((previous) => ({
+      versionId: anchor.versionId,
+      page: anchor.page,
+      jump: (previous.jump ?? 0) + 1,
+    }));
+    readerHeading.current?.focus();
+  };
+  useKeys([
+    {
+      id: "document.remind",
+      keys: "r",
+      title: "Remind signers",
+      group: "Document",
+      subject: true,
+      enabled: doc.can.remind,
+      run: () => setDialog("remind"),
+    },
+    {
+      id: "document.versions",
+      keys: "v",
+      title: "Document versions",
+      group: "Document",
+      subject: true,
+      enabled: doc.versions.length > 0,
+      run: showVersions,
+    },
+    {
+      id: "document.comment",
+      keys: "m",
+      title: "Comment on document",
+      group: "Document",
+      subject: true,
+      enabled: doc.can.comment,
+      run: openComment,
+    },
+  ]);
 
   return (
     <>
+      <PageHeader
+        thread={
+          <Thread
+            steps={[
+              ...(doc.company
+                ? [
+                    {
+                      label: doc.company.name,
+                      icon: <Glyph name="client" />,
+                      href: can(me, "company.view.all") ? `/clients/${doc.company.id}` : undefined,
+                    },
+                  ]
+                : []),
+              ...(doc.deal
+                ? [
+                    {
+                      label: doc.deal.title,
+                      icon: <Glyph name="deal" />,
+                      href: can(me, "deal.view.all") ? `/deals/${doc.deal.id}` : undefined,
+                    },
+                  ]
+                : []),
+              { label: doc.title, icon: <Glyph name="document" /> },
+            ]}
+          />
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            {url ? (
+              <a className="bw-btn no-underline" href={url} download={pdf.data?.name}>
+                <Glyph name="arrowDown" size={14} /> Download PDF
+              </a>
+            ) : (
+              <Button icon="arrowDown" disabled>
+                Download PDF
+              </Button>
+            )}
+            {doc.can.remind && (
+              <Button icon="clock" keys="r" onClick={() => setDialog("remind")}>
+                Remind
+              </Button>
+            )}
+          </div>
+        }
+      />
       <Link
         to="/documents"
         className="btn btn-glass btn-small w-fit gap-1.5 pr-4 pl-3 text-ink no-underline"
@@ -72,61 +209,192 @@ function DocumentPage() {
         Documents
       </Link>
 
-      <header className="flex flex-wrap items-center gap-3">
-        <div className="flex min-w-0 flex-col gap-1">
-          <span className="text-sm font-semibold text-muted">
-            {kindLabel(doc.kind)}
-            {doc.company && (
-              <>
-                {" "}
-                · <ClientLink company={doc.company} />
-              </>
-            )}
-            {doc.programme && ` · ${doc.programme.name}`}
-            {doc.template && ` · ${doc.template.name} v${doc.template.version}`}
-          </span>
-          <h1 className="m-0 text-[34px] leading-tight font-bold tracking-[-0.03em] [overflow-wrap:anywhere]">
-            {doc.title}
-          </h1>
-        </div>
-        <div className="ml-1 flex items-center gap-3 self-end pb-1.5">
+      <header className="flex min-w-0 flex-col gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-semibold text-muted">{kindLabel(doc.kind)}</span>
           <DocumentStatusPill status={doc.status} />
           <ReviewFlagBadge flag={doc.review} />
+          <LiveBadge />
         </div>
-        <LiveBadge />
+        <h1 className="m-0 text-[34px] leading-tight font-bold tracking-[-0.03em] [overflow-wrap:anywhere]">
+          {doc.title}
+        </h1>
       </header>
 
-      <Actions doc={doc} />
+      <Actions doc={doc} onExpire={() => setDialog("expire")} />
 
-      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <div className="flex min-w-0 flex-col gap-5">
-          {doc.template && <FillForm key={doc.updatedAt.toISOString()} doc={doc} />}
-          {!doc.template && <StandaloneProgramme key={doc.updatedAt.toISOString()} doc={doc} />}
-          <Checklist doc={doc} />
-          <Signers key={`${doc.id}-${doc.can.edit}`} doc={doc} />
-          <Review doc={doc} />
-          <Trail doc={doc} />
-        </div>
-        <div className="flex min-w-0 flex-col gap-3 xl:sticky xl:top-4">
-          <div className="flex items-center gap-3 px-2">
-            <h2 className="m-0 mr-auto text-[20px] font-bold tracking-[-0.02em]">
-              {doc.status === "draft" || doc.status === "in_review" ? "Preview" : "PDF"}
-            </h2>
-            {src && (
-              <a href={src} target="_blank" rel="noreferrer" className="btn btn-glass btn-small">
-                Open
-              </a>
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(310px,0.62fr)]">
+        <div className="mx-auto flex w-full min-w-0 max-w-[760px] flex-col gap-5">
+          <DocumentCard
+            title={draft ? "Draft preview" : "PDF reader"}
+            headingRef={readerHeading}
+            aside={
+              <div className="flex flex-wrap items-center gap-2">
+                {doc.versions.length > 0 && (
+                  <Button
+                    ref={versionsButton}
+                    keys="v"
+                    icon="chevronDown"
+                    aria-haspopup="listbox"
+                    aria-expanded={versionsOpen}
+                    onClick={showVersions}
+                  >
+                    Versions
+                  </Button>
+                )}
+                {doc.can.comment && (
+                  <Button keys="m" icon="compose" onClick={openComment}>
+                    Comment
+                  </Button>
+                )}
+              </div>
+            }
+          >
+            {version && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
+                <span role="status" className="font-semibold text-ink">
+                  v{version.number} · {VERSION_LABELS[version.kind]}
+                  {reading.page && ` · Page ${reading.page}`}
+                </span>
+                <span className="[overflow-wrap:anywhere]">{version.fileName}</span>
+                <Hash value={version.sha256} />
+              </div>
             )}
-          </div>
-          <PdfFrame path={src} title={`${doc.title} PDF`} />
+            <div className="flex flex-col gap-2">
+              {viewUrl ? (
+                <>
+                  <a
+                    className="bw-btn w-fit no-underline"
+                    href={viewUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Open PDF
+                  </a>
+                  <iframe
+                    key={`${viewUrl}-${reading.jump ?? 0}`}
+                    title={`${doc.title} PDF`}
+                    src={viewUrl}
+                    referrerPolicy="no-referrer"
+                    className="h-[min(68vh,760px)] min-h-[360px] w-full rounded-[20px] border-0 bg-white"
+                  />
+                </>
+              ) : pdf.isError ? (
+                <div className="flex min-h-32 flex-col items-start justify-center gap-2">
+                  <p role="alert" className="m-0 text-sm whitespace-pre-wrap text-muted">
+                    {pdf.error instanceof Error ? pdf.error.message : "Couldn’t open the PDF."}
+                  </p>
+                  <Button onClick={() => void pdf.refetch()}>Try again</Button>
+                </div>
+              ) : (
+                <p
+                  role="status"
+                  className="m-0 grid min-h-32 place-items-center text-sm text-muted"
+                >
+                  Loading PDF…
+                </p>
+              )}
+            </div>
+          </DocumentCard>
+          <DocumentReview
+            doc={doc}
+            version={version}
+            readingPage={reading.page}
+            inputRef={commentInput}
+            onOpenPage={openPage}
+          />
+          {doc.template && <FillForm key={doc.updatedAt.toISOString()} doc={doc} />}
+          {!doc.template && <UploadedSettings key={doc.updatedAt.toISOString()} doc={doc} />}
+          <Checklist doc={doc} />
         </div>
+        <aside aria-label="Document details" className="flex min-w-0 flex-col gap-5">
+          <Signers key={`${doc.id}-${doc.can.edit}`} doc={doc} history={history} />
+          <DocumentReferences doc={doc} />
+          <DocumentViewHistory doc={doc} history={history} />
+          <DocumentAuditTrail doc={doc} />
+        </aside>
       </div>
+
+      <Dock
+        items={[
+          ...(doc.can.remind ? [{ keys: "r", label: "remind", ids: ["document.remind"] }] : []),
+          ...(doc.versions.length > 0
+            ? [{ keys: "v", label: "versions", ids: ["document.versions"] }]
+            : []),
+          ...(doc.can.comment ? [{ keys: "m", label: "comment", ids: ["document.comment"] }] : []),
+          { keys: "mod+k", label: "everything", ids: ["command.open"] },
+        ]}
+      />
+
+      {dialog === "remind" && doc.can.remind && (
+        <FormDialog
+          title="Remind signers?"
+          sub="Send a signing reminder to eligible people who still need to sign."
+          submit="Queue reminders"
+          onClose={() => setDialog(null)}
+          onSubmit={async () => {
+            const { queued } = await client.document.remind({ id: doc.id });
+            toast(
+              queued
+                ? `${queued} signing ${queued === 1 ? "reminder" : "reminders"} queued`
+                : "No new reminders were queued today",
+            );
+            setDialog(null);
+            await refresh();
+            return null;
+          }}
+        />
+      )}
+      {dialog === "expire" && doc.can.expire && (
+        <FormDialog
+          title="Expire this document?"
+          sub="This ends signing. The document, signatures and audit trail will stay available."
+          submit="Expire document"
+          tone="danger"
+          onClose={() => setDialog(null)}
+          onSubmit={async () => {
+            await client.document.expire({ id: doc.id });
+            toast("Document expired");
+            setDialog(null);
+            await refresh();
+            return null;
+          }}
+        />
+      )}
     </>
   );
 }
 
+function useReadingPdf(doc: Page, version: DocumentVersion | undefined) {
+  const pdf = useQuery({
+    queryKey: [
+      "document-pdf",
+      doc.id,
+      version?.id ?? "draft",
+      version ? null : doc.updatedAt.toISOString(),
+    ],
+    queryFn: () => client.document.pdf({ id: doc.id, versionId: version?.id }),
+    staleTime: version ? "static" : Infinity,
+    gcTime: 0,
+    retry: false,
+  });
+  const file = pdf.isError ? undefined : pdf.data;
+  const [source, setSource] = useState<{ file: File; url: string }>();
+  useEffect(() => {
+    if (!file) {
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    // The object URL belongs to this effect so a change or unmount can revoke it.
+    // oxlint-disable-next-line react/set-state-in-effect
+    setSource({ file, url });
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+  return { pdf, url: source?.file === file ? source?.url : undefined };
+}
+
 /** What can be done with it now, by the caller's permissions and its status. */
-function Actions({ doc }: { doc: Page }) {
+function Actions({ doc, onExpire }: { doc: Page; onExpire: () => void }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [mode, setMode] = useState<null | "sign" | "void">(null);
@@ -231,6 +499,7 @@ function Actions({ doc }: { doc: Page }) {
             Void
           </button>
         )}
+        {doc.can.expire && <Button onClick={onExpire}>Expire</Button>}
         {doc.can.remove && (
           <ActionButton
             className="btn btn-glass"
@@ -288,13 +557,6 @@ function Actions({ doc }: { doc: Page }) {
           {error}
         </p>
       )}
-      {doc.status === "executed" && doc.executedSha256 && (
-        <p className="m-0 flex flex-wrap items-center gap-2 text-[14px] text-muted">
-          <Icon name="check" size={15} color="#1E7A4F" />
-          Executed {doc.executedAt && formatWhen(doc.executedAt)} and locked. SHA-256{" "}
-          <Hash value={doc.executedSha256} />
-        </p>
-      )}
       {doc.status === "void" && doc.voidReason && (
         <p className="m-0 text-[14px] text-muted">Voided: {doc.voidReason}</p>
       )}
@@ -342,64 +604,63 @@ function VoidForm({
   );
 }
 
-function Card({
-  title,
-  children,
-  aside,
-}: {
-  title: string;
-  children: ReactNode;
-  aside?: ReactNode;
-}) {
-  return (
-    <section aria-label={title} className="glass glass-card flex flex-col gap-4 p-6">
-      <div className="flex flex-wrap items-center gap-3">
-        <h2 className="m-0 mr-auto text-[20px] font-bold tracking-[-0.02em]">{title}</h2>
-        {aside}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function StandaloneProgramme({ doc }: { doc: Page }) {
+function UploadedSettings({ doc }: { doc: Page }) {
   const queryClient = useQueryClient();
   const programmes = useProgrammes(doc.can.edit && !doc.project ? doc.company?.id : null);
-  const [selection, setSelection] = useState(doc.programmeId);
+  const [programmeId, setProgrammeId] = useState(doc.programmeId);
+  const [expiresOn, setExpiresOn] = useState(doc.expiresOn ?? "");
   const [error, setError] = useState<string | null>(null);
-  if (!doc.can.edit || doc.project || !programmes.data?.programmes.length) {
+  if (!doc.can.edit) {
     return null;
   }
   return (
-    <Card title="Programme">
-      <ProgrammeField
-        programmes={programmes.data.programmes}
-        value={selection}
-        onChange={setSelection}
-      />
-      {error && (
-        <p role="alert" className="field-error m-0">
-          {error}
-        </p>
-      )}
-      <div className="flex justify-end">
-        <SubmitButton
-          disabled={selection === doc.programmeId}
-          className="btn btn-glass"
-          onSubmit={async () => {
-            setError(null);
-            try {
-              await client.document.update({ id: doc.id, programmeId: selection });
-              await queryClient.invalidateQueries();
-            } catch (error_) {
-              setError(error_ instanceof Error ? error_.message : "Could not save the programme.");
-            }
-          }}
-        >
-          Save programme
-        </SubmitButton>
-      </div>
-    </Card>
+    <DocumentCard title="Document settings">
+      <form className="flex flex-col gap-3" onSubmit={(event) => event.preventDefault()}>
+        <TextField
+          label="Expires at end of day UTC (optional)"
+          type="date"
+          value={expiresOn}
+          onChange={setExpiresOn}
+        />
+        {!doc.project && !!programmes.data?.programmes.length && (
+          <ProgrammeField
+            programmes={programmes.data.programmes}
+            value={programmeId}
+            onChange={setProgrammeId}
+          />
+        )}
+        {error && (
+          <p role="alert" className="field-error m-0">
+            {error}
+          </p>
+        )}
+        <div className="flex justify-end">
+          <SubmitButton
+            disabled={programmeId === doc.programmeId && expiresOn === (doc.expiresOn ?? "")}
+            className="btn btn-glass"
+            onSubmit={async () => {
+              setError(null);
+              try {
+                await client.document.update({
+                  id: doc.id,
+                  programmeId: programmeId === doc.programmeId ? undefined : programmeId,
+                  expiresOn: expiresOn === (doc.expiresOn ?? "") ? undefined : expiresOn || null,
+                });
+                await queryClient.invalidateQueries();
+              } catch (error_) {
+                setError(
+                  error_ instanceof Error
+                    ? error_.message
+                    : "Could not save the document settings.",
+                );
+              }
+            }}
+          >
+            Save settings
+          </SubmitButton>
+        </div>
+      </form>
+    </DocumentCard>
   );
 }
 
@@ -417,7 +678,7 @@ function FillForm({ doc }: { doc: Page }) {
   const [programmeId, setProgrammeId] = useState(doc.programmeId);
 
   return (
-    <Card
+    <DocumentCard
       title="Fill in"
       aside={
         !editable && <span className="text-[13px] text-muted">Withdraw it to change anything.</span>
@@ -445,7 +706,7 @@ function FillForm({ doc }: { doc: Page }) {
           />
         </Field>
         <Field>
-          <FieldLabel className="label">Expires (optional)</FieldLabel>
+          <FieldLabel className="label">Expires at end of day UTC (optional)</FieldLabel>
           <Input
             type="date"
             disabled={!editable}
@@ -516,7 +777,7 @@ function FillForm({ doc }: { doc: Page }) {
           </SubmitButton>
         </div>
       )}
-    </Card>
+    </DocumentCard>
   );
 }
 
@@ -526,7 +787,7 @@ function Checklist({ doc }: { doc: Page }) {
     return null;
   }
   return (
-    <Card title="Country checklist">
+    <DocumentCard title="Country checklist">
       <ul className="m-0 flex list-none flex-col gap-3 p-0">
         {doc.checklist.map((one) => (
           <li key={`${one.partyId}-${one.key}`} className="flex items-start gap-3">
@@ -560,16 +821,20 @@ function Checklist({ doc }: { doc: Page }) {
       <p className="m-0 text-[12px] text-muted">
         A starter checklist, not legal advice. Check with a lawyer in the party’s country.
       </p>
-    </Card>
+    </DocumentCard>
   );
 }
 
-function Signers({ doc }: { doc: Page }) {
+function Signers({ doc, history }: { doc: Page; history: ReturnType<typeof viewHistory> }) {
   const { me } = Route.useRouteContext();
   const [editing, setEditing] = useState(false);
+  const waiting = doc.status === "sent" || doc.status === "partly_signed";
+  const { signed, total, onPaper } = doc.signers;
+  const empty = total === 0 ? "No signers listed." : `${signed} of ${total} signed`;
+  const progress = onPaper ? "Signed on paper" : empty;
   return (
-    <Card
-      title="Who signs"
+    <DocumentCard
+      title="Signer progress"
       aside={
         doc.can.edit && (
           <Button tone="quiet" icon="people" onClick={() => setEditing(true)}>
@@ -578,42 +843,73 @@ function Signers({ doc }: { doc: Page }) {
         )
       }
     >
-      <ul className="m-0 flex list-none flex-col gap-0 p-0">
-        {doc.signersList.map((one, index) => (
-          <li
-            key={one.id}
-            className={`flex flex-wrap items-center gap-3 py-3 ${index === 0 ? "" : "border-t border-line"}`}
-          >
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="text-[15px] font-semibold">
-                {one.name ||
-                  (one.side === "agency" ? "Someone who signs for the agency" : "Their signatory")}
-              </span>
-              <span className="text-[13px] text-muted">
-                {one.side === "agency"
-                  ? "For the agency"
-                  : `For ${doc.parties.find((party) => party.id === one.companyId)?.name ?? "the party"}`}
-                {one.title && ` · ${one.title}`}
-                {one.side === "party" && one.companyId !== doc.company?.id && " · Paper only"}
-              </span>
-            </span>
-            {one.signature ? (
-              <span className="flex flex-col items-end text-right text-[13px]">
-                <span className="font-serif text-[16px] italic">{one.signature.typedName}</span>
-                <span className="text-muted">
-                  {one.signature.method === "scan" ? "On paper" : "Signed"}{" "}
-                  {formatWhen(one.signature.signedAt)}
-                  {one.signature.ip && ` · ${one.signature.ip}`}
+      <div
+        className={`w-fit rounded-full px-3 py-1 text-sm font-semibold ${onPaper || (total > 0 && signed === total) ? "bg-good-soft text-ink" : waiting ? "bg-wait-soft text-wait-ink" : "bg-glass-hover text-muted"}`}
+      >
+        {progress}
+      </div>
+      {doc.signersList.length > 0 && (
+        <ol className="m-0 flex list-none flex-col gap-2 p-0">
+          {doc.signersList.map((one, index) => {
+            const views = one.membershipId
+              ? history.filter((event) => event.memberId === one.membershipId)
+              : [];
+            const latest = views.at(-1);
+            return (
+              <li
+                key={one.id}
+                className={`flex min-w-0 items-start gap-3 rounded-[18px] p-3 ${one.signature || onPaper ? "bg-good-soft" : waiting ? "bg-wait-soft" : "bg-glass-hover"}`}
+              >
+                <span
+                  className="grid size-6 flex-none place-items-center rounded-full bg-glass-strong text-xs font-semibold tabular-nums text-muted"
+                  aria-hidden="true"
+                >
+                  {one.signature || onPaper ? <Glyph name="check" size={14} /> : index + 1}
                 </span>
-              </span>
-            ) : (
-              <span className="text-[13px] text-muted">
-                {doc.status === "sent" || doc.status === "partly_signed" ? "Waiting" : "Not yet"}
-              </span>
-            )}
-          </li>
-        ))}
-      </ul>
+                <div className="flex min-w-0 flex-1 flex-col gap-1 [overflow-wrap:anywhere]">
+                  <span className="text-[15px] font-semibold">
+                    {one.name || (one.side === "agency" ? "Agency signatory" : "Party signatory")}
+                  </span>
+                  <span className="text-[13px] text-muted">
+                    {one.side === "agency"
+                      ? "For the agency"
+                      : `For ${doc.parties.find((party) => party.id === one.companyId)?.name ?? "the party"}`}
+                    {one.title && ` · ${one.title}`}
+                    {one.side === "party" && one.companyId !== doc.company?.id && " · Paper only"}
+                  </span>
+                  {one.signature ? (
+                    <div className="flex flex-col text-[13px] text-muted">
+                      <span className="font-serif text-[17px] text-ink italic">
+                        {one.signature.typedName}
+                      </span>
+                      <span>
+                        {one.signature.method === "scan" ? "Signed on paper" : "Signed"}{" "}
+                        <time dateTime={one.signature.signedAt.toISOString()}>
+                          {formatWhen(one.signature.signedAt)}
+                        </time>
+                        {one.signature.ip && ` · ${one.signature.ip}`}
+                      </span>
+                    </div>
+                  ) : (
+                    <span className="text-[13px] font-medium text-muted">
+                      {onPaper ? "See signed scan" : waiting ? "Waiting for signature" : "Unsigned"}
+                    </span>
+                  )}
+                  {latest && (
+                    <span className="text-[13px] text-muted">
+                      {views.length === 1 ? "1 version opened" : `${views.length} versions opened`}{" "}
+                      · Last opened{" "}
+                      <time dateTime={latest.createdAt.toISOString()}>
+                        {formatWhen(latest.createdAt)}
+                      </time>
+                    </span>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      )}
       {doc.can.edit && editing && (
         <EditSigners
           doc={doc}
@@ -621,7 +917,7 @@ function Signers({ doc }: { doc: Page }) {
           onClose={() => setEditing(false)}
         />
       )}
-    </Card>
+    </DocumentCard>
   );
 }
 
@@ -848,159 +1144,6 @@ function SignerContactChoice({
         </span>
       )}
     </label>
-  );
-}
-
-/** The review flag, set by a person, and the comments, which an AI agent may write. */
-function Review({ doc }: { doc: Page }) {
-  const queryClient = useQueryClient();
-  const [body, setBody] = useState("");
-  const [flag, setFlag] = useState<ReviewFlag | "">("");
-  return (
-    <Card
-      title="Review"
-      aside={
-        doc.review && (
-          <span className="text-[13px] text-muted">
-            <ReviewFlagBadge flag={doc.review} />
-            {doc.reviewedBy && ` by ${doc.reviewedBy}`}
-          </span>
-        )
-      }
-    >
-      {doc.comments.length === 0 ? (
-        <p className="m-0 text-[15px] text-muted">No comments yet.</p>
-      ) : (
-        <ul className="m-0 flex list-none flex-col gap-3 p-0">
-          {doc.comments.map((one) => (
-            <li key={one.id} className="rounded-[20px] bg-[rgb(255_255_255/0.6)] px-4 py-3">
-              <span className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
-                <span className="font-semibold text-ink">{one.author}</span>
-                {one.byAgent && (
-                  <span className="rounded-full bg-[rgb(20_20_22/0.07)] px-2 py-0.5 text-[11px] font-semibold">
-                    AI agent
-                  </span>
-                )}
-                <ReviewFlagBadge flag={one.flag} />
-                <span>{formatWhen(one.createdAt)}</span>
-              </span>
-              <p className="mt-1 mb-0 text-[15px] whitespace-pre-wrap">{one.body}</p>
-            </li>
-          ))}
-        </ul>
-      )}
-      {(doc.can.review || doc.can.edit) && (
-        <form className="flex flex-col gap-3" onSubmit={(event) => event.preventDefault()}>
-          <Textarea
-            aria-label="Comment"
-            rows={3}
-            value={body}
-            onValueChange={(next) => setBody(next)}
-            placeholder="What should change before it goes out?"
-            className="control !h-auto min-h-[88px] resize-y py-3"
-          />
-          <div className="flex flex-wrap items-center gap-2">
-            {doc.can.review &&
-              REVIEW_FLAGS.map((one) => (
-                <button
-                  key={one}
-                  type="button"
-                  aria-pressed={flag === one}
-                  onClick={() => setFlag(flag === one ? "" : one)}
-                  className={`btn btn-small capitalize ${flag === one ? "btn-ink" : "btn-glass"}`}
-                >
-                  {one}
-                </button>
-              ))}
-            <span className="flex-1" />
-            <SubmitButton
-              className="btn btn-ink btn-small"
-              disabled={!body.trim() && !flag}
-              onSubmit={async () => {
-                if (flag && doc.can.review) {
-                  await client.document.review({
-                    id: doc.id,
-                    flag,
-                    comment: body.trim() || undefined,
-                  });
-                } else {
-                  await client.document.comment({ id: doc.id, body: body.trim() });
-                }
-                setBody("");
-                setFlag("");
-                await queryClient.invalidateQueries();
-              }}
-            >
-              {flag ? "Flag it" : "Comment"}
-            </SubmitButton>
-          </div>
-        </form>
-      )}
-    </Card>
-  );
-}
-
-const EVENT_WORDS = {
-  created: "Drafted",
-  changed: "Changed",
-  review_requested: "Sent for review",
-  reviewed: "Reviewed",
-  sent: "Sent for signing",
-  withdrawn: "Withdrawn to draft",
-  viewed: "Opened in the portal",
-  signed: "Signed",
-  executed: "Executed and locked",
-  superseded: "Superseded",
-  voided: "Voided",
-  expired: "Expired",
-};
-
-const eventWord = (type: string) =>
-  Object.entries(EVENT_WORDS).find(([key]) => key === type)?.[1] ?? type;
-
-/** The legal audit trail and the frozen versions with their hashes. */
-function Trail({ doc }: { doc: Page }) {
-  return (
-    <Card title="History">
-      {doc.versions.length > 0 && (
-        <div className="flex flex-col gap-2">
-          <span className="label">Versions</span>
-          <ul className="m-0 flex list-none flex-col gap-2 p-0">
-            {doc.versions.map((one) => (
-              <li key={one.id} className="flex flex-wrap items-center gap-2 text-[14px]">
-                <span className="font-semibold tabular-nums">v{one.number}</span>
-                <span className="text-muted">
-                  {
-                    {
-                      rendered: "Sent for signing",
-                      uploaded: "Uploaded",
-                      signed_scan: "Signed scan",
-                      executed: "Executed",
-                    }[one.kind]
-                  }
-                </span>
-                <span className="truncate text-muted">{one.fileName}</span>
-                <Hash value={one.sha256} />
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      <ol className="m-0 flex list-none flex-col gap-2 p-0">
-        {doc.events.map((one) => (
-          <li key={one.id} className="flex flex-wrap items-baseline gap-x-2 text-[14px]">
-            <span className="font-semibold">{eventWord(one.type)}</span>
-            <span className="text-muted">
-              {one.by ?? "Basewyse"} · {formatWhen(one.createdAt)}
-              {one.ip && ` · ${one.ip}`}
-            </span>
-          </li>
-        ))}
-      </ol>
-      {doc.expiresOn && (
-        <p className="m-0 text-[13px] text-muted">Expires {formatDay(doc.expiresOn)}</p>
-      )}
-    </Card>
   );
 }
 

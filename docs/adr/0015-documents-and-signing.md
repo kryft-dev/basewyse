@@ -23,6 +23,8 @@ A document is a template version bound to parties, with filled fields, links to 
 
 Each document gets a green, yellow or red review flag before it goes out (`document.review`); red stops sending. Comments may be written by an AI agent and are marked as such; only a person sets the flag.
 
+The reading view keeps review comments beside the document. A comment can refer to a field on a specific template version or a page on a frozen PDF version. Anchors stay with the comment when a newer version is sent. Portal members' first view of each version goes on the audit trail.
+
 Country rules are data (`packages/db/src/countries.ts`): a starter pack for the UK, the EEA, the US and Pakistan, each saying which add-ons a document with a party there needs (a DPA when processing personal data, the UK IDTA or EU SCCs when personal data leaves for a country without adequacy) and which personal details belong only in the restricted field. A document shows each party's add-ons as a checklist, ticked when the party has a document from a template with the add-on's key. It is marked everywhere as not legal advice.
 
 ## Signing and the lock
@@ -34,6 +36,8 @@ Country rules are data (`packages/db/src/countries.ts`): a starter pack for the 
 - **Who signs.** A client member with `portal.documents.sign` signs for their own company, on a line assigned to them or open to a permitted signer. A team member with `document.sign_on_behalf` signs on an agency line assigned to them or open to a permitted signer. The CEO preset grants this permission independently of workspace ownership, and owners can also sign. See [ADR 0014](0014-roles-and-permissions.md#ceo-signing-permission) for the upgrade of existing CEO roles. Requests from an AI agent are refused in code (`refuseAgent`): a request carrying the `Basewyse-Agent` header, or one ee/'s per-agent tokens identify through `extendAccess({ identifyAgent })`. Agents never sign or send.
 - **Executing.** When the last signer signs, the server, as its own work and holding the document's row, makes the executed PDF: the signed version's pages, untouched, followed by a signing record (who, for whom, how, when, from where, and the hash signed). It stores that as a version, sets `executed_sha256`, and the document is locked: the trigger lets it change only to superseded or expired. A signed scan of a paper signature (`document.uploadSigned`, also `document.sign_on_behalf`) is executed as it is. Executing supersedes the document it replaces and, if it says so (SOWs and contracts on a deal do by default), wins its deal. The manual win stays for `deal.win`.
 - **Opening a PDF** checks it against its hash first; a mismatch is never handed out.
+- **Following up.** A person with `document.send` can remind pending signers. The worker checks each recipient's live membership, access, signing permission and unsigned line before sending. There is one reminder per recipient and PDF version per UTC day.
+- **Expiry.** A document remains open through its expiry date in UTC. The worker expires documents awaiting signatures and executed documents, including scans. It takes the same row lock as signing, seals a version whose last signature already committed, and keeps all versions, audit events and signatures.
 
 ## Records
 
@@ -45,4 +49,4 @@ A proposal is a document made from a deal, prefilled from it. It becomes the SOW
 
 ## Not yet
 
-Distribution packs and playbooks, an in-app template editor that writes Typst, automatic expiry, and per-workspace country rules.
+Distribution packs and playbooks, an in-app template editor that writes Typst, and per-workspace country rules.

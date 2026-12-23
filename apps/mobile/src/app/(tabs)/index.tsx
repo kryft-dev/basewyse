@@ -4,12 +4,16 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-nati
 
 import { Button } from "@/components/button";
 import { Glass } from "@/components/glass";
+import { InboxActionRow } from "@/components/inbox-action-row";
 import { Screen } from "@/components/screen";
 import { TaskRow, when } from "@/components/task-row";
 import { channelTitle } from "@/lib/chat";
 import { formatDay, formatMoney } from "@/lib/deals";
 import { formatAmount, invoiceLabel } from "@/lib/money";
 import { useInbox } from "@/lib/inbox";
+import { inboxActionGroups, messageParams } from "@/lib/inbox-actions";
+import { describeError } from "@/lib/api";
+import { useSession } from "@/lib/session";
 import { shadow, themed, usePalette } from "@/lib/theme";
 
 const socketWords = { live: "Live", connecting: "Connecting", offline: "Reconnecting" } as const;
@@ -19,20 +23,29 @@ export default function Inbox() {
   const styles = useStyles();
   const colors = usePalette();
   const inbox = useInbox();
+  const { can } = useSession();
   const [view, setView] = useState<"needs-you" | "waiting">("needs-you");
+  const [error, setError] = useState<string | null>(null);
   const list = view === "needs-you" ? inbox.items : inbox.waitingOnOthers;
   const mentions = view === "needs-you" ? inbox.mentions : [];
   const invoices = view === "needs-you" ? inbox.invoices : [];
   const deals = view === "needs-you" ? inbox.deals : [];
   const briefs = view === "needs-you" ? inbox.briefs : [];
   const reviews = view === "needs-you" ? inbox.reviews : [];
+  const actions = view === "needs-you" && inbox.loaded ? inboxActionGroups(inbox) : [];
+  const snoozed = view === "needs-you" && inbox.loaded ? inbox.snoozed : [];
+
+  function restore(key: string) {
+    setError(null);
+    void inbox.restore(key).catch((error_: unknown) => setError(describeError(error_)));
+  }
 
   return (
     <Screen title="Inbox" refreshing={inbox.refreshing} onRefresh={() => void inbox.refresh()}>
       <View style={styles.bar}>
         <Glass radius={20} style={styles.segments}>
           <Segment
-            label={`Needs you · ${inbox.items.length + inbox.mentions.length + inbox.invoices.length + inbox.deals.length + inbox.briefs.length + inbox.reviews.length}`}
+            label={`Needs you · ${inbox.loaded ? inbox.needsCount : "…"}`}
             selected={view === "needs-you"}
             onPress={() => setView("needs-you")}
           />
@@ -55,7 +68,26 @@ export default function Inbox() {
         ) : null}
       </View>
 
-      {inbox.error ? <Text style={styles.error}>{inbox.error}</Text> : null}
+      {inbox.error || error ? (
+        <Text style={styles.error} accessibilityLiveRegion="polite">
+          {error || inbox.error}
+        </Text>
+      ) : null}
+
+      {actions.map(({ label, entries }) =>
+        entries.length > 0 ? (
+          <View key={label} style={styles.group}>
+            <Text style={styles.groupTitle} accessibilityRole="header">
+              {label} · {entries.length}
+            </Text>
+            <Glass radius={28} style={styles.list}>
+              {entries.map((entry, index) => (
+                <InboxActionRow key={entry.key} entry={entry} first={index === 0} />
+              ))}
+            </Glass>
+          </View>
+        ) : null,
+      )}
 
       {invoices.length > 0 ? (
         <View style={styles.group}>
@@ -189,7 +221,7 @@ export default function Inbox() {
                 accessibilityRole="link"
                 accessibilityLabel={`${mention.author.name} mentioned you in ${channelTitle(mention.channel)}: ${mention.excerpt}`}
                 onPress={() =>
-                  router.push({ pathname: "/channels/[id]", params: { id: mention.channel.id } })
+                  router.push({ pathname: "/channels/[id]", params: messageParams(mention) })
                 }
                 style={({ pressed }) => [
                   styles.mention,
@@ -221,28 +253,25 @@ export default function Inbox() {
           <ActivityIndicator color={colors.accent} />
         </Glass>
       ) : list.length === 0 ? (
-        view === "needs-you" ? (
+        view === "needs-you" && inbox.needsCount === 0 ? (
           <Glass radius={28} style={styles.empty}>
-            <Text style={styles.emptyTitle}>
-              {mentions.length + invoices.length + deals.length + briefs.length > 0
-                ? "No tasks need you"
-                : "Nothing needs you"}
-            </Text>
-            <Text style={styles.emptyText}>Tasks put on you land here, as they happen.</Text>
-            <Button
-              label="Add a task"
-              onPress={() => router.push("/new-task")}
-              style={styles.emptyButton}
-            />
+            <Text style={styles.emptyTitle}>Nothing needs you</Text>
+            {can("task.manage.own") ? (
+              <Button
+                label="Add a task"
+                onPress={() => router.push("/new-task")}
+                style={styles.emptyButton}
+              />
+            ) : null}
           </Glass>
-        ) : (
+        ) : view === "waiting" ? (
           <Glass radius={28} style={styles.empty}>
             <Text style={styles.emptyTitle}>Nothing is waiting on others</Text>
             <Text style={styles.emptyText}>
               Tasks you put on other people show up here until they are done.
             </Text>
           </Glass>
-        )
+        ) : null
       ) : (
         <Glass radius={28} style={styles.list}>
           {list.map((item, index) => (
@@ -251,11 +280,46 @@ export default function Inbox() {
               task={item}
               me={inbox.membershipId}
               first={index === 0}
-              onDone={() => void inbox.complete(item.id)}
+              onDone={view === "needs-you" ? () => void inbox.complete(item.id) : undefined}
             />
           ))}
         </Glass>
       )}
+      {snoozed.length > 0 ? (
+        <View style={styles.group}>
+          <Text style={styles.groupTitle} accessibilityRole="header">
+            Snoozed · {snoozed.length}
+          </Text>
+          <Glass radius={28} style={styles.list}>
+            {snoozed.map((item, index) => (
+              <View
+                key={item.key}
+                style={[styles.mention, index > 0 ? styles.rule : null, styles.snoozed]}
+              >
+                <View style={styles.mentionText}>
+                  <Text style={styles.invoiceCompany}>{item.title}</Text>
+                  <Text style={styles.mentionWhere}>
+                    {new Date(item.until).toLocaleString(undefined, {
+                      month: "short",
+                      day: "numeric",
+                      hour: "numeric",
+                      minute: "2-digit",
+                    })}
+                  </Text>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Unsnooze ${item.title}`}
+                  onPress={() => restore(item.key)}
+                  style={styles.unsnooze}
+                >
+                  <Text style={styles.segmentText}>Unsnooze</Text>
+                </Pressable>
+              </View>
+            ))}
+          </Glass>
+        </View>
+      ) : null}
     </Screen>
   );
 }
@@ -293,9 +357,15 @@ const useStyles = themed((colors) =>
       color: colors.bad,
       fontVariant: ["tabular-nums"],
     },
-    bar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-    segments: { flexDirection: "row", padding: 4 },
-    segment: { height: 32, paddingHorizontal: 12, borderRadius: 16, justifyContent: "center" },
+    bar: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 6,
+      alignItems: "center",
+      justifyContent: "space-between",
+    },
+    segments: { flexDirection: "row", flexWrap: "wrap", padding: 4 },
+    segment: { minHeight: 44, paddingHorizontal: 12, borderRadius: 20, justifyContent: "center" },
     segmentSelected: { backgroundColor: colors.selected, boxShadow: shadow.chip },
     segmentText: { fontSize: 14, fontWeight: "600", color: colors.ink },
     segmentIdle: { color: colors.muted },
@@ -332,5 +402,7 @@ const useStyles = themed((colors) =>
     emptyTitle: { fontSize: 20, fontWeight: "700", color: colors.ink },
     emptyText: { fontSize: 15, lineHeight: 22, color: colors.muted },
     emptyButton: { marginTop: 10 },
+    snoozed: { flexWrap: "wrap" },
+    unsnooze: { minHeight: 44, paddingHorizontal: 8, justifyContent: "center" },
   }),
 );

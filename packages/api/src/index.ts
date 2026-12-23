@@ -3,6 +3,7 @@ export { invoicePortalPath } from "./invoice-delivery.ts";
 export { stripeCheckoutWebhook } from "./invoice-checkout.ts";
 export type { InvoiceDeliveryMail } from "./invoice-delivery-worker.ts";
 export type { ClientRequestReminderMail } from "./client-request-worker.ts";
+export type { DocumentReminderMail } from "./document-reminders.ts";
 export { openApiHandler, rpcHandler } from "./handlers.ts";
 export { clientAddress, fromAllowedOrigin, refuseForeignWrite, trustedProxyCount } from "./http.ts";
 export { createHub, type Hub, type HubPeer } from "./hub.ts";

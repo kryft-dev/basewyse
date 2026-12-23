@@ -6,7 +6,7 @@ import { Icon } from "#/components/icons.tsx";
 import { orpc } from "#/lib/orpc.ts";
 
 export const Route = createFileRoute("/_app/channels/$channelId")({
-  validateSearch: z.object({ messageId: z.uuid().optional() }),
+  validateSearch: z.object({ messageId: z.uuid().optional(), threadId: z.uuid().optional() }),
   loader: ({ context, params }) =>
     context.queryClient
       .ensureQueryData(orpc.channel.get.queryOptions({ input: { id: params.channelId } }))
@@ -17,7 +17,8 @@ export const Route = createFileRoute("/_app/channels/$channelId")({
 
 function ChannelPage() {
   const { channelId } = Route.useParams();
-  const { messageId } = Route.useSearch();
+  const { messageId, threadId } = Route.useSearch();
+  const navigate = Route.useNavigate();
   return (
     <div className="flex min-h-0 flex-col gap-3">
       <Link
@@ -31,6 +32,8 @@ function ChannelPage() {
         key={channelId}
         channelId={channelId}
         messageId={messageId}
+        threadId={threadId}
+        onNavigate={(search) => void navigate({ search })}
         className="h-[calc(100dvh-13rem)] md:h-full"
       />
     </div>

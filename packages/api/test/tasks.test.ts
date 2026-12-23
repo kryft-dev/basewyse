@@ -4,7 +4,7 @@ import { task } from "@basewyse/db/schema";
 import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
-import { agency, closeAll, database, errorCode } from "./harness.ts";
+import { agency, closeAll, database, errorCode, events } from "./harness.ts";
 
 afterAll(closeAll);
 
@@ -68,6 +68,11 @@ describe("reviewers", () => {
 
     const theirs = await lead.api.inbox.list();
     expect(theirs.reviews.map((one) => one.id)).toEqual([mine.id]);
+    expect(await lead.api.task.get({ id: mine.id })).toMatchObject({
+      canWork: true,
+      canEdit: false,
+    });
+    expect(await dev.api.task.get({ id: mine.id })).toMatchObject({ canWork: true, canEdit: true });
     expect((await owner.inbox.list()).reviews).toEqual([]);
     // The reviewer sends it back, then the author asks again and the reviewer finishes it.
     await lead.api.task.setStatus({ id: mine.id, status: "doing" });
@@ -79,6 +84,64 @@ describe("reviewers", () => {
     const done = await lead.api.task.setStatus({ id: mine.id, status: "done" });
     expect(done.status).toBe("done");
     expect(done.completedAt).toBeInstanceOf(Date);
+    const reopened = await dev.api.task.setStatus({ id: mine.id, status: "to_do" });
+    expect(reopened).toMatchObject({ status: "to_do", completedAt: null });
+  });
+});
+
+describe("task people", () => {
+  it("uses the same project restrictions for picker options and assignment changes", async () => {
+    const { owner, ownerId, ws, join } = await agency();
+    const other = await agency();
+    const company = await owner.company.create({ name: "Oro Coffee" });
+    const { id: projectId } = await owner.project.create({ name: "Launch", companyId: company.id });
+    const alice = await join("Alice", ["developer"]);
+    const bea = await join("Bea", ["contractor"]);
+    const outside = await join("Outside", ["developer"]);
+    const removed = await join("Removed", ["developer"]);
+    const client = await join("Client", "client", company.id);
+    await owner.project.addMember({ projectId, membershipId: alice.id, role: "contributor" });
+    await owner.project.addMember({ projectId, membershipId: bea.id, role: "contributor" });
+    await owner.project.addMember({ projectId, membershipId: removed.id, role: "contributor" });
+    await owner.member.remove({ id: removed.id });
+
+    const eligible = await owner.task.eligiblePeople({ projectId });
+    expect(new Set(eligible.assignees.map(({ id }) => id))).toEqual(
+      new Set([ownerId, alice.id, bea.id]),
+    );
+    expect(eligible.reviewers).toEqual(eligible.assignees);
+    expect(await bea.api.task.eligiblePeople({ projectId })).toEqual({
+      assignees: [{ id: bea.id, name: "Bea" }],
+      reviewers: eligible.reviewers,
+    });
+    expect(await errorCode(outside.api.task.eligiblePeople({ projectId }))).toBe("NOT_FOUND");
+    expect(await errorCode(other.owner.task.eligiblePeople({ projectId }))).toBe("NOT_FOUND");
+    expect(await errorCode(client.api.task.eligiblePeople({ projectId }))).toBe("FORBIDDEN");
+    expect((await owner.task.eligiblePeople({})).assignees.map(({ id }) => id)).toContain(
+      outside.id,
+    );
+
+    const created = await alice.api.task.create({
+      projectId,
+      title: "Build the form",
+      reviewerId: bea.id,
+    });
+    expect(await owner.task.eligiblePeople({ taskId: created.id })).toEqual(eligible);
+    expect(await errorCode(owner.task.update({ id: created.id, reviewerId: outside.id }))).toBe(
+      "BAD_REQUEST",
+    );
+    expect(
+      await errorCode(owner.task.setAssignees({ id: created.id, assigneeIds: [removed.id] })),
+    ).toBe("BAD_REQUEST");
+    expect((await alice.api.inbox.list()).items.map(({ id }) => id)).toEqual([created.id]);
+    await owner.task.setAssignees({ id: created.id, assigneeIds: [bea.id] });
+    expect((await alice.api.inbox.list()).items).toEqual([]);
+    expect((await bea.api.inbox.list()).items.map(({ id }) => id)).toEqual([created.id]);
+    await bea.api.task.setStatus({ id: created.id, status: "in_review" });
+    await owner.task.update({ id: created.id, reviewerId: alice.id });
+    expect(events.at(-1)).toEqual({ type: "task.changed", workspaceId: ws.id, taskId: created.id });
+    expect((await bea.api.inbox.list()).reviews).toEqual([]);
+    expect((await alice.api.inbox.list()).reviews.map(({ id }) => id)).toEqual([created.id]);
   });
 });
 
