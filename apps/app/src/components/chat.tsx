@@ -469,7 +469,7 @@ export function ChannelView({
     }
     return all;
   }, [history.data]);
-  const newest = messages.at(-1)?.id;
+  const newest = history.data?.pages[0]?.messages.at(-1)?.id;
   const parent = history.data?.pages[0]?.parent;
   const people = page.data?.people ?? [];
   const canFlag = page.data?.kind === "client" && !portal;

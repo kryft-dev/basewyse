@@ -24,7 +24,14 @@ import { Icon } from "@/components/icon";
 import { when } from "@/components/task-row";
 import { describeError, isAccessDenied } from "@/lib/api";
 import type { ApiClient, ChannelPage, Message } from "@/lib/api";
-import { channelTitle, initials, kindWords, mentionedIn, startsAWord } from "@/lib/chat";
+import {
+  channelTitle,
+  initials,
+  kindWords,
+  mentionedIn,
+  messageHistory,
+  startsAWord,
+} from "@/lib/chat";
 import { openChatFile, pickAndSendChatFile } from "@/lib/chat-files";
 import { useInbox } from "@/lib/inbox";
 import { useLiveQuery } from "@/lib/live-query";
@@ -100,7 +107,7 @@ function Conversation({
   const [editing, setEditing] = useState<Message | null>(null);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const newest = history.messages.at(-1)?.id;
+  const newest = history.newestMessageId;
   const keyboardUp = useKeyboardUp();
 
   // Mark only the visible conversation as read, including when the app returns to the foreground.
@@ -428,112 +435,94 @@ function useKeyboardUp() {
 function useHistory(channelId: string, parentId: string | undefined, enabled: boolean) {
   const { api } = useSession();
   const { onChange } = useInbox();
-  const [byId, setById] = useState<ReadonlyMap<string, Message>>(new Map());
-  const [cursor, setCursor] = useState<string | null | undefined>(undefined);
-  const [parent, setParent] = useState<Message | null>(null);
+  type Page = Awaited<ReturnType<ApiClient["message"]["list"]>>;
+  const [pages, setPages] = useState<Array<Page>>([]);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const latest = useRef(0);
-  const olderStarts = useRef<Array<string>>([]);
-
-  const merge = useCallback((messages: ReadonlyArray<Message>) => {
-    setById((current) => {
-      const next = new Map(current);
-      for (const message of messages) {
-        next.set(message.id, message);
-      }
-      return next;
-    });
-  }, []);
+  const refreshing = useRef(false);
+  const pageCount = useRef(1);
+  const nextCursor = useRef<string | null>(null);
 
   const loadNewest = useCallback(async () => {
     if (!api || !enabled) {
       return;
     }
     const call = ++latest.current;
+    refreshing.current = true;
     try {
-      const [page, ...older] = await Promise.all([
-        api.message.list({ channelId, parentId, limit: PAGE }),
-        ...olderStarts.current.map((before) =>
-          api.message.list({ channelId, parentId, limit: PAGE, before }),
-        ),
-      ]);
+      const first = await api.message.list({ channelId, parentId, limit: PAGE });
+      const next = [first];
+      // Each older page starts at the preceding page's current cursor. Refreshes can shift
+      // those boundaries when new messages arrive, so walk them in server order.
+      let before = first.nextCursor;
+      while (before && next.length < pageCount.current && call === latest.current) {
+        const older = await api.message.list({ channelId, parentId, limit: PAGE, before });
+        next.push(older);
+        before = older.nextCursor;
+      }
       if (call === latest.current) {
-        for (const block of older) {
-          merge(block.messages);
-        }
-        merge(page.messages);
-        setParent(page.parent);
+        nextCursor.current = before;
+        setPages(next);
         setError(null);
-        // Only the first load sets where older pages start; later ones just refresh the newest.
-        setCursor((current) => (current === undefined ? page.nextCursor : current));
       }
     } catch (error_) {
       if (call === latest.current) {
         setError(describeError(error_));
         if (isAccessDenied(error_)) {
-          setById(new Map());
-          setParent(null);
-          setCursor(null);
+          setPages([]);
+          pageCount.current = 1;
+          nextCursor.current = null;
         }
       }
     } finally {
       if (call === latest.current) {
+        refreshing.current = false;
         setLoaded(true);
       }
     }
-  }, [api, channelId, parentId, merge, enabled]);
+  }, [api, channelId, parentId, enabled]);
 
   useEffect(() => {
-    // The state changes only once the request answers, never synchronously.
-    void loadNewest();
+    queueMicrotask(() => void loadNewest());
   }, [loadNewest]);
   useEffect(() => onChange(() => void loadNewest()), [onChange, loadNewest]);
 
   const loadOlder = useCallback(async () => {
-    if (!api || !enabled || !cursor || loadingOlder) {
+    const cursor = nextCursor.current;
+    if (!api || !enabled || !cursor || loadingOlder || refreshing.current) {
       return;
     }
     setLoadingOlder(true);
     const pending = latest.current;
     try {
       const page = await api.message.list({ channelId, parentId, before: cursor, limit: PAGE });
-      if (pending === latest.current) {
-        if (!olderStarts.current.includes(cursor)) {
-          olderStarts.current.push(cursor);
-        }
-        merge(page.messages);
-        setCursor(page.nextCursor);
+      if (pending === latest.current && cursor === nextCursor.current) {
+        nextCursor.current = page.nextCursor;
+        pageCount.current += 1;
+        setPages((current) => [...current, page]);
       }
     } catch (error_) {
       if (pending === latest.current) {
         setError(describeError(error_));
         if (isAccessDenied(error_)) {
-          setById(new Map());
-          setParent(null);
-          setCursor(null);
+          setPages([]);
+          pageCount.current = 1;
+          nextCursor.current = null;
         }
       }
     } finally {
       setLoadingOlder(false);
     }
-  }, [api, channelId, parentId, cursor, enabled, loadingOlder, merge]);
+  }, [api, channelId, parentId, enabled, loadingOlder]);
 
-  const messages = useMemo(
-    () =>
-      [...byId.values()].sort(
-        (a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id),
-      ),
-    [byId],
-  );
-  const newestFirst = useMemo(() => [...messages].reverse(), [messages]);
+  const history = useMemo(() => messageHistory(pages), [pages]);
   return {
-    messages,
-    newestFirst,
+    ...history,
     loaded,
     loadingOlder,
-    parent,
+    parent: pages[0]?.parent ?? null,
     error,
     loadOlder,
     reload: () => void loadNewest(),
