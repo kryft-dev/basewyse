@@ -156,6 +156,7 @@ describe("the portal", () => {
         method: "bank_transfer",
         receiptUrl: null,
         refundedMinor: 0,
+        customerCreditMinor: 0,
       },
     ]);
     expect(shown).not.toHaveProperty("entries");

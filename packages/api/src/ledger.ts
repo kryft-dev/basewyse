@@ -155,6 +155,11 @@ export const ACCOUNT_ROLES = {
     path: "Liabilities:Customer advances",
     kind: "liability",
   },
+  customer_credit: {
+    name: "Customer credits",
+    path: "Liabilities:Customer credits",
+    kind: "liability",
+  },
   bad_debts: { name: "Bad debts", path: "Expenses:Bad debts", kind: "expense" },
   expenses: {
     name: "General expenses",

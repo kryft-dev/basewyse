@@ -1044,6 +1044,13 @@ export function InvoiceHistory({ page }: { page: InvoicePage }) {
           {METHOD_WORDS[one.method].toLowerCase()}
           {one.route ? ` via ${one.route}` : ""}
           {one.reference ? ` · ${one.reference}` : ""}, recorded by {one.recordedBy.name}
+          {one.customerCreditMinor > 0 && (
+            <>
+              {" "}
+              · <span className="font-mono">{amount(one.customerCreditMinor, c)}</span> held as
+              customer credit
+            </>
+          )}
         </>
       ),
       when: shortDay(one.receivedOn),

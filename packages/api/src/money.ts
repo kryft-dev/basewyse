@@ -24,6 +24,7 @@ import {
   company,
   deal,
   invoice,
+  invoiceCheckout,
   invoiceDelivery,
   invoiceFirstView,
   invoiceLine,
@@ -152,6 +153,7 @@ const Payment = z.object({
   id: z.uuid(),
   /** The gross the client paid against the invoice, in its currency. */
   amountMinor: z.number().int(),
+  customerCreditMinor: z.number().int(),
   receivedOn: z.string(),
   method: Method,
   reference: z.string(),
@@ -441,6 +443,7 @@ async function readInvoicePage(tx: Transaction, invoiceId: string) {
     .select({
       id: payment.id,
       amountMinor: payment.amountMinor,
+      customerCreditMinor: invoiceCheckout.customerCreditMinor,
       receivedOn: payment.receivedOn,
       method: payment.method,
       reference: payment.reference,
@@ -458,6 +461,13 @@ async function readInvoicePage(tx: Transaction, invoiceId: string) {
     .innerJoin(membership, eq(membership.id, payment.createdById))
     .innerJoin(user, eq(user.id, membership.userId))
     .leftJoin(ledgerAccount, eq(ledgerAccount.id, payment.accountId))
+    .leftJoin(
+      invoiceCheckout,
+      and(
+        eq(invoiceCheckout.workspaceId, payment.workspaceId),
+        eq(invoiceCheckout.paymentId, payment.id),
+      ),
+    )
     .where(eq(payment.invoiceId, invoiceId))
     .orderBy(asc(payment.receivedOn), asc(payment.createdAt));
   const legs =
@@ -545,6 +555,7 @@ async function readInvoicePage(tx: Transaction, invoiceId: string) {
     lines,
     payments: payments.map(({ byId, byName, byEmail, netCurrency, netMinor, ...one }) => ({
       ...one,
+      customerCreditMinor: one.customerCreditMinor ?? 0,
       net:
         netCurrency && netMinor !== null ? { currency: netCurrency, amountMinor: netMinor } : null,
       legs: legs
@@ -1666,6 +1677,7 @@ export async function recordInvoicePayment(
   row: typeof invoice.$inferSelect,
   input: z.infer<typeof PaymentInput>,
   owed: Awaited<ReturnType<typeof owedOn>>,
+  keepExcessAsCredit = false,
 ) {
   if (row.status !== "sent") {
     throw new ORPCError("CONFLICT", {
@@ -1675,7 +1687,7 @@ export async function recordInvoicePayment(
           : "This invoice is void.",
     });
   }
-  if (input.amountMinor > owed.due) {
+  if (input.amountMinor > owed.due && !keepExcessAsCredit) {
     throw new ORPCError("BAD_REQUEST", {
       message: owed.due <= 0 ? "This invoice is already paid." : "That is more than is owed on it.",
     });
@@ -1719,7 +1731,14 @@ export async function recordInvoicePayment(
           : await accountFor(tx, context, LEG_ACCOUNTS[leg.kind]),
     );
   }
-  const settled = settledBase(owed, input.amountMinor);
+  const allocatedMinor = Math.min(input.amountMinor, Math.max(0, owed.due));
+  const customerCreditMinor = input.amountMinor - allocatedMinor;
+  const customerCreditBaseMinor = proportion(
+    valued.grossBase,
+    customerCreditMinor,
+    input.amountMinor,
+  );
+  const settled = settledBase(owed, allocatedMinor);
   const debits =
     valued.netBase +
     valued.legBases.reduce(
@@ -1727,7 +1746,7 @@ export async function recordInvoicePayment(
       0,
     );
   // Positive: the money was worth more than the invoice was booked at, a gain.
-  const fx = debits - settled;
+  const fx = debits - settled - customerCreditBaseMinor;
   const [made] = await tx
     .insert(payment)
     .values({
@@ -1798,12 +1817,27 @@ export async function recordInvoicePayment(
       {
         accountId: await accountFor(tx, context, "receivable", { company: who }),
         currency: row.currency,
-        amountMinor: -input.amountMinor,
+        amountMinor: -allocatedMinor,
         baseMinor: -settled,
       },
+      ...(customerCreditMinor
+        ? [
+            {
+              accountId: await accountFor(tx, context, "customer_credit", { company: who }),
+              currency: row.currency,
+              amountMinor: -customerCreditMinor,
+              baseMinor: -customerCreditBaseMinor,
+            },
+          ]
+        : []),
     ],
   });
-  return { id: made.id, receivableBaseMinor: settled };
+  return {
+    id: made.id,
+    receivableBaseMinor: settled,
+    customerCreditMinor,
+    customerCreditBaseMinor,
+  };
 }
 
 export const paymentProcedures = {

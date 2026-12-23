@@ -11,7 +11,7 @@ import {
 } from "@basewyse/db/schema";
 import { proportion } from "@basewyse/db/currencies";
 import { ORPCError } from "@orpc/server";
-import { and, desc, eq, isNotNull, isNull, sum } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull, or, sum } from "drizzle-orm";
 import { z } from "zod";
 
 import { clientResourceReaders } from "./client-resource.ts";
@@ -83,6 +83,7 @@ export async function invoiceCheckoutStatus(
       status: invoiceCheckout.status,
       amountMinor: invoiceCheckout.amountMinor,
       refundedMinor: invoiceCheckout.refundedMinor,
+      customerCreditMinor: invoiceCheckout.customerCreditMinor,
       receiptUrl: invoiceCheckout.receiptUrl,
       expiresAt: invoiceCheckout.expiresAt,
     })
@@ -97,7 +98,7 @@ export async function invoiceCheckoutStatus(
   const receipts = new Map(attempts.map((one) => [one.paymentId, one]));
   const status: z.infer<typeof CheckoutStatus> = {
     canPay: enabled && !pending && payable && increment !== null && page.dueMinor >= increment,
-    canResume: enabled && pending,
+    canResume: enabled && pending && payable && page.dueMinor >= current.amountMinor,
     status: current?.refundedMinor
       ? current.refundedMinor === current.amountMinor
         ? "refunded"
@@ -138,6 +139,12 @@ export async function reserveInvoiceCheckout(
   }
   const pending = await pendingCheckout(tx, row.id);
   if (pending) {
+    const { due } = await owedOn(tx, row.id);
+    if (pending.amountMinor > due) {
+      throw new ORPCError("CONFLICT", {
+        message: "The invoice balance changed. This checkout can no longer be resumed.",
+      });
+    }
     if (amountMinor !== undefined && amountMinor !== pending.amountMinor) {
       throw new ORPCError("CONFLICT", {
         message: "A different amount is already reserved by checkout.",
@@ -355,6 +362,7 @@ async function recordStripeCharge(
       net: { currency: balance.currency, amountMinor: balance.net },
     },
     await owedOn(tx, row.id),
+    true,
   );
   const [settled] = await tx
     .update(invoiceCheckout)
@@ -365,6 +373,8 @@ async function recordStripeCharge(
       chargeId: charge.id,
       paymentId: made.id,
       receivableBaseMinor: made.receivableBaseMinor,
+      customerCreditMinor: made.customerCreditMinor,
+      customerCreditBaseMinor: made.customerCreditBaseMinor,
       receiptUrl: stripeHostedUrl(charge.receipt_url, "pay.stripe.com"),
     })
     .where(eq(invoiceCheckout.id, checkout.id))
@@ -377,9 +387,7 @@ async function postRefundMovement(
   checkout: Checkout,
   row: Awaited<ReturnType<typeof lockInvoice>>,
   refund: StripeRefund,
-  receivableId: string,
-  amount: number,
-  receivableBase: number,
+  allocations: Array<{ accountId: string; amountMinor: number; baseMinor: number }>,
   balance: ReturnType<typeof stripeBalance>,
 ) {
   const caller = { workspaceId: checkout.workspaceId, membership: { id: checkout.startedById } };
@@ -392,7 +400,7 @@ async function postRefundMovement(
   const grossBase = await baseOf(tx, settings, balance.amount, balance.currency, balance.day);
   return post(tx, caller, {
     postedOn: balance.day,
-    memo: `Stripe ${amount > 0 ? "refund" : "failed refund"} for ${invoiceLabel(row.number ?? 0)}`,
+    memo: `Stripe ${balance.amount < 0 ? "refund" : "failed refund"} for ${invoiceLabel(row.number ?? 0)}`,
     reference: refund.id,
     payee: who.name,
     notes: "Stripe Checkout",
@@ -401,12 +409,7 @@ async function postRefundMovement(
     paymentId: checkout.paymentId,
     settle: true,
     lines: [
-      {
-        accountId: receivableId,
-        currency: checkout.currency,
-        amountMinor: amount,
-        baseMinor: receivableBase,
-      },
+      ...allocations.map((line) => ({ ...line, currency: checkout.currency })),
       {
         accountId: checkout.clearingAccountId,
         currency: balance.currency,
@@ -460,16 +463,61 @@ async function recordStripeRefund(
     .select({ id: ledgerAccount.id })
     .from(ledgerAccount)
     .where(and(eq(ledgerAccount.code, "receivable"), eq(ledgerAccount.companyId, row.companyId)));
+  const [creditAccount] = await tx
+    .select({ id: ledgerAccount.id })
+    .from(ledgerAccount)
+    .where(
+      and(eq(ledgerAccount.code, "customer_credit"), eq(ledgerAccount.companyId, row.companyId)),
+    );
+  const caller = { workspaceId: checkout.workspaceId, membership: { id: checkout.startedById } };
+  const getCreditAccount = async () => {
+    if (creditAccount) {
+      return creditAccount.id;
+    }
+    const [who] = await tx
+      .select({ id: company.id, name: company.name })
+      .from(company)
+      .where(eq(company.id, row.companyId));
+    return accountFor(tx, caller, "customer_credit", { company: who });
+  };
+  const allocations = async (
+    arMinor: number,
+    arBase: number,
+    creditMinor: number,
+    creditBase: number,
+  ) => {
+    const lines = [{ accountId: receivable.id, amountMinor: arMinor, baseMinor: arBase }];
+    if (creditMinor) {
+      lines.push({
+        accountId: await getCreditAccount(),
+        amountMinor: creditMinor,
+        baseMinor: creditBase,
+      });
+    }
+    return lines;
+  };
   let total = checkout.refundedMinor;
+  let credit = checkout.customerCreditMinor;
+  let creditBase = checkout.customerCreditBaseMinor;
   let entryId = existing?.entryId;
-  let receivableBase: number;
+  let refundAr: number;
+  let refundArBase: number;
+  let refundCreditBase: number;
 
   if (entryId) {
-    const [line] = await tx
-      .select({ baseMinor: journalLine.baseMinor })
+    const lines = await tx
+      .select({
+        accountId: journalLine.accountId,
+        amountMinor: journalLine.amountMinor,
+        baseMinor: journalLine.baseMinor,
+      })
       .from(journalLine)
-      .where(and(eq(journalLine.entryId, entryId), eq(journalLine.accountId, receivable.id)));
-    receivableBase = line.baseMinor;
+      .where(eq(journalLine.entryId, entryId));
+    const arLine = lines.find((line) => line.accountId === receivable.id);
+    const creditLine = lines.find((line) => line.accountId === creditAccount?.id);
+    refundAr = arLine?.amountMinor ?? 0;
+    refundArBase = arLine?.baseMinor ?? 0;
+    refundCreditBase = creditLine?.baseMinor ?? 0;
   } else {
     if (
       !refund.balance_transaction ||
@@ -485,35 +533,43 @@ async function recordStripeRefund(
     ) {
       throw new Error("Stripe returned unexpected refund amounts.");
     }
-    const [active] = await tx
+    const [applied] = await tx
       .select({ base: sum(journalLine.baseMinor) })
       .from(invoiceCheckoutRefund)
-      .innerJoin(journalLine, eq(journalLine.entryId, invoiceCheckoutRefund.entryId))
+      .innerJoin(
+        journalLine,
+        or(
+          eq(journalLine.entryId, invoiceCheckoutRefund.entryId),
+          eq(journalLine.entryId, invoiceCheckoutRefund.failureEntryId),
+        ),
+      )
       .where(
         and(
           eq(invoiceCheckoutRefund.checkoutId, checkout.id),
-          isNull(invoiceCheckoutRefund.failureEntryId),
           eq(journalLine.accountId, receivable.id),
         ),
       );
-    receivableBase = failed
-      ? proportion(checkout.receivableBaseMinor, amount, checkout.amountMinor)
+    const refundCredit = Math.min(amount, credit);
+    refundCreditBase = proportion(creditBase, refundCredit, credit);
+    refundAr = amount - refundCredit;
+    refundArBase = failed
+      ? proportion(checkout.receivableBaseMinor, refundAr, checkout.amountMinor)
       : proportion(
-          checkout.receivableBaseMinor - Number(active.base ?? 0),
-          amount,
-          checkout.amountMinor - total,
+          checkout.receivableBaseMinor - Number(applied.base ?? 0),
+          refundAr,
+          checkout.amountMinor - total - credit,
         );
     entryId = await postRefundMovement(
       tx,
       checkout,
       row,
       refund,
-      receivable.id,
-      amount,
-      receivableBase,
+      await allocations(refundAr, refundArBase, refundCredit, refundCreditBase),
       balance,
     );
     total += amount;
+    credit -= refundCredit;
+    creditBase -= refundCreditBase;
   }
 
   let failureEntryId: string | null = null;
@@ -528,17 +584,24 @@ async function recordStripeRefund(
     ) {
       throw new Error("Stripe returned unexpected refund failure amounts.");
     }
+    // A subsequent payment may have already settled this receivable. Apply returned funds only
+    // against what is currently owed. An in-flight checkout can settle later into customer credit.
+    const owed = await owedOn(tx, row.id);
+    const restoredAr = Math.min(refundAr, Math.max(0, owed.due));
+    const restoredArBase = proportion(refundArBase, restoredAr, refundAr);
+    const restoredCredit = amount - restoredAr;
+    const restoredCreditBase = refundArBase + refundCreditBase - restoredArBase;
     failureEntryId = await postRefundMovement(
       tx,
       checkout,
       row,
       refund,
-      receivable.id,
-      -amount,
-      -receivableBase,
+      await allocations(-restoredAr, -restoredArBase, -restoredCredit, -restoredCreditBase),
       balance,
     );
     total -= amount;
+    credit += restoredCredit;
+    creditBase += restoredCreditBase;
   }
   if (existing) {
     await tx
@@ -557,7 +620,7 @@ async function recordStripeRefund(
   }
   await tx
     .update(invoiceCheckout)
-    .set({ refundedMinor: total })
+    .set({ refundedMinor: total, customerCreditMinor: credit, customerCreditBaseMinor: creditBase })
     .where(eq(invoiceCheckout.id, checkout.id));
   return true;
 }

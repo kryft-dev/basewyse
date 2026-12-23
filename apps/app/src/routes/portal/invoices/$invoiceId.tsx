@@ -225,6 +225,11 @@ function PortalInvoice() {
                       {money(one.refundedMinor)} refunded
                     </span>
                   )}
+                  {one.customerCreditMinor > 0 && (
+                    <span className="text-[13px] text-muted" suppressHydrationWarning>
+                      {money(one.customerCreditMinor)} held as customer credit
+                    </span>
+                  )}
                 </div>
                 {one.receiptUrl && (
                   <a

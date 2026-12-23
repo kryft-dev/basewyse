@@ -534,7 +534,7 @@ verifies that no session was created. Stripe currency and amount limits apply.
 
 `portal.invoice` returns `checkout` with `canPay`, `canResume`, `status`,
 `amountMinor`, `refundedMinor` and `receiptUrl`. Each recorded payment also
-carries its own `receiptUrl` and `refundedMinor`. The success and cancellation
+carries its own `receiptUrl`, `refundedMinor`, and `customerCreditMinor`. The success and cancellation
 redirects return the client to the invoice. The invoice advances from pending
 when Basewyse confirms it with Stripe.
 
@@ -544,7 +544,19 @@ fee in platform fees, and any conversion through the existing payment route.
 Successful refunds made in Stripe reopen the receivable by the refunded amount,
 post the net out of clearing and reflect any fee returned or charged by Stripe.
 If a refund later fails, its failure balance movement returns funds to clearing
-and restores the original receivable settlement.
+and settles any reopened receivable. If a replacement payment already settled
+the invoice, the excess is credited to the company's customer credit liability.
+If a replacement Checkout is still open, the invoice balance reflects the
+returned funds immediately. Any later capture is booked in full, with the
+portion above the balance due going to customer credit. An expired replacement
+does not change the balance.
+
+The portal shows credit held beside the payment that funded it. Finance can
+find the originating Stripe charge on that invoice's payment and trace the
+credit to the customer credit liability in its linked journal entries. To send
+that credit back, issue a refund up to the credit amount against that charge
+in Stripe. Once the refund succeeds, Basewyse debits the liability, posts the
+provider's balance movement and keeps the settled invoice balance intact.
 Each charge or refund posts once even if Stripe repeats a delivery. Record Stripe
 payouts as transfers from Stripe clearing to the deposit account and reconcile
 those transfers using the Stripe and bank statements. Leave the clearing account

@@ -138,6 +138,7 @@ const PortalInvoicePage = InvoiceSummary.extend({
       method: z.string(),
       receiptUrl: z.url().nullable(),
       refundedMinor: z.number().int(),
+      customerCreditMinor: z.number().int(),
     }),
   ),
   checkout: CheckoutStatus,
@@ -548,6 +549,7 @@ export const portalProcedures = {
                 ...one,
                 receiptUrl: receipt?.receiptUrl ?? null,
                 refundedMinor: receipt?.refundedMinor ?? 0,
+                customerCreditMinor: receipt?.customerCreditMinor ?? 0,
               };
             }),
           },

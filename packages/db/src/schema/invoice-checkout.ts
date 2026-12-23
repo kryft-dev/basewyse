@@ -47,6 +47,10 @@ export const invoiceCheckout = pgTable(
     paymentId: uuid("payment_id"),
     receivableBaseMinor: bigint("receivable_base_minor", { mode: "number" }),
     refundedMinor: bigint("refunded_minor", { mode: "number" }).default(0).notNull(),
+    customerCreditMinor: bigint("customer_credit_minor", { mode: "number" }).default(0).notNull(),
+    customerCreditBaseMinor: bigint("customer_credit_base_minor", { mode: "number" })
+      .default(0)
+      .notNull(),
     receiptUrl: text("receipt_url"),
   },
   (t) => [
@@ -84,6 +88,12 @@ export const invoiceCheckout = pgTable(
       sql`(${t.status} = 'paid') = (${t.paymentId} is not null and ${t.chargeId} is not null and ${t.receivableBaseMinor} is not null)
         and ${t.refundedMinor} between 0 and ${t.amountMinor}
         and (${t.status} = 'paid' or ${t.refundedMinor} = 0)`,
+    ),
+    check(
+      "invoice_checkout_credit_check",
+      sql`${t.customerCreditMinor} between 0 and ${t.amountMinor} - ${t.refundedMinor}
+        and ${t.customerCreditBaseMinor} >= 0
+        and (${t.customerCreditMinor} > 0 or ${t.customerCreditBaseMinor} = 0)`,
     ),
     inWorkspace("invoice_checkout_in_workspace", t.workspaceId),
     pgPolicy("invoice_checkout_visible", {

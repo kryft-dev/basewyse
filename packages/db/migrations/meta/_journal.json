@@ -407,6 +407,13 @@
       "when": 1798042601389,
       "tag": "0057_invoice_checkout_refund_failure",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1798042874700,
+      "tag": "0058_invoice_checkout_customer_credit",
+      "breakpoints": true
     }
   ]
 }

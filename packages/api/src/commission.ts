@@ -259,6 +259,8 @@ export async function commissionLines(
       netBaseMinor: payment.netBaseMinor,
       grossBaseMinor: payment.grossBaseMinor,
       refundedMinor: invoiceCheckout.refundedMinor,
+      customerCreditMinor: invoiceCheckout.customerCreditMinor,
+      customerCreditBaseMinor: invoiceCheckout.customerCreditBaseMinor,
       refundCashBase,
       invoiceId: invoice.id,
       invoiceNumber: invoice.number,
@@ -303,11 +305,15 @@ export async function commissionLines(
     if (originalNet === null) {
       continue;
     }
-    // A fully refunded receipt earns zero. A partial refund reduces actual net clearing cash.
+    // Only the part still applied to this invoice can earn commission.
+    const removed = (paid.refundedMinor ?? 0) + (paid.customerCreditMinor ?? 0);
     const net =
-      paid.refundedMinor === paid.amountMinor
+      removed >= paid.amountMinor
         ? 0
-        : Math.max(0, originalNet + Number(paid.refundCashBase ?? 0));
+        : Math.max(
+            0,
+            originalNet + Number(paid.refundCashBase ?? 0) - (paid.customerCreditBaseMinor ?? 0),
+          );
     const base = {
       paymentId: paid.id,
       receivedOn: paid.receivedOn,
@@ -385,7 +391,8 @@ async function expectedOf(tx: Transaction, caller: Pick<Caller, "workspaceId">) 
     .where(sql`${deal.outcome} <> 'lost'`);
   // What clients have paid against each deal so far, gross less refunds, at the receipt rates.
   const gross = sql`coalesce(${payment.grossBaseMinor}, case when ${payment.currency} = ${settings.baseCurrency} then ${payment.amountMinor} else 0 end)`;
-  const refundedGross = sql`round((${gross})::numeric * coalesce(${invoiceCheckout.refundedMinor}, 0) / ${payment.amountMinor})`;
+  const removed = sql`coalesce(${invoiceCheckout.refundedMinor}, 0) + coalesce(${invoiceCheckout.customerCreditMinor}, 0)`;
+  const refundedGross = sql`round((${gross})::numeric * least(${removed}, ${payment.amountMinor}) / ${payment.amountMinor})`;
   const paid = await tx
     .select({
       dealId: dealOfInvoice,

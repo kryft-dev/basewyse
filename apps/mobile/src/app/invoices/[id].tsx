@@ -155,6 +155,11 @@ function Details({ invoice, reload }: { invoice: PortalInvoicePage; reload: () =
                   {one.refundedMinor > 0 && (
                     <Text style={styles.lineSub}>{money(one.refundedMinor)} refunded</Text>
                   )}
+                  {one.customerCreditMinor > 0 && (
+                    <Text style={styles.lineSub}>
+                      {money(one.customerCreditMinor)} held as customer credit
+                    </Text>
+                  )}
                 </View>
                 {one.receiptUrl && (
                   <Pressable
