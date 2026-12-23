@@ -389,30 +389,47 @@ async function expectedOf(tx: Transaction, caller: Pick<Caller, "workspaceId">) 
     .from(deal)
     .innerJoin(pipelineStage, eq(pipelineStage.id, deal.stageId))
     .where(sql`${deal.outcome} <> 'lost'`);
-  // What clients have paid against each deal so far, gross less refunds, at the receipt rates.
+  // Subtract receipts in the deal's currency before revaluing the unpaid amount. Keep the
+  // booked base value for receipts in a different currency.
   const gross = sql`coalesce(${payment.grossBaseMinor}, case when ${payment.currency} = ${settings.baseCurrency} then ${payment.amountMinor} else 0 end)`;
-  const removed = sql`coalesce(${invoiceCheckout.refundedMinor}, 0) + coalesce(${invoiceCheckout.customerCreditMinor}, 0)`;
-  const refundedGross = sql`round((${gross})::numeric * least(${removed}, ${payment.amountMinor}) / ${payment.amountMinor})`;
+  const removed = sql`least(${payment.amountMinor}, coalesce(${invoiceCheckout.refundedMinor}, 0) + coalesce(${invoiceCheckout.customerCreditMinor}, 0))`;
+  const refundedGross = sql`round((${gross})::numeric * ${removed} / ${payment.amountMinor})`;
   const paid = await tx
     .select({
-      dealId: dealOfInvoice,
-      grossBase: sql<number>`sum(${gross} - ${refundedGross})::bigint`,
+      dealId: deal.id,
+      dealCurrencyMinor: sql<number>`sum(case when ${payment.currency} = ${deal.currency} then ${payment.amountMinor} - ${removed} else 0 end)::bigint`,
+      otherCurrencyBase: sql<number>`sum(case when ${payment.currency} <> ${deal.currency} then ${gross} - ${refundedGross} else 0 end)::bigint`,
     })
     .from(payment)
     .innerJoin(invoice, eq(invoice.id, payment.invoiceId))
+    .innerJoin(deal, eq(deal.id, dealOfInvoice))
     .leftJoin(invoiceCheckout, eq(invoiceCheckout.paymentId, payment.id))
-    .groupBy(dealOfInvoice);
-  const received = new Map(paid.map((one) => [one.dealId, Number(one.grossBase)]));
+    .groupBy(deal.id);
+  const received = new Map(paid.map((one) => [one.dealId, one]));
   const out: Array<z.infer<typeof Expected>> = [];
   for (const { row, probability } of rows) {
     const value = await valueInBase(tx, settings.baseCurrency, row, day);
     if (value === null || value === 0) {
       continue;
     }
-    const basis =
-      row.outcome === "open"
-        ? Math.round((value * probability) / 100)
-        : Math.max(0, value - (received.get(row.id) ?? 0));
+    let basis = Math.round((value * probability) / 100);
+    if (row.outcome === "won") {
+      const receipts = received.get(row.id);
+      const remaining = Math.max(0, row.valueMinor - Number(receipts?.dealCurrencyMinor ?? 0));
+      if (remaining === 0) {
+        continue;
+      }
+      const remainingBase =
+        remaining === row.valueMinor
+          ? value
+          : ((await valueInBase(
+              tx,
+              settings.baseCurrency,
+              { ...row, valueMinor: remaining },
+              day,
+            )) ?? 0);
+      basis = Math.max(0, remainingBase - Number(receipts?.otherCurrencyBase ?? 0));
+    }
     if (basis === 0) {
       continue;
     }

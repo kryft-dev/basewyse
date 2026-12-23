@@ -33,17 +33,30 @@ async function notify(type: string, id: string) {
   expect(response.status).toBe(204);
 }
 
-const scenarios = ["manual repayment", "replacement captured", "replacement expires"] as const;
+const scenarios = [
+  "manual repayment",
+  "replacement captured",
+  "replacement expires",
+  "FX partial repayment",
+] as const;
 
 it.each(scenarios)(
   "preserves the invoice balance and cash after a failed refund with %s",
   async (scenario) => {
     const { owner, ownerId, ws, join } = await agency("Stripe credit");
+    const foreign = scenario === "FX partial repayment";
+    const totalMinor = foreign ? 300 : 10_000;
+    const now = Math.floor(Date.now() / 1000);
+    const day = new Date(now * 1000).toISOString().slice(0, 10);
+    if (foreign) {
+      await owner.finance.setup({ baseCurrency: "JPY", reportingCurrency: "JPY" });
+      await owner.fx.set({ currency: "USD", on: day, rate: "149" });
+    }
     const client = await owner.company.create({ name: "Client" });
     const deal = await owner.deal.create({
       companyId: client.id,
       title: "Retainer",
-      valueMinor: 10_000,
+      valueMinor: totalMinor,
       currency: "USD",
     });
     await owner.deal.win({ id: deal.id });
@@ -55,7 +68,7 @@ it.each(scenarios)(
     const draft = await owner.invoice.create({
       companyId: client.id,
       dealId: deal.id,
-      lines: [{ description: "Retainer", quantity: 1, unitPriceMinor: 10_000 }],
+      lines: [{ description: "Retainer", quantity: 1, unitPriceMinor: totalMinor }],
     });
     await owner.invoice.send({ id: draft.id });
     const payer = await join("payer", ["client_admin"], client.id);
@@ -79,7 +92,6 @@ it.each(scenarios)(
     vi.stubEnv("STRIPE_CLEARING_ACCOUNT_ID", clearing.id);
     vi.stubEnv("BETTER_AUTH_URL", "https://agency.example.com");
 
-    const now = Math.floor(Date.now() / 1000);
     const balance = (amount: number, fee = 0) => ({
       amount,
       fee,
@@ -97,13 +109,13 @@ it.each(scenarios)(
     let refundCreditCharge: string | null = null;
     const charge = (idOfSession: string) => ({
       id: chargeId(idOfSession),
-      amount_captured: 10_000,
+      amount_captured: totalMinor,
       currency: "usd",
       paid: true,
       captured: true,
       created: now,
       receipt_url: null,
-      balance_transaction: balance(10_000, 300),
+      balance_transaction: balance(totalMinor, foreign ? 0 : 300),
       payment_intent: intentId(idOfSession),
     });
     const session = (idOfSession: string) => {
@@ -112,7 +124,7 @@ it.each(scenarios)(
         id: idOfSession,
         status: attempt.status,
         currency: "usd",
-        amount_total: 10_000,
+        amount_total: totalMinor,
         payment_status: attempt.status === "complete" ? "paid" : "unpaid",
         payment_intent: attempt.status === "complete" ? intentId(idOfSession) : null,
         url: attempt.status === "open" ? "https://checkout.stripe.com/c/pay/test" : null,
@@ -148,14 +160,17 @@ it.each(scenarios)(
         }
         if (path.startsWith("/v1/refunds/")) {
           const creditRefund = id === "re_credit";
+          const foreignRefund = id === "re_small" ? 50 : 250;
+          const amount = foreign ? foreignRefund : totalMinor;
+          const refundFailed = id === "re_original" && failed;
           return Response.json({
             id,
-            status: !creditRefund && failed ? "failed" : "succeeded",
+            status: refundFailed ? "failed" : "succeeded",
             charge: creditRefund ? refundCreditCharge : chargeId(sessionId(1)),
-            amount: 10_000,
+            amount,
             currency: "usd",
-            balance_transaction: balance(-10_000),
-            failure_balance_transaction: !creditRefund && failed ? balance(10_000) : null,
+            balance_transaction: balance(-amount),
+            failure_balance_transaction: refundFailed ? balance(amount) : null,
           });
         }
         throw new Error("Unexpected Stripe request");
@@ -165,7 +180,59 @@ it.each(scenarios)(
     await payer.api.portal.pay(input);
     attempts.get(sessionId(1))!.status = "complete";
     await notify("checkout.session.completed", sessionId(1));
+    if (foreign) {
+      await notify("refund.created", "re_small");
+    }
     await notify("refund.created", "re_original");
+    if (foreign) {
+      await owner.payment.record({ invoiceId: draft.id, amountMinor: 52 });
+      expect((await payer.api.portal.invoice(input)).dueMinor).toBe(248);
+      await owner.fx.set({ currency: "USD", on: day, rate: "150" });
+      failed = true;
+      await notify("refund.failed", "re_original");
+
+      const page = await payer.api.portal.invoice(input);
+      expect(page).toMatchObject({ dueMinor: 0, paidMinor: 300, state: "paid" });
+      expect(page.payments.find((one) => one.method === "stripe")).toMatchObject({
+        customerCreditMinor: 2,
+        refundedMinor: 50,
+      });
+      const posted = await database.withWorkspace(ws.id, (tx) =>
+        tx
+          .select({
+            code: ledgerAccount.code,
+            amount: journalLine.amountMinor,
+            base: journalLine.baseMinor,
+            memo: journalEntry.memo,
+          })
+          .from(journalEntry)
+          .innerJoin(journalLine, eq(journalEntry.id, journalLine.entryId))
+          .innerJoin(ledgerAccount, eq(ledgerAccount.id, journalLine.accountId))
+          .where(eq(journalEntry.invoiceId, draft.id)),
+      );
+      expect(
+        posted.filter((one) => one.code === "receivable").reduce((sum, line) => sum + line.base, 0),
+      ).toBe(0);
+      const failure = posted.filter((one) => one.memo.startsWith("Stripe failed refund"));
+      expect(failure).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ code: "receivable", amount: -248, base: -370 }),
+          expect.objectContaining({ code: "customer_credit", amount: -2, base: -3 }),
+          expect.objectContaining({ code: "stripe_test", amount: 250, base: 375 }),
+          expect.objectContaining({ code: "fx", amount: -2, base: -2 }),
+        ]),
+      );
+      expect(await owner.commission.overview()).toMatchObject({
+        members: [{ earnedMinor: 45 }],
+        expected: [],
+        lines: expect.arrayContaining([
+          expect.objectContaining({ netBaseMinor: 371, amountMinor: 37 }),
+          expect.objectContaining({ netBaseMinor: 77, amountMinor: 8 }),
+        ]),
+      });
+      return;
+    }
+
     expect((await payer.api.portal.invoice(input)).dueMinor).toBe(10_000);
     expect(await owner.commission.overview()).toMatchObject({
       members: [{ earnedMinor: 0 }],

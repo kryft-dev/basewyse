@@ -32,6 +32,7 @@ import {
   moneyReaders,
   owedOn,
   recordInvoicePayment,
+  settledBase,
 } from "./money.ts";
 import type { LegInput } from "./routes.ts";
 import {
@@ -588,9 +589,12 @@ async function recordStripeRefund(
     // against what is currently owed. An in-flight checkout can settle later into customer credit.
     const owed = await owedOn(tx, row.id);
     const restoredAr = Math.min(refundAr, Math.max(0, owed.due));
-    const restoredArBase = proportion(refundArBase, restoredAr, refundAr);
+    const restoredArBase = restoredAr ? settledBase(owed, restoredAr) : 0;
     const restoredCredit = amount - restoredAr;
-    const restoredCreditBase = refundArBase + refundCreditBase - restoredArBase;
+    // Return the original credit's carrying value and value the newly unapplied share separately.
+    // Any difference from the returned funds posts to realised FX in postRefundMovement.
+    const restoredCreditBase =
+      refundCreditBase + proportion(refundArBase, refundAr - restoredAr, refundAr);
     failureEntryId = await postRefundMovement(
       tx,
       checkout,
