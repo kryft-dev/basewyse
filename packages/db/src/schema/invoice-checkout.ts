@@ -121,6 +121,7 @@ export const invoiceCheckoutRefund = pgTable(
     refundId: text("refund_id").notNull(),
     amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
     entryId: uuid("entry_id").notNull(),
+    failureEntryId: uuid("failure_entry_id"),
   },
   (t) => [
     unique("invoice_checkout_refund_key").on(t.workspaceId, t.refundId),
@@ -132,6 +133,11 @@ export const invoiceCheckoutRefund = pgTable(
     foreignKey({
       name: "invoice_checkout_refund_entry_fk",
       columns: [t.workspaceId, t.entryId],
+      foreignColumns: [journalEntry.workspaceId, journalEntry.id],
+    }),
+    foreignKey({
+      name: "invoice_checkout_refund_failure_entry_fk",
+      columns: [t.workspaceId, t.failureEntryId],
       foreignColumns: [journalEntry.workspaceId, journalEntry.id],
     }),
     check("invoice_checkout_refund_amount_check", sql`${t.amountMinor} > 0`),

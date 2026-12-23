@@ -163,7 +163,7 @@ function Actions({ doc }: { doc: Page }) {
         {doc.can.send && (
           <ActionButton
             className="btn btn-accent"
-            disabled={doc.review === "red" || missing.length > 0}
+            disabled={doc.review === "red" || missing.length > 0 || doc.paperOnly}
             onClick={() =>
               run(async () => {
                 await client.document.send({ id: doc.id });
@@ -245,7 +245,12 @@ function Actions({ doc }: { doc: Page }) {
           </ActionButton>
         )}
       </div>
-      {doc.can.send && missing.length > 0 && (
+      {doc.can.send && doc.paperOnly && (
+        <p className="m-0 text-[14px] text-muted">
+          Secondary parties sign on paper. Collect all signatures, then file the signed scan.
+        </p>
+      )}
+      {doc.can.send && !doc.paperOnly && missing.length > 0 && (
         <p className="m-0 text-[14px] text-muted">
           To send it, fill in {missing.map((one) => one.label).join(", ")}.
         </p>
@@ -589,6 +594,7 @@ function Signers({ doc }: { doc: Page }) {
                   ? "For the agency"
                   : `For ${doc.parties.find((party) => party.id === one.companyId)?.name ?? "the party"}`}
                 {one.title && ` · ${one.title}`}
+                {one.side === "party" && one.companyId !== doc.company?.id && " · Paper only"}
               </span>
             </span>
             {one.signature ? (
@@ -663,7 +669,7 @@ function EditSigners({
   return (
     <FormDialog
       title="Edit signers"
-      sub="Contacts need portal signing access to sign."
+      sub="The primary company signs in the portal. Secondary parties sign on paper."
       submit="Save signers"
       busy={!changed}
       wide
@@ -704,6 +710,7 @@ function EditSigners({
                 {doc.parties.map((party) => (
                   <option key={party.id} value={party.id}>
                     {party.name}
+                    {party.id !== doc.company?.id && " (paper only)"}
                   </option>
                 ))}
               </select>

@@ -195,6 +195,8 @@ const DocumentPage = DocumentSummary.extend({
     }),
   ),
   signersList: z.array(Signer),
+  /** A signer for a secondary company needs a paper signing workflow. */
+  paperOnly: z.boolean(),
   versions: z.array(VersionLine),
   comments: z.array(Comment),
   events: z.array(EventLine),
@@ -628,6 +630,7 @@ async function loadPage(tx: Transaction, caller: Caller, id: string): Promise<Do
     values: row.fields,
     parties: parties.map((one) => ({ ...one, countryName: countryName(one.country) })),
     signersList: signers,
+    paperOnly: needsSignedScan(signers, row.companyId),
     versions: await versionsOf(tx, id),
     comments,
     events: await eventsOf(tx, id),
@@ -1244,6 +1247,14 @@ function checkSignerParties(
   }
 }
 
+/** The portal reaches only the document's primary company. */
+function needsSignedScan(
+  signers: Array<Pick<z.infer<typeof SignerInput>, "side" | "companyId">>,
+  companyId: string | null,
+) {
+  return signers.some((one) => one.side === "party" && one.companyId !== companyId);
+}
+
 /** Checks a link to a deal, project, invoice or another document is one the caller can see. */
 async function checkLinks(
   tx: Transaction,
@@ -1731,6 +1742,12 @@ export const documentProcedures = {
           throw new ORPCError("BAD_REQUEST", { message: "Choose the party it is for first." });
         }
         checkSignerParties(signers, partyIdsOf(row, defs));
+        if (needsSignedScan(signers, row.companyId)) {
+          throw new ORPCError("BAD_REQUEST", {
+            message:
+              "Secondary parties sign on paper. Collect all signatures and file a signed scan.",
+          });
+        }
         const signerIds = signers.map((one) => one.id);
         const effectiveOn = row.effectiveOn ?? new Date().toISOString().slice(0, 10);
         if (!row.templateVersionId) {

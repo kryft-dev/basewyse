@@ -6,16 +6,23 @@ import {
   invoice,
   invoiceCheckout,
   invoiceCheckoutRefund,
+  journalLine,
   ledgerAccount,
 } from "@basewyse/db/schema";
 import { proportion } from "@basewyse/db/currencies";
 import { ORPCError } from "@orpc/server";
-import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull, sum } from "drizzle-orm";
 import { z } from "zod";
 
 import { clientResourceReaders } from "./client-resource.ts";
 import type { ApiContext } from "./context.ts";
-import { lockCheckoutInvoice, pendingCheckout } from "./invoice-checkout-reservation.ts";
+import {
+  checkSession,
+  checkoutRecoveryDue,
+  failUncreatedCheckout,
+  lockCheckoutInvoice,
+  pendingCheckout,
+} from "./invoice-checkout-reservation.ts";
 import { invoicePortalPath } from "./invoice-delivery.ts";
 import { accountFor, baseOf, post, settingsOf } from "./ledger.ts";
 import {
@@ -37,6 +44,7 @@ import {
   findStripeSession,
   fromStripeAmount,
   stripeAmount,
+  stripeCheckoutIncrement,
   stripeCheckoutSettings,
   stripeHostedUrl,
   StripeRequestError,
@@ -84,10 +92,11 @@ export async function invoiceCheckoutStatus(
   const current = attempts[0];
   const enabled = mayPay && stripeCheckoutSettings()?.workspaceId === workspaceId;
   const pending = current?.status === "pending";
+  const increment = stripeCheckoutIncrement(page.currency);
   const payable = page.state === "sent" || page.state === "partly_paid";
   const receipts = new Map(attempts.map((one) => [one.paymentId, one]));
   const status: z.infer<typeof CheckoutStatus> = {
-    canPay: enabled && !pending && payable && page.dueMinor > 0,
+    canPay: enabled && !pending && payable && increment !== null && page.dueMinor >= increment,
     canResume: enabled && pending,
     status: current?.refundedMinor
       ? current.refundedMinor === current.amountMinor
@@ -208,35 +217,6 @@ async function updateSession(deps: CheckoutDeps, checkout: Checkout, session: Se
   });
 }
 
-function checkSession(checkout: Checkout, session: Session) {
-  if (
-    session.metadata[CHECKOUT_METADATA] !== checkout.id ||
-    (checkout.sessionId && checkout.sessionId !== session.id) ||
-    session.currency !== checkout.currency.toLowerCase() ||
-    session.amount_total !== stripeAmount(checkout.amountMinor, checkout.currency)
-  ) {
-    throw new Error("Stripe Checkout session did not match its invoice.");
-  }
-}
-
-async function failUncreatedCheckout(deps: CheckoutDeps, checkout: Checkout) {
-  return deps.database.withWorkspace(checkout.workspaceId, async (tx) => {
-    await lockCheckoutInvoice(tx, checkout.invoiceId);
-    const [current] = await tx
-      .select()
-      .from(invoiceCheckout)
-      .where(eq(invoiceCheckout.id, checkout.id));
-    if (current.status !== "pending" || current.sessionId) {
-      return { status: current.status, url: null };
-    }
-    await tx
-      .update(invoiceCheckout)
-      .set({ status: "failed" })
-      .where(eq(invoiceCheckout.id, checkout.id));
-    return { status: "failed" as const, url: null };
-  });
-}
-
 async function sessionForCheckout(config: StripeCheckoutSettings, checkout: Checkout) {
   if (checkout.sessionId) {
     return fetchStripeSession(config, checkout.sessionId);
@@ -265,7 +245,7 @@ export async function openInvoiceCheckout(
     const session = await sessionForCheckout(config, checkout);
     if (!session) {
       // The fixed expiry prevents another request creating this attempt during recovery.
-      return Date.now() > checkout.expiresAt.getTime() + 5 * 60 * 1000
+      return checkoutRecoveryDue(checkout)
         ? await failUncreatedCheckout(deps, checkout)
         : { status: "pending" as const, url: null };
     }
@@ -392,42 +372,16 @@ async function recordStripeCharge(
   return settled;
 }
 
-async function recordStripeRefund(
+async function postRefundMovement(
   tx: Transaction,
   checkout: Checkout,
   row: Awaited<ReturnType<typeof lockInvoice>>,
   refund: StripeRefund,
+  receivableId: string,
+  amount: number,
+  receivableBase: number,
+  balance: ReturnType<typeof stripeBalance>,
 ) {
-  const [existing] = await tx
-    .select({ id: invoiceCheckoutRefund.id })
-    .from(invoiceCheckoutRefund)
-    .where(eq(invoiceCheckoutRefund.refundId, refund.id));
-  if (existing) {
-    return false;
-  }
-  const amount = fromStripeAmount(refund.amount, checkout.currency);
-  const total = checkout.refundedMinor + amount;
-  if (
-    refund.currency !== checkout.currency.toLowerCase() ||
-    refund.charge !== checkout.chargeId ||
-    !refund.balance_transaction ||
-    total > checkout.amountMinor ||
-    amount <= 0 ||
-    checkout.receivableBaseMinor === null ||
-    checkout.paymentId === null
-  ) {
-    throw new Error("Stripe refund did not match its invoice.");
-  }
-  const balance = stripeBalance(refund.balance_transaction);
-  if (
-    balance.amount >= 0 ||
-    (balance.currency === checkout.currency && -balance.amount !== amount)
-  ) {
-    throw new Error("Stripe returned unexpected refund amounts.");
-  }
-  const receivableBase =
-    proportion(checkout.receivableBaseMinor, total, checkout.amountMinor) -
-    proportion(checkout.receivableBaseMinor, checkout.refundedMinor, checkout.amountMinor);
   const caller = { workspaceId: checkout.workspaceId, membership: { id: checkout.startedById } };
   const settings = await settingsOf(tx, caller, checkout.currency);
   const [who] = await tx
@@ -436,9 +390,9 @@ async function recordStripeRefund(
     .where(eq(company.id, row.companyId));
   const cashBase = await baseOf(tx, settings, balance.net, balance.currency, balance.day);
   const grossBase = await baseOf(tx, settings, balance.amount, balance.currency, balance.day);
-  const entryId = await post(tx, caller, {
+  return post(tx, caller, {
     postedOn: balance.day,
-    memo: `Stripe refund for ${invoiceLabel(row.number ?? 0)}`,
+    memo: `Stripe ${amount > 0 ? "refund" : "failed refund"} for ${invoiceLabel(row.number ?? 0)}`,
     reference: refund.id,
     payee: who.name,
     notes: "Stripe Checkout",
@@ -448,7 +402,7 @@ async function recordStripeRefund(
     settle: true,
     lines: [
       {
-        accountId: await accountFor(tx, caller, "receivable", { company: who }),
+        accountId: receivableId,
         currency: checkout.currency,
         amountMinor: amount,
         baseMinor: receivableBase,
@@ -471,13 +425,136 @@ async function recordStripeRefund(
         : []),
     ],
   });
-  await tx.insert(invoiceCheckoutRefund).values({
-    workspaceId: checkout.workspaceId,
-    checkoutId: checkout.id,
-    refundId: refund.id,
-    amountMinor: amount,
-    entryId,
-  });
+}
+
+async function recordStripeRefund(
+  tx: Transaction,
+  checkout: Checkout,
+  row: Awaited<ReturnType<typeof lockInvoice>>,
+  refund: StripeRefund,
+) {
+  const [existing] = await tx
+    .select()
+    .from(invoiceCheckoutRefund)
+    .where(eq(invoiceCheckoutRefund.refundId, refund.id));
+  const failed = refund.status === "failed";
+  if (existing?.failureEntryId || (existing && !failed)) {
+    return false;
+  }
+  const amount = fromStripeAmount(refund.amount, checkout.currency);
+  if (
+    refund.currency !== checkout.currency.toLowerCase() ||
+    refund.charge !== checkout.chargeId ||
+    amount <= 0 ||
+    checkout.receivableBaseMinor === null ||
+    (existing && (existing.checkoutId !== checkout.id || existing.amountMinor !== amount))
+  ) {
+    throw new Error("Stripe refund did not match its invoice.");
+  }
+  // A failed refund without any provider balance movements never affected cash or receivables.
+  if (failed && !existing && !refund.balance_transaction && !refund.failure_balance_transaction) {
+    return false;
+  }
+
+  const [receivable] = await tx
+    .select({ id: ledgerAccount.id })
+    .from(ledgerAccount)
+    .where(and(eq(ledgerAccount.code, "receivable"), eq(ledgerAccount.companyId, row.companyId)));
+  let total = checkout.refundedMinor;
+  let entryId = existing?.entryId;
+  let receivableBase: number;
+
+  if (entryId) {
+    const [line] = await tx
+      .select({ baseMinor: journalLine.baseMinor })
+      .from(journalLine)
+      .where(and(eq(journalLine.entryId, entryId), eq(journalLine.accountId, receivable.id)));
+    receivableBase = line.baseMinor;
+  } else {
+    if (
+      !refund.balance_transaction ||
+      amount > checkout.amountMinor ||
+      (!failed && total + amount > checkout.amountMinor)
+    ) {
+      throw new Error("Stripe refund balance details did not match its invoice.");
+    }
+    const balance = stripeBalance(refund.balance_transaction);
+    if (
+      balance.amount >= 0 ||
+      (balance.currency === checkout.currency && -balance.amount !== amount)
+    ) {
+      throw new Error("Stripe returned unexpected refund amounts.");
+    }
+    const [active] = await tx
+      .select({ base: sum(journalLine.baseMinor) })
+      .from(invoiceCheckoutRefund)
+      .innerJoin(journalLine, eq(journalLine.entryId, invoiceCheckoutRefund.entryId))
+      .where(
+        and(
+          eq(invoiceCheckoutRefund.checkoutId, checkout.id),
+          isNull(invoiceCheckoutRefund.failureEntryId),
+          eq(journalLine.accountId, receivable.id),
+        ),
+      );
+    receivableBase = failed
+      ? proportion(checkout.receivableBaseMinor, amount, checkout.amountMinor)
+      : proportion(
+          checkout.receivableBaseMinor - Number(active.base ?? 0),
+          amount,
+          checkout.amountMinor - total,
+        );
+    entryId = await postRefundMovement(
+      tx,
+      checkout,
+      row,
+      refund,
+      receivable.id,
+      amount,
+      receivableBase,
+      balance,
+    );
+    total += amount;
+  }
+
+  let failureEntryId: string | null = null;
+  if (failed) {
+    if (!refund.failure_balance_transaction) {
+      throw new Error("Stripe hasn't issued the refund failure balance transaction yet.");
+    }
+    const balance = stripeBalance(refund.failure_balance_transaction);
+    if (
+      balance.amount <= 0 ||
+      (balance.currency === checkout.currency && balance.amount !== amount)
+    ) {
+      throw new Error("Stripe returned unexpected refund failure amounts.");
+    }
+    failureEntryId = await postRefundMovement(
+      tx,
+      checkout,
+      row,
+      refund,
+      receivable.id,
+      -amount,
+      -receivableBase,
+      balance,
+    );
+    total -= amount;
+  }
+  if (existing) {
+    await tx
+      .update(invoiceCheckoutRefund)
+      .set({ failureEntryId })
+      .where(eq(invoiceCheckoutRefund.id, existing.id));
+  } else {
+    await tx.insert(invoiceCheckoutRefund).values({
+      workspaceId: checkout.workspaceId,
+      checkoutId: checkout.id,
+      refundId: refund.id,
+      amountMinor: amount,
+      entryId,
+      failureEntryId,
+    });
+  }
   await tx
     .update(invoiceCheckout)
     .set({ refundedMinor: total })
@@ -568,7 +645,7 @@ async function syncRefund(
   config: StripeCheckoutSettings,
   refund: StripeRefund,
 ) {
-  if (refund.status !== "succeeded" || !refund.charge) {
+  if (!["succeeded", "failed"].includes(refund.status) || !refund.charge) {
     return;
   }
   const charge = await fetchStripeCharge(config, refund.charge);
@@ -638,6 +715,7 @@ export async function stripeCheckoutWebhook(request: Request, deps: CheckoutDeps
       case "checkout.session.expired":
         await syncSession(deps, config, await fetchStripeSession(config, id));
         break;
+      case "refund.failed":
       case "refund.created":
       case "refund.updated":
         await syncRefund(deps, config, await fetchStripeRefund(config, id));

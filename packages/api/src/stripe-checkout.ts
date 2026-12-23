@@ -6,7 +6,10 @@ import { z } from "zod";
 const ProviderId = z.string().min(1).max(200);
 const Currency = z.string().regex(/^[a-z]{3}$/);
 const Timestamp = z.number().int().positive();
-const Metadata = z.record(z.string(), z.string()).default({});
+const Metadata = z
+  .record(z.string(), z.string())
+  .nullish()
+  .transform((value) => value ?? {});
 export const CHECKOUT_METADATA = "basewyse_invoice_checkout";
 
 const Settings = z.object({
@@ -31,7 +34,7 @@ export function stripeCheckoutSettings() {
 
 const Session = z.object({
   id: ProviderId,
-  status: z.enum(["open", "complete", "expired"]),
+  status: z.enum(["open", "complete", "expired"]).nullable(),
   payment_status: z.enum(["paid", "unpaid", "no_payment_required"]),
   currency: Currency.nullable(),
   amount_total: z.number().int().nullable(),
@@ -74,6 +77,7 @@ const Refund = z.object({
   currency: Currency,
   status: z.string(),
   balance_transaction: Balance.nullable(),
+  failure_balance_transaction: Balance.nullish(),
 });
 
 export type StripeCharge = z.infer<typeof Charge>;
@@ -123,17 +127,36 @@ const zeroDecimal = new Set(
   "BIF CLP DJF GNF JPY KMF KRW MGA PYG RWF VND VUV XAF XOF XPF".split(" "),
 );
 
+// Stripe represents these currencies with three decimals and requires the final digit to be zero.
+const threeDecimal = new Set(["BHD", "JOD", "KWD", "OMR", "TND"]);
+
 function stripeDigits(currency: string) {
-  return zeroDecimal.has(currency) ? 0 : 2;
+  return threeDecimal.has(currency) ? 3 : zeroDecimal.has(currency) ? 0 : 2;
+}
+
+/** The smallest amount, in ledger minor units, representable on Stripe's amount grid. */
+export function stripeCheckoutIncrement(currency: string) {
+  const digits = minorDigitsOf(currency);
+  if (digits > 2 && !threeDecimal.has(currency)) {
+    return null;
+  }
+  if (threeDecimal.has(currency)) {
+    return 10;
+  }
+  if (["ISK", "UGX"].includes(currency)) {
+    return 10 ** digits;
+  }
+  return Math.max(1, 10 ** (digits - stripeDigits(currency)));
 }
 
 /** Stripe's ISK and UGX use two digits on the wire but cannot charge fractional major units. */
 export function stripeAmount(minor: number, currency: string) {
-  const raw = (minor * 10 ** stripeDigits(currency)) / 10 ** minorDigitsOf(currency);
-  if (!Number.isSafeInteger(raw) || raw <= 0 || raw > 99_999_999) {
+  const increment = stripeCheckoutIncrement(currency);
+  if (!increment || minor % increment !== 0) {
     return null;
   }
-  if (["ISK", "UGX"].includes(currency) && raw % 100 !== 0) {
+  const raw = (minor * 10 ** stripeDigits(currency)) / 10 ** minorDigitsOf(currency);
+  if (!Number.isSafeInteger(raw) || raw <= 0 || raw > 99_999_999) {
     return null;
   }
   return raw;
@@ -198,12 +221,18 @@ export async function findStripeSession(
     "created[lte]": String(Math.ceil(checkout.expiresAt.getTime() / 1000)),
     limit: "100",
   });
-  const Page = z.object({ data: z.array(Session), has_more: z.boolean() });
+  const Page = z.object({
+    data: z.array(Session.pick({ id: true, metadata: true })),
+    has_more: z.boolean(),
+  });
   for (;;) {
     const page = await stripe(config, `checkout/sessions?${query}`, Page);
     const match = page.data.find((each) => each.metadata[CHECKOUT_METADATA] === checkout.id);
-    if (match || !page.has_more) {
-      return match ?? null;
+    if (match) {
+      return fetchStripeSession(config, match.id);
+    }
+    if (!page.has_more) {
+      return null;
     }
     const lastId = page.data.at(-1)?.id;
     if (!lastId || lastId === query.get("starting_after")) {
@@ -226,7 +255,11 @@ export function fetchStripeCharge(config: StripeCheckoutSettings, id: string) {
 }
 
 export function fetchStripeRefund(config: StripeCheckoutSettings, id: string) {
-  return stripe(config, `refunds/${encodeURIComponent(id)}?expand[]=balance_transaction`, Refund);
+  return stripe(
+    config,
+    `refunds/${encodeURIComponent(id)}?expand[]=balance_transaction&expand[]=failure_balance_transaction`,
+    Refund,
+  );
 }
 
 const Event = z.object({

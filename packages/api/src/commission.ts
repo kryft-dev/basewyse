@@ -18,6 +18,9 @@ import {
   commissionAttributionDecision,
   deal,
   invoice,
+  invoiceCheckout,
+  invoiceCheckoutRefund,
+  journalLine,
   lead,
   membership,
   outreachTouch,
@@ -221,6 +224,18 @@ const dealOfInvoice = sql<
   string | null
 >`coalesce(${invoice.dealId}, ${wonDealForProject(invoice.projectId)})`;
 
+/** Net cash taken from or returned to clearing, including a refund failure's reversal. */
+const refundCashBase = sql<string | null>`(
+  select sum(movement.base_minor)
+  from ${invoiceCheckoutRefund} refund
+  join ${journalLine} movement
+    on movement.workspace_id = refund.workspace_id
+    and movement.entry_id in (refund.entry_id, refund.failure_entry_id)
+    and movement.account_id = ${invoiceCheckout.clearingAccountId}
+  where refund.workspace_id = ${invoiceCheckout.workspaceId}
+    and refund.checkout_id = ${invoiceCheckout.id}
+)`;
+
 /**
  * The commission lines of the payments matching `where`, for everyone: one for the deal's owner
  * and one for its referrer, where their rules give them one. Runs as the server.
@@ -243,12 +258,15 @@ export async function commissionLines(
       amountMinor: payment.amountMinor,
       netBaseMinor: payment.netBaseMinor,
       grossBaseMinor: payment.grossBaseMinor,
+      refundedMinor: invoiceCheckout.refundedMinor,
+      refundCashBase,
       invoiceId: invoice.id,
       invoiceNumber: invoice.number,
       dealId: dealOfInvoice,
     })
     .from(payment)
     .innerJoin(invoice, eq(invoice.id, payment.invoiceId))
+    .leftJoin(invoiceCheckout, eq(invoiceCheckout.paymentId, payment.id))
     .where(where)
     .orderBy(asc(payment.receivedOn), asc(payment.createdAt));
   const names = await namesOf(tx);
@@ -278,13 +296,18 @@ export async function commissionLines(
       deals.set(paid.dealId, row);
     }
     // Payments recorded before routes have no net: in base, the gross is all that is known.
-    const net =
+    const originalNet =
       paid.netBaseMinor ??
       paid.grossBaseMinor ??
       (paid.currency === settings.baseCurrency ? paid.amountMinor : null);
-    if (net === null) {
+    if (originalNet === null) {
       continue;
     }
+    // A fully refunded receipt earns zero. A partial refund reduces actual net clearing cash.
+    const net =
+      paid.refundedMinor === paid.amountMinor
+        ? 0
+        : Math.max(0, originalNet + Number(paid.refundCashBase ?? 0));
     const base = {
       paymentId: paid.id,
       receivedOn: paid.receivedOn,
@@ -360,14 +383,17 @@ async function expectedOf(tx: Transaction, caller: Pick<Caller, "workspaceId">) 
     .from(deal)
     .innerJoin(pipelineStage, eq(pipelineStage.id, deal.stageId))
     .where(sql`${deal.outcome} <> 'lost'`);
-  // What clients have paid against each deal so far, gross, in base.
+  // What clients have paid against each deal so far, gross less refunds, at the receipt rates.
+  const gross = sql`coalesce(${payment.grossBaseMinor}, case when ${payment.currency} = ${settings.baseCurrency} then ${payment.amountMinor} else 0 end)`;
+  const refundedGross = sql`round((${gross})::numeric * coalesce(${invoiceCheckout.refundedMinor}, 0) / ${payment.amountMinor})`;
   const paid = await tx
     .select({
       dealId: dealOfInvoice,
-      grossBase: sql<number>`sum(coalesce(${payment.grossBaseMinor}, case when ${payment.currency} = ${settings.baseCurrency} then ${payment.amountMinor} else 0 end))::bigint`,
+      grossBase: sql<number>`sum(${gross} - ${refundedGross})::bigint`,
     })
     .from(payment)
     .innerJoin(invoice, eq(invoice.id, payment.invoiceId))
+    .leftJoin(invoiceCheckout, eq(invoiceCheckout.paymentId, payment.id))
     .groupBy(dealOfInvoice);
   const received = new Map(paid.map((one) => [one.dealId, Number(one.grossBase)]));
   const out: Array<z.infer<typeof Expected>> = [];

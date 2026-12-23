@@ -517,8 +517,8 @@ receipt requirements off for this account. Set the following on the app:
 
 Register a Stripe webhook destination for `<BETTER_AUTH_URL>/api/webhooks/stripe`
 in the same account and mode as the API key. Subscribe to
-`checkout.session.completed`, `checkout.session.expired`, `refund.created` and
-`refund.updated`. Use the test-mode key and destination to verify a deployment
+`checkout.session.completed`, `checkout.session.expired`, `refund.created`,
+`refund.updated`, and `refund.failed`. Use the test-mode key and destination to verify a deployment
 before switching it to live mode. Checkout return links use `BETTER_AUTH_URL`.
 Each Basewyse instance configures one Stripe merchant and workspace.
 
@@ -528,8 +528,9 @@ programme scope as invoice details. It accepts an optional `amountMinor` for a
 partial payment. Omitting that field starts checkout for the balance due or
 resumes an existing attempt. Follow the returned `url` when present. A pending
 attempt reserves its amount until Stripe confirms settlement or expiry. Manual
-payment recording remains available for the unreserved balance. Stripe currency
-and amount limits apply.
+payment recording remains available for the unreserved balance. When staff act
+on a stale invoice reservation, Basewyse checks Stripe for an expired session or
+verifies that no session was created. Stripe currency and amount limits apply.
 
 `portal.invoice` returns `checkout` with `canPay`, `canResume`, `status`,
 `amountMinor`, `refundedMinor` and `receiptUrl`. Each recorded payment also
@@ -542,6 +543,8 @@ provider's balance transaction records the net in Stripe clearing, the processin
 fee in platform fees, and any conversion through the existing payment route.
 Successful refunds made in Stripe reopen the receivable by the refunded amount,
 post the net out of clearing and reflect any fee returned or charged by Stripe.
+If a refund later fails, its failure balance movement returns funds to clearing
+and restores the original receivable settlement.
 Each charge or refund posts once even if Stripe repeats a delivery. Record Stripe
 payouts as transfers from Stripe clearing to the deposit account and reconcile
 those transfers using the Stripe and bank statements. Leave the clearing account

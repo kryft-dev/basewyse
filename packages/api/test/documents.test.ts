@@ -114,6 +114,45 @@ describe("document statuses", () => {
     expect((await owner.document.get({ id: draft.id })).signersList).toEqual(sent.signersList);
   }, 60_000);
 
+  it("requires paper signing for secondary parties without expanding portal access", async () => {
+    const { owner, oro, acme, other } = await setUp();
+    const template = await owner.template.create({
+      key: "multi_party",
+      name: "Multiple parties",
+      source: '#let render(secondary: (name: "")) = [Agreement with #secondary.name]',
+      fields: [{ key: "secondary", label: "Secondary company", kind: "party", required: true }],
+    });
+    const draft = await owner.document.create({
+      templateVersionId: template.latestVersionId,
+      companyId: oro.id,
+      fields: { secondary: acme.id },
+    });
+    const contact = await owner.contact.create({
+      companyId: acme.id,
+      name: "Secondary signatory",
+      email: other.email,
+    });
+    const edited = await owner.document.setSigners({
+      id: draft.id,
+      signers: [
+        { side: "agency", name: "Agency signatory" },
+        { side: "party", companyId: acme.id, contactId: contact.id },
+      ],
+    });
+    expect(edited.paperOnly).toBe(true);
+    expect(edited.signersList[1]).toMatchObject({ companyId: acme.id, name: contact.name });
+    await expect(owner.document.send({ id: draft.id })).rejects.toThrow(
+      "Secondary parties sign on paper.",
+    );
+    expect((await owner.document.get({ id: draft.id })).status).toBe("draft");
+    const file = new File(["%PDF-1.4\n% signed on paper\n"], "signed.pdf", {
+      type: "application/pdf",
+    });
+    const executed = await owner.document.uploadSigned({ id: draft.id, file });
+    expect(executed).toMatchObject({ status: "executed", signers: { onPaper: true } });
+    expect(await errorCode(other.api.portal.documents.get({ id: draft.id }))).toBe("NOT_FOUND");
+  }, 60_000);
+
   it("goes draft → in review → sent → partly signed → executed", async () => {
     const { owner, client, draft } = await setUp();
     expect(draft.status).toBe("draft");

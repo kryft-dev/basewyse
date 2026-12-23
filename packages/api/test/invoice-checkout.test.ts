@@ -12,6 +12,7 @@ import { afterAll, afterEach, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { stripeCheckoutWebhook } from "../src/index.ts";
+import { fromStripeAmount, stripeAmount, stripeCheckoutIncrement } from "../src/stripe-checkout.ts";
 import { agency, closeAll, database, errorCode, events } from "./harness.ts";
 
 afterAll(closeAll);
@@ -25,6 +26,19 @@ const sessionUrl = "https://checkout.stripe.com/c/pay/test";
 const receiptUrl = "https://pay.stripe.com/receipts/payment/test";
 const checkoutMetadata = "basewyse_invoice_checkout";
 const lines = [{ description: "Website", quantity: 1, unitPriceMinor: 10_000 }];
+it("preserves Stripe minor units and rejects amounts off the currency grid", () => {
+  for (const currency of ["BHD", "JOD", "KWD", "OMR", "TND"]) {
+    expect(stripeAmount(12_340, currency)).toBe(12_340);
+    expect(fromStripeAmount(12_340, currency)).toBe(12_340);
+    expect(stripeAmount(12_345, currency)).toBeNull();
+    expect(stripeCheckoutIncrement(currency)).toBe(10);
+  }
+  expect(stripeAmount(1000, "IQD")).toBeNull();
+  expect(stripeCheckoutIncrement("IQD")).toBeNull();
+  expect(stripeAmount(1200, "JPY")).toBe(1200);
+  expect(stripeAmount(1200, "ISK")).toBe(120_000);
+  expect(fromStripeAmount(120_000, "ISK")).toBe(1200);
+});
 
 function notify(
   type: string,
@@ -56,10 +70,21 @@ function notify(
 }
 
 it("checks access and reconciles Stripe partial payments, fees, refunds and delivery retries", async () => {
-  const { owner, ws, join } = await agency("Checkout");
+  const { owner, ownerId, ws, join } = await agency("Checkout");
   const client = await owner.company.create({ name: "Client" });
   const other = await owner.company.create({ name: "Other client" });
-  const issued = await owner.invoice.create({ companyId: client.id, lines });
+  const deal = await owner.deal.create({
+    companyId: client.id,
+    title: "Website",
+    valueMinor: 10_000,
+  });
+  await owner.deal.win({ id: deal.id });
+  await owner.commission.setRule({
+    memberId: ownerId,
+    startsOn: "2020-01-01",
+    tiers: [{ upToMinor: null, basisPoints: 1000 }],
+  });
+  const issued = await owner.invoice.create({ companyId: client.id, dealId: deal.id, lines });
   await owner.invoice.send({ id: issued.id });
   const draft = await owner.invoice.create({ companyId: client.id, lines });
   const payer = await join("payer", ["client_admin"], client.id);
@@ -101,6 +126,7 @@ it("checks access and reconciles Stripe partial payments, fees, refunds and deli
   const paid = { amount: 4000, fee: 120, net: 3880, currency: "usd", created: now };
   let chargeHasBalance = false;
   let stripeCanCreateSession = true;
+  let firstRefundFailed = false;
 
   function session(
     attempt: { id: string; amount: number; status: "open" | "complete" | "expired" },
@@ -136,7 +162,7 @@ it("checks access and reconciles Stripe partial payments, fees, refunds and deli
     const path = new URL(url).pathname;
     if (path === "/v1/checkout/sessions") {
       if (request.method === "GET") {
-        return Response.json({ data: [], has_more: false });
+        return Response.json({ data: [{ id: "cs_unrelated", metadata: null }], has_more: false });
       }
       if (!stripeCanCreateSession) {
         throw new Error("Stripe Checkout timed out");
@@ -176,15 +202,17 @@ it("checks access and reconciles Stripe partial payments, fees, refunds and deli
     }
     if (path.startsWith("/v1/refunds/")) {
       const id = path.split("/").pop()!;
-      const amount = id === "re_first" ? 1500 : 2500;
+      const amount = id === "re_last" ? 2500 : 1500;
       const fee = id === "re_first" ? -20 : 0;
+      const failed = id === "re_first" && firstRefundFailed;
       return Response.json({
         id,
-        status: "succeeded",
+        status: failed ? "failed" : "succeeded",
         charge: chargeId,
         amount,
         currency: "usd",
         balance_transaction: { ...paid, amount: -amount, fee, net: -amount - fee },
+        failure_balance_transaction: failed ? { ...paid, amount, fee: 0, net: amount } : null,
       });
     }
     throw new Error("Unexpected Stripe request");
@@ -251,6 +279,19 @@ it("checks access and reconciles Stripe partial payments, fees, refunds and deli
     }),
   );
   expect(await errorCode(wrong.api.portal.invoice(input))).toBe("NOT_FOUND");
+  const stripePayment = (await reader.api.portal.invoice(input)).payments.find(
+    (one) => one.method === "stripe",
+  )!;
+  const assertCommission = async (netBaseMinor: number, amountMinor: number, remaining: number) => {
+    const statement = await owner.commission.statement({ paymentId: stripePayment.id });
+    expect(statement.lines).toMatchObject([{ netBaseMinor, amountMinor }]);
+    const overview = await owner.commission.overview();
+    expect(overview.expected).toMatchObject(
+      remaining === 0 ? [] : [{ deal: { id: deal.id }, basisMinor: remaining }],
+    );
+    return overview;
+  };
+  await assertCommission(3880, 388, 5000);
 
   expect((await notify("refund.created", "re_first")).status).toBe(204);
   expect((await notify("refund.updated", "re_first")).status).toBe(204);
@@ -259,12 +300,25 @@ it("checks access and reconciles Stripe partial payments, fees, refunds and deli
     paidMinor: 3500,
     checkout: { status: "partly_refunded", refundedMinor: 1500 },
   });
+  await assertCommission(2400, 240, 6500);
   expect((await notify("refund.created", "re_last")).status).toBe(204);
   expect(await payer.api.portal.invoice(input)).toMatchObject({
     dueMinor: 9000,
     paidMinor: 1000,
     checkout: { status: "refunded", refundedMinor: 4000 },
   });
+  await assertCommission(0, 0, 9000);
+
+  firstRefundFailed = true;
+  expect((await notify("refund.failed", "re_first")).status).toBe(204);
+  expect((await notify("refund.updated", "re_first")).status).toBe(204);
+  expect(await payer.api.portal.invoice(input)).toMatchObject({
+    dueMinor: 7500,
+    paidMinor: 2500,
+    checkout: { status: "partly_refunded", refundedMinor: 2500 },
+  });
+  await assertCommission(1400, 140, 7500);
+  expect((await notify("refund.created", "re_replacement")).status).toBe(204);
 
   await database.withWorkspace(ws.id, async (tx) => {
     const posted = await tx
@@ -296,7 +350,18 @@ it("checks access and reconciles Stripe partial payments, fees, refunds and deli
         expect.objectContaining({ accountId: clearing.id, amount: -1480, base: -1480 }),
       ]),
     );
-    expect(await tx.select().from(invoiceCheckoutRefund)).toHaveLength(2);
+    expect(breakdown("re_first")).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: "receivable", amount: -1500, base: -1500 }),
+        expect.objectContaining({ accountId: clearing.id, amount: 1500, base: 1500 }),
+      ]),
+    );
+    expect(breakdown("re_first")).toHaveLength(5);
+    const refunds = await tx.select().from(invoiceCheckoutRefund);
+    expect(refunds).toHaveLength(3);
+    expect(refunds.find((one) => one.refundId === "re_first")?.failureEntryId).toEqual(
+      expect.any(String),
+    );
   });
 
   expect(await payer.api.portal.pay(input)).toEqual({ status: "pending", url: sessionUrl });
@@ -317,9 +382,10 @@ it("checks access and reconciles Stripe partial payments, fees, refunds and deli
       .set({ expiresAt: new Date(Date.now() - 6 * 60 * 1000) })
       .where(and(eq(invoiceCheckout.invoiceId, issued.id), isNull(invoiceCheckout.sessionId))),
   );
-  expect(await payer.api.portal.pay(input)).toEqual({ status: "failed", url: null });
-
-  await owner.payment.record({ invoiceId: issued.id, amountMinor: 9000 });
+  const manual = await owner.payment.record({ invoiceId: issued.id, amountMinor: 9000 });
+  expect(manual.state).toBe("paid");
+  expect((await assertCommission(0, 0, 0)).members).toMatchObject([{ earnedMinor: 1000 }]);
+  expect((await payer.api.portal.invoice(input)).checkout.status).toBe("failed");
   expect(await errorCode(payer.api.portal.pay(input))).toBe("CONFLICT");
 
   await database.withWorkspace(

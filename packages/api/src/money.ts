@@ -52,7 +52,11 @@ import { z } from "zod";
 import { clientResourceReaders } from "./client-resource.ts";
 import { wonDealForProject } from "./commission.ts";
 import type { ApiContext } from "./context.ts";
-import { lockCheckoutInvoice, pendingCheckout } from "./invoice-checkout-reservation.ts";
+import {
+  lockCheckoutInvoice,
+  pendingCheckout,
+  recoverExpiredCheckout,
+} from "./invoice-checkout-reservation.ts";
 import {
   deliveryOf,
   InvoiceDelivery,
@@ -1428,8 +1432,9 @@ export const invoiceProcedures = {
       z.object({ id: z.uuid(), reason: z.string().trim().min(1).max(500), on: Day.optional() }),
     )
     .output(InvoicePage)
-    .handler(({ input, context }) =>
-      changeInvoice(context, async (tx) => {
+    .handler(async ({ input, context }) => {
+      await recoverExpiredCheckout(context, input.id);
+      return changeInvoice(context, async (tx) => {
         const row = await lockInvoice(tx, input.id);
         if (await pendingCheckout(tx, row.id)) {
           throw new ORPCError("CONFLICT", { message: "An online payment is pending." });
@@ -1464,8 +1469,8 @@ export const invoiceProcedures = {
           ],
         });
         return row.id;
-      }),
-    ),
+      });
+    }),
 
   /**
    * Voids a draft or a sent invoice that has no payments, with a reason. A sent one's entry is
@@ -1548,8 +1553,9 @@ export const invoiceProcedures = {
     .route({ method: "POST", path: "/invoices/{id}/void", summary: "Void an invoice" })
     .input(z.object({ id: z.uuid(), reason: z.string().trim().min(1).max(500) }))
     .output(InvoicePage)
-    .handler(({ input, context }) =>
-      changeInvoice(context, async (tx) => {
+    .handler(async ({ input, context }) => {
+      await recoverExpiredCheckout(context, input.id);
+      return changeInvoice(context, async (tx) => {
         const row = await lockInvoice(tx, input.id);
         if (row.status === "void") {
           throw new ORPCError("CONFLICT", { message: "This invoice is already void." });
@@ -1610,8 +1616,8 @@ export const invoiceProcedures = {
           })
           .where(eq(invoice.id, row.id));
         return row.id;
-      }),
-    ),
+      });
+    }),
 };
 
 /** The account each kind of leg posts to unless the payment names another. */
@@ -1817,11 +1823,12 @@ export const paymentProcedures = {
     })
     .input(PaymentInput)
     .output(InvoicePage)
-    .handler(({ input, context }) =>
-      changeInvoice(context, async (tx) => {
-        if (input.legs.length > 0) {
-          requirePermission(context, "payment.fees.record");
-        }
+    .handler(async ({ input, context }) => {
+      if (input.legs.length > 0) {
+        requirePermission(context, "payment.fees.record");
+      }
+      await recoverExpiredCheckout(context, input.invoiceId);
+      return changeInvoice(context, async (tx) => {
         const row = await lockInvoice(tx, input.invoiceId);
         const owed = await owedOn(tx, row.id);
         const pending = await pendingCheckout(tx, row.id);
@@ -1832,6 +1839,6 @@ export const paymentProcedures = {
         }
         await recordInvoicePayment(tx, context, row, input, owed);
         return row.id;
-      }),
-    ),
+      });
+    }),
 };
