@@ -27,7 +27,7 @@ import {
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 
 import { DOCUMENT_STATUSES, REVIEW_FLAGS } from "../documents.ts";
-import type { FieldValue, JsonObject } from "../documents.ts";
+import type { DocumentCommentAnchor, FieldValue, JsonObject } from "../documents.ts";
 import { membership } from "./auth.ts";
 import { bytea, createdAt, id, updatedAt, workspaceId } from "./columns.ts";
 import { contact } from "./contacts.ts";
@@ -132,6 +132,11 @@ export const document = pgTable(
       sql`(${t.status} in ('executed', 'superseded') or (${t.status} = 'expired' and ${t.executedAt} is not null)) = (${t.executedSha256} is not null and ${t.executedVersionId} is not null and ${t.executedAt} is not null)`,
     ),
     check("document_void_check", sql`${t.status} <> 'void' or ${t.voidReason} is not null`),
+    index("document_due_expiry_idx")
+      .on(t.expiresOn, t.workspaceId)
+      .where(
+        sql`${t.expiresOn} is not null and ${t.status} in ('sent', 'partly_signed', 'executed')`,
+      ),
     foreignKey({
       name: "document_template_version_fk",
       columns: [t.workspaceId, t.templateVersionId],
@@ -369,6 +374,7 @@ export const documentComment = pgTable(
     body: text("body").notNull(),
     /** The flag the comment suggests. Only a person sets the document's own review. */
     flag: reviewFlag("flag"),
+    anchor: jsonb("anchor").$type<DocumentCommentAnchor>(),
     /** Written through an AI agent's request. */
     byAgent: boolean("by_agent").default(false).notNull(),
     createdAt: createdAt(),
@@ -389,6 +395,50 @@ export const documentComment = pgTable(
     inWorkspace("document_comment_in_workspace", t.workspaceId),
     notForClients("document_comment_client"),
     forStaff("document_comment_staff", ofVisibleDocument(t.documentId)),
+  ],
+);
+
+/** Durable, per-recipient signing reminders. Never exposed to client readers. */
+export const documentReminder = pgTable(
+  "document_reminder",
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    documentId: uuid("document_id").notNull(),
+    versionId: uuid("version_id").notNull(),
+    recipientId: uuid("recipient_id").notNull(),
+    signingStartedAt: timestamp("signing_started_at", { withTimezone: true }).notNull(),
+    sentDay: date("sent_day", { mode: "string" }).notNull(),
+    status: text("status").default("queued").notNull(),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    unique("document_reminder_daily_key").on(t.versionId, t.recipientId, t.sentDay),
+    index("document_reminder_pending_idx")
+      .on(t.workspaceId, t.nextAttemptAt, t.id)
+      .where(sql`${t.status} in ('queued', 'sending')`),
+    check(
+      "document_reminder_status_check",
+      sql`${t.status} in ('queued', 'sending', 'sent', 'skipped', 'failed', 'unconfirmed')`,
+    ),
+    foreignKey({
+      name: "document_reminder_document_fk",
+      columns: [t.workspaceId, t.documentId],
+      foreignColumns: [document.workspaceId, document.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "document_reminder_version_fk",
+      columns: [t.workspaceId, t.versionId],
+      foreignColumns: [documentVersion.workspaceId, documentVersion.id],
+    }),
+    foreignKey({
+      name: "document_reminder_recipient_fk",
+      columns: [t.workspaceId, t.recipientId],
+      foreignColumns: [membership.workspaceId, membership.id],
+    }),
+    inWorkspace("document_reminder_in_workspace", t.workspaceId),
+    notForClients("document_reminder_client"),
+    forStaff("document_reminder_staff", ofVisibleDocument(t.documentId)),
   ],
 );
 

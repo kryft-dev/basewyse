@@ -12,6 +12,7 @@ export interface LiveEvent {
   type: string;
   channelId?: string;
   messageId?: string;
+  parentId?: string;
   membershipId?: string;
 }
 
@@ -50,6 +51,7 @@ function parse(data: string): LiveEvent | undefined {
     type: String(value.type),
     channelId: "channelId" in value ? text(value.channelId) : undefined,
     messageId: "messageId" in value ? text(value.messageId) : undefined,
+    parentId: "parentId" in value ? text(value.parentId) : undefined,
     membershipId: "membershipId" in value ? text(value.membershipId) : undefined,
   };
 }
@@ -115,14 +117,26 @@ export function useLive(): LiveState {
           void queryClient.invalidateQueries({ queryKey: orpc.channel.key() });
           void queryClient.invalidateQueries({ queryKey: orpc.inbox.key() });
           void queryClient.invalidateQueries({ queryKey: orpc.portal.home.key() });
-          if (event.type.startsWith("message.") && event.channelId) {
+          if (event.channelId) {
             void queryClient.invalidateQueries({
               queryKey: orpc.message.list.key({ input: { channelId: event.channelId } }),
             });
-            if (event.messageId) {
+            if (event.type === "channel.changed") {
+              // Leaving a private channel also invalidates any linked message from that channel.
+              void queryClient.invalidateQueries({
+                queryKey: orpc.message.get.key({ input: { channelId: event.channelId } }),
+              });
+            } else if (event.messageId) {
               void queryClient.invalidateQueries({
                 queryKey: orpc.message.get.key({
                   input: { channelId: event.channelId, id: event.messageId },
+                }),
+              });
+            }
+            if (event.parentId) {
+              void queryClient.invalidateQueries({
+                queryKey: orpc.message.get.key({
+                  input: { channelId: event.channelId, id: event.parentId },
                 }),
               });
             }

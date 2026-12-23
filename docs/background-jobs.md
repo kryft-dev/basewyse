@@ -49,3 +49,9 @@ The invoice shows delivery status. When SMTP rejects a message or cannot connect
 ## Client request reminders
 
 A staff reminder for an open client request commits a Postgres outbox entry. The request history shows queued, sending, sent, failed, skipped or unconfirmed. The worker rechecks the open request, contact and current portal permissions before it emails a sign-in link to the assigned contact. It skips a resolved request or one whose assigned contact lost access. There is one entry per request per UTC day. An interrupted SMTP send becomes unconfirmed when its claim expires. The worker leaves that entry in history and avoids a duplicate send.
+
+## Document follow-up
+
+The worker queues delivery from a Postgres outbox when staff request signing reminders. It rechecks the signing round, the pending signer line and the recipient's current document access before sending. The document's audit trail shows how many reminders were queued and records each sent, skipped, failed or unconfirmed delivery. A recipient can be reminded once per PDF version per UTC day. An interrupted SMTP claim becomes unconfirmed when it expires.
+
+The same worker expires sent, partly signed and executed documents when their expiry date has passed in UTC. The latest PDF, signatures and audit trail stay available under their usual access rules. If the last signature committed before expiry, the worker seals the executed copy before marking the document expired.

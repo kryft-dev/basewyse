@@ -1,7 +1,8 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { Button } from "@/components/button";
 import { Glass } from "@/components/glass";
 import { Icon } from "@/components/icon";
 import { ProjectDelivery } from "@/components/project-delivery";
@@ -30,7 +31,7 @@ export default function ProjectScreen() {
   const styles = useStyles();
   const colors = usePalette();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { api } = useSession();
+  const { api, can } = useSession();
   const inbox = useInbox();
   const page = useLiveQuery(useCallback((client: ApiClient) => client.project.get({ id }), [id]));
   const [actionError, setActionError] = useState<string | null>(null);
@@ -46,7 +47,7 @@ export default function ProjectScreen() {
     } catch (error_) {
       setActionError(describeError(error_));
     }
-    page.reload();
+    inbox.notifyChange();
   }
 
   if (!project) {
@@ -69,6 +70,7 @@ export default function ProjectScreen() {
   const open = project.tasks.filter((task) => !isClosed(task.status));
   const closed = project.tasks.filter((task) => isClosed(task.status));
   const me = inbox.membershipId;
+  const canCreate = project.canWork && can("task.manage.own");
 
   return (
     <Screen
@@ -124,11 +126,14 @@ export default function ProjectScreen() {
 
       <ProjectDelivery project={project} />
 
-      {project.canWork ? (
-        <AddTask
-          projectName={project.name}
-          onAdd={(title) =>
-            act((client) => client.task.create({ title, projectId: id, assigneeIds: [] }))
+      {canCreate ? (
+        <Button
+          label="Add a task"
+          onPress={() =>
+            router.push({
+              pathname: "/new-task",
+              params: { projectId: id, projectName: project.name },
+            })
           }
         />
       ) : null}
@@ -139,9 +144,7 @@ export default function ProjectScreen() {
         <Glass radius={28} style={styles.empty}>
           <Text style={styles.emptyTitle}>No open tasks</Text>
           <Text style={styles.emptyText}>
-            {project.canWork
-              ? "Add one above. It is open to anyone on the project until someone claims it."
-              : "Nothing is waiting here."}
+            {canCreate ? "Add a task and choose who it’s on." : "Nothing is waiting here."}
           </Text>
         </Glass>
       ) : (
@@ -189,61 +192,6 @@ export default function ProjectScreen() {
   );
 }
 
-/** A glass bar to add a task to the project, open to anyone. */
-function AddTask({
-  projectName,
-  onAdd,
-}: {
-  projectName: string;
-  onAdd: (title: string) => Promise<void>;
-}) {
-  const styles = useStyles();
-  const colors = usePalette();
-  const [title, setTitle] = useState("");
-  const [busy, setBusy] = useState(false);
-  const trimmed = title.trim();
-
-  async function save() {
-    if (!trimmed || busy) {
-      return;
-    }
-    setBusy(true);
-    await onAdd(trimmed);
-    setTitle("");
-    setBusy(false);
-  }
-
-  return (
-    <Glass radius={26} style={styles.add}>
-      <TextInput
-        value={title}
-        onChangeText={setTitle}
-        placeholder={`Add a task to ${projectName}`}
-        placeholderTextColor={colors.muted}
-        accessibilityLabel="New task"
-        returnKeyType="done"
-        onSubmitEditing={() => void save()}
-        maxLength={500}
-        style={styles.addInput}
-      />
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Add task"
-        accessibilityState={{ disabled: !trimmed || busy }}
-        disabled={!trimmed || busy}
-        onPress={() => void save()}
-        style={[styles.addButton, !trimmed || busy ? styles.addDisabled : null]}
-      >
-        {busy ? (
-          <ActivityIndicator color={colors.onInk} />
-        ) : (
-          <Icon name="plus" size={20} strokeWidth={2.2} color={colors.onInk} />
-        )}
-      </Pressable>
-    </Glass>
-  );
-}
-
 const useStyles = themed((colors) =>
   StyleSheet.create({
     channels: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
@@ -279,17 +227,6 @@ const useStyles = themed((colors) =>
     avatarText: { fontSize: 11, fontWeight: "600", color: colors.onInk },
     chipName: { fontSize: 14, fontWeight: "600", color: colors.ink },
     chipRole: { fontSize: 13, color: colors.muted },
-    add: { flexDirection: "row", alignItems: "center", gap: 8, padding: 6, paddingLeft: 18 },
-    addInput: { flex: 1, height: 44, fontSize: 15, color: colors.ink },
-    addButton: {
-      width: 44,
-      height: 44,
-      borderRadius: 22,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: colors.ink,
-    },
-    addDisabled: { opacity: 0.45 },
     error: { fontSize: 14, color: colors.bad },
     group: { gap: 8 },
     groupTitle: { fontSize: 17, fontWeight: "600", color: colors.ink, paddingHorizontal: 6 },

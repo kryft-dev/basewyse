@@ -91,9 +91,11 @@ export function readableBy(caller: WorkspaceCaller): SQL {
     return clientReaches(caller);
   }
   const me = caller.membership.id;
-  const general = sql`(${channel.kind} = 'general' and (not ${channel.isPrivate} or exists (select 1 from ${channelMember} where ${channelMember.channelId} = ${channel.id} and ${channelMember.membershipId} = ${me})))`;
-  const ofProject = can(caller, "project.view.all")
-    ? sql`${channel.kind} <> 'general'`
-    : sql`(${channel.kind} <> 'general' and exists (select 1 from ${projectMember} where ${projectMember.projectId} = ${channel.projectId} and ${projectMember.membershipId} = ${me}))`;
-  return sql`(${general} or ${ofProject})`;
+  const member = sql`exists (select 1 from ${channelMember} where ${channelMember.channelId} = ${channel.id} and ${channelMember.membershipId} = ${me})`;
+  const general = sql`(${channel.kind} = 'general' and (not ${channel.isPrivate} or ${member}))`;
+  const direct = sql`(${channel.kind} = 'direct' and ${member})`;
+  const ofProject = sql`(${channel.kind} in ('project', 'client') and (
+    ${can(caller, "project.view.all")} or exists (select 1 from ${projectMember} where ${projectMember.projectId} = ${channel.projectId} and ${projectMember.membershipId} = ${me})
+  ))`;
+  return sql`(${general} or ${direct} or ${ofProject})`;
 }

@@ -1,45 +1,30 @@
-import { createContext, use, useCallback, useEffect, useRef, useState } from "react";
+import { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { describeError } from "./api";
-import type { ApiClient, InboxItem, MentionItem } from "./api";
-import type { Deal } from "./deals";
-import type { Invoice } from "./money";
-
-type Brief = Awaited<ReturnType<ApiClient["inbox"]["list"]>>["briefs"][number];
+import { inboxGroups, inboxMarkerScope, visibleInbox } from "./inbox-state";
+import type { InboxData } from "./inbox-state";
 import { useRealtime } from "./realtime";
 import type { SocketState } from "./realtime";
 import { useSession } from "./session";
+import { useInboxMarkers } from "./use-inbox-markers";
 
-interface InboxValue {
-  /** Needs you: open tasks on the caller. */
-  items: Array<InboxItem>;
-  /** Open tasks the caller made that are on other people. */
-  waitingOnOthers: Array<InboxItem>;
-  /** Needs you too: messages that mention the caller in channels they have not read since. */
-  mentions: Array<MentionItem>;
-  /** Needs you too, for owners and admins: invoices past their due date. */
-  invoices: Array<Invoice>;
-  /** Needs you too: tasks in review that the caller reviews. */
-  reviews: Array<InboxItem>;
-  /** Needs you too: the caller's open deals past their expected close date. */
-  deals: Array<Deal>;
-  /** Needs you too: AI lead briefs for the caller's leads, not yet marked done. */
-  briefs: Array<Brief>;
-  /** Calls `listener` on every realtime event, reconnect and change made here, so other screens refetch. Returns the unsubscribe. */
+interface InboxValue extends ReturnType<typeof visibleInbox> {
+  /** Subscribe to changes from this or another session. */
   onChange: (listener: () => void) => () => void;
-  /** Reloads subscribed screens after an API mutation on this device. */
+  /** Reload after an API mutation on this device. */
   notifyChange: () => void;
-  /** The caller's membership, to tell their own tasks from others'. */
   membershipId: string | null;
-  /** False until the first load finishes. */
   loaded: boolean;
   refreshing: boolean;
   error: string | null;
   socket: SocketState;
   refresh: () => Promise<void>;
-  add: (title: string) => Promise<void>;
   complete: (id: string) => Promise<void>;
+  dismissClientAsk: (messageId: string) => Promise<void>;
+  clearLocal: (key: string) => Promise<void>;
+  snooze: (key: string, until: Date) => Promise<void>;
+  restore: (key: string) => Promise<void>;
 }
 
 const InboxContext = createContext<InboxValue | null>(null);
@@ -52,20 +37,32 @@ export function useInbox() {
   return value;
 }
 
-/**
- * The signed-in person's inbox in the active workspace, kept fresh by the realtime socket.
- * Lives above the tabs so the socket stays open whichever tab is showing. Mount it keyed by the
- * workspace id, so switching workspace starts it afresh.
- */
+/** The signed-in member's Inbox, kept fresh by the socket whichever tab is showing. */
 export function InboxProvider({ children }: { children: ReactNode }) {
-  const { api, client, me } = useSession();
-  const [items, setItems] = useState<Array<InboxItem>>([]);
-  const [waitingOnOthers, setWaitingOnOthers] = useState<Array<InboxItem>>([]);
-  const [mentions, setMentions] = useState<Array<MentionItem>>([]);
-  const [invoices, setInvoices] = useState<Array<Invoice>>([]);
-  const [deals, setDeals] = useState<Array<Deal>>([]);
-  const [reviews, setReviews] = useState<Array<InboxItem>>([]);
-  const [briefs, setBriefs] = useState<Array<Brief>>([]);
+  const { api, client, instance, me, workspace } = useSession();
+  const [data, setData] = useState<InboxData | null>(null);
+  const [completing, setCompleting] = useState<ReadonlySet<string>>(new Set());
+  const groups = useMemo(() => inboxGroups(data), [data]);
+  const keys = useMemo(
+    () => Object.values(groups).flatMap((group) => group.map(({ key }) => key)),
+    [groups],
+  );
+  const membershipId = me?.membership?.id ?? null;
+  const scope =
+    !client && instance && workspace && membershipId
+      ? inboxMarkerScope(instance, workspace.id, membershipId)
+      : null;
+  const { markers, mark, markersLoaded, now } = useInboxMarkers(scope, keys);
+  const visible = visibleInbox(
+    {
+      ...groups,
+      items: groups.items.filter(({ item }) => !completing.has(item.id)),
+      waitingOnOthers: groups.waitingOnOthers.filter(({ item }) => !completing.has(item.id)),
+      reviews: groups.reviews.filter(({ item }) => !completing.has(item.id)),
+    },
+    markers,
+    now,
+  );
   const listeners = useRef(new Set<() => void>());
   const changed = useCallback(() => {
     for (const listener of listeners.current) {
@@ -78,37 +75,21 @@ export function InboxProvider({ children }: { children: ReactNode }) {
       listeners.current.delete(listener);
     };
   }, []);
-  const [membershipId, setMembershipId] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** Tasks marked done here that the server may not have confirmed yet, kept out of refetches. */
-  const completing = useRef(new Set<string>());
   /** Each fetch gets a number, so a slow older answer never overwrites a newer one. */
   const latest = useRef(0);
 
   const fetchInbox = useCallback(async () => {
-    if (!api) {
+    if (!api || client) {
       return;
     }
     const call = ++latest.current;
-    // Client members have no Inbox: they need only their membership (below).
-    if (client) {
-      return;
-    }
     try {
       const inbox = await api.inbox.list();
       if (call === latest.current) {
-        setItems(inbox.items.filter((item) => !completing.current.has(item.id)));
-        setWaitingOnOthers(
-          inbox.waitingOnOthers.filter((item) => !completing.current.has(item.id)),
-        );
-        setMentions(inbox.mentions);
-        setInvoices(inbox.invoices);
-        setDeals(inbox.deals);
-        setReviews(inbox.reviews);
-        setBriefs(inbox.briefs);
-        setMembershipId(inbox.membershipId);
+        setData(inbox);
         setError(null);
       }
     } catch (error_) {
@@ -123,14 +104,15 @@ export function InboxProvider({ children }: { children: ReactNode }) {
   }, [api, client]);
 
   useEffect(() => {
-    void fetchInbox();
+    const timer = setTimeout(() => void fetchInbox(), 0);
+    return () => clearTimeout(timer);
   }, [fetchInbox]);
 
-  // Any change in the workspace, and every (re)connect, means the inbox may be stale.
-  const socket = useRealtime(() => {
+  const notifyChange = useCallback(() => {
     changed();
     void fetchInbox();
-  });
+  }, [changed, fetchInbox]);
+  const socket = useRealtime(notifyChange);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -138,61 +120,69 @@ export function InboxProvider({ children }: { children: ReactNode }) {
     setRefreshing(false);
   }, [fetchInbox]);
 
-  const add = useCallback(
-    async (title: string) => {
-      if (!api) {
-        return;
-      }
-      await api.task.create({ title });
-      changed();
-      await fetchInbox();
-    },
-    [api, fetchInbox, changed],
-  );
-
   const complete = useCallback(
     async (id: string) => {
       if (!api) {
         return;
       }
-      completing.current.add(id);
-      const before = { items, waitingOnOthers };
-      setItems((current) => current.filter((item) => item.id !== id));
-      setWaitingOnOthers((current) => current.filter((item) => item.id !== id));
+      setCompleting((current) => new Set([...current, id]));
       try {
         await api.task.complete({ id });
-        changed();
+        setData(
+          (current) =>
+            current && {
+              ...current,
+              items: current.items.filter((item) => item.id !== id),
+              reviews: current.reviews.filter((item) => item.id !== id),
+              waitingOnOthers: current.waitingOnOthers.filter((item) => item.id !== id),
+            },
+        );
+        notifyChange();
       } catch (error_) {
-        setItems(before.items);
-        setWaitingOnOthers(before.waitingOnOthers);
         setError(describeError(error_));
       } finally {
-        completing.current.delete(id);
+        setCompleting(
+          (current) => new Set([...current].filter((completingId) => completingId !== id)),
+        );
       }
     },
-    [api, items, waitingOnOthers, changed],
+    [api, notifyChange],
+  );
+
+  const dismissClientAsk = useCallback(
+    async (messageId: string) => {
+      if (api) {
+        await api.inbox.dismissClientAsk({ messageId });
+        setData(
+          (current) =>
+            current && {
+              ...current,
+              clientAsks: current.clientAsks.filter((ask) => ask.messageId !== messageId),
+            },
+        );
+        notifyChange();
+      }
+    },
+    [api, notifyChange],
   );
 
   return (
     <InboxContext
       value={{
-        items,
-        waitingOnOthers,
-        mentions,
-        invoices,
-        deals,
-        reviews,
-        briefs,
+        ...visible,
         onChange,
-        notifyChange: changed,
-        membershipId: client ? (me?.membership?.id ?? null) : membershipId,
-        loaded: client || loaded,
+        notifyChange,
+        membershipId,
+        loaded: client || (loaded && markersLoaded),
         refreshing,
         error,
         socket,
         refresh,
-        add,
         complete,
+        dismissClientAsk,
+        clearLocal: (key) => mark(key, "done"),
+        snooze: (key, until) => mark(key, until.getTime()),
+        restore: (key) => mark(key),
       }}
     >
       {children}

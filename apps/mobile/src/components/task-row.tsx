@@ -82,11 +82,18 @@ export function TaskRow({
         ) : showProject ? (
           <Text style={styles.kind}>Task</Text>
         ) : null}
-        <Text style={[styles.title, done ? styles.titleDone : null]}>
-          {done ? null : <PriorityMark priority={task.priority} />}
-          <Text style={styles.number}>#{task.number} </Text>
-          {task.title}
-        </Text>
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel={`Open task #${task.number}, ${task.title}, ${statusWords[task.status]}`}
+          onPress={() => router.push({ pathname: "/tasks/[id]", params: { id: task.id } })}
+          style={styles.taskLink}
+        >
+          <Text style={[styles.title, done ? styles.titleDone : null]}>
+            {done ? null : <PriorityMark priority={task.priority} />}
+            <Text style={styles.number}>#{task.number} </Text>
+            {task.title}
+          </Text>
+        </Pressable>
         {(!done && task.dueOn) || where ? (
           <Text style={[styles.meta, !done && task.overdue ? styles.overdue : null]}>
             {!done && task.dueOn ? `${task.overdue ? "Overdue · due" : "Due"} ${task.dueOn}` : ""}
@@ -172,6 +179,7 @@ const useStyles = themed((colors) =>
     dotDone: { backgroundColor: colors.fg(0.2) },
     text: { flex: 1, gap: 2 },
     kind: { fontSize: 13, fontWeight: "600", color: colors.muted },
+    taskLink: { minHeight: 44, justifyContent: "center" },
     title: { fontSize: 15, lineHeight: 21, fontWeight: "600", color: colors.ink },
     titleDone: { color: colors.muted, textDecorationLine: "line-through" },
     meta: { fontSize: 13, lineHeight: 18, color: colors.muted },

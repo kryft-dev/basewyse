@@ -1,13 +1,15 @@
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ComponentRef } from "react";
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   FlatList,
   Keyboard,
   KeyboardAvoidingView,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -16,12 +18,21 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Background } from "@/components/background";
+import { ChatPeople } from "@/components/chat-people";
 import { Glass } from "@/components/glass";
 import { Icon } from "@/components/icon";
 import { when } from "@/components/task-row";
 import { describeError, isAccessDenied } from "@/lib/api";
 import type { ApiClient, ChannelPage, Message } from "@/lib/api";
-import { channelTitle, initials, kindWords, mentionedIn, startsAWord } from "@/lib/chat";
+import {
+  channelTitle,
+  initials,
+  kindWords,
+  mentionedIn,
+  messageHistory,
+  startsAWord,
+} from "@/lib/chat";
+import { openChatFile, pickAndSendChatFile } from "@/lib/chat-files";
 import { useInbox } from "@/lib/inbox";
 import { useLiveQuery } from "@/lib/live-query";
 import { onLiveEvent, sendTyping } from "@/lib/realtime";
@@ -33,59 +44,216 @@ const PAGE = 40;
 /** Messages from the same person within five minutes sit under one name. */
 const SAME_RUN = 5 * 60_000;
 
+function openThread(threadId: string) {
+  router.setParams({ threadId, messageId: "" });
+}
+
 /** One channel: its messages, newest at the bottom, live over the socket, and a composer. */
 export default function ChannelScreen() {
+  const { id, threadId, messageId } = useLocalSearchParams<{
+    id: string;
+    threadId?: string;
+    messageId?: string;
+  }>();
+  const linked = useLiveQuery(
+    useCallback(
+      (api: ApiClient) =>
+        messageId ? api.message.get({ channelId: id, id: messageId }) : Promise.resolve(null),
+      [id, messageId],
+    ),
+  );
+  const parentId =
+    threadId || (linked.data?.id === messageId ? (linked.data?.parentId ?? undefined) : undefined);
+  const waitingForLink = Boolean(
+    messageId && !threadId && linked.data?.id !== messageId && !linked.error,
+  );
+  return (
+    <Conversation
+      key={`${id}:${waitingForLink ? "loading" : (parentId ?? "timeline")}`}
+      id={id}
+      parentId={parentId}
+      messageId={messageId}
+      linkedMessage={linked.data?.id === messageId ? linked.data : null}
+      linkedError={linked.error}
+      waitingForLink={waitingForLink}
+    />
+  );
+}
+
+function Conversation({
+  id,
+  parentId,
+  messageId,
+  linkedMessage,
+  linkedError,
+  waitingForLink,
+}: {
+  id: string;
+  parentId?: string;
+  messageId?: string;
+  linkedMessage: Message | null;
+  linkedError: string | null;
+  waitingForLink: boolean;
+}) {
   const styles = useStyles();
   const colors = usePalette();
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const { api, client } = useSession();
-  const inbox = useInbox();
+  const { api, client, me: profile, instance, getCookie } = useSession();
   const insets = useSafeAreaInsets();
-  const me = inbox.membershipId;
+  const me = profile?.membership?.id ?? null;
   const page = useLiveQuery(useCallback((client: ApiClient) => client.channel.get({ id }), [id]));
   const channel = page.data?.id === id ? page.data : null;
-  const history = useHistory(id);
+  const history = useHistory(id, parentId, Boolean(channel) && !waitingForLink);
   const typing = useTyping(id, channel?.people ?? []);
   const [editing, setEditing] = useState<Message | null>(null);
+  const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const newest = history.messages.at(-1)?.id;
+  const newest = history.newestMessageId;
   const keyboardUp = useKeyboardUp();
 
-  // Looking at a channel reads it: its unread count and its mentions in the Inbox clear. Each
-  // newest message is marked once: marking sends `channel.read`, which refetches the channel,
-  // and that must not mark it again.
+  // Mark only the visible conversation as read, including when the app returns to the foreground.
   const marked = useRef<string | null>(null);
-  const unread = (channel?.unreadCount ?? 0) + (channel?.mentionCount ?? 0);
-  const loaded = channel !== undefined && channel !== null;
-  useEffect(() => {
-    if (!api || !loaded || newest === undefined) {
-      return;
-    }
-    const mark = `${id}:${newest}`;
-    if (unread === 0 && marked.current === mark) {
-      return;
-    }
-    marked.current = mark;
-    void api.channel.markRead({ id }).catch(() => undefined);
-  }, [api, loaded, id, newest, unread]);
+  const loaded = Boolean(channel && history.loaded && !history.error);
+  useFocusEffect(
+    useCallback(() => {
+      function read() {
+        if (
+          !api ||
+          !loaded ||
+          !newest ||
+          marked.current === newest ||
+          AppState.currentState !== "active"
+        ) {
+          return;
+        }
+        marked.current = newest;
+        void api.channel.markRead({ id, parentId, messageId: newest }).catch(() => {
+          if (marked.current === newest) {
+            marked.current = null;
+          }
+        });
+      }
+      read();
+      const listener = AppState.addEventListener("change", read);
+      return () => listener.remove();
+    }, [api, loaded, id, parentId, newest]),
+  );
+
+  function closeThread() {
+    router.replace({ pathname: "/channels/[id]", params: { id } });
+  }
 
   function act(message: Message) {
-    Alert.alert("Your message", undefined, [
-      { text: "Edit", onPress: () => setEditing(message) },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: () => {
-          if (!api) {
-            return;
-          }
-          api.message.delete({ id: message.id }).then(history.reload, (error_: unknown) => {
-            setError(describeError(error_));
-          });
-        },
-      },
+    if (!api) {
+      return;
+    }
+    const mine = message.author.id === me;
+    const canFlag = channel?.kind === "client" && !client && !message.clientAsk;
+    const options = [
+      ...(mine
+        ? [
+            { text: "Edit", onPress: () => setEditing(message) },
+            {
+              text: "Delete",
+              style: "destructive" as const,
+              onPress: () => {
+                void api.message.delete({ id: message.id }).then(
+                  () => history.reload(),
+                  (error_: unknown) => {
+                    setError(describeError(error_));
+                  },
+                );
+              },
+            },
+          ]
+        : []),
+      ...(canFlag
+        ? [
+            {
+              text: "Flag as client ask",
+              onPress: () => {
+                void api.message
+                  .flagAsk({ id: message.id })
+                  .then(history.reload, (error_: unknown) => {
+                    setError(describeError(error_));
+                  });
+              },
+            },
+          ]
+        : []),
+    ];
+    const cancel = { text: "Cancel", style: "cancel" as const };
+    Alert.alert("Message actions", undefined, options.length < 3 ? [cancel, ...options] : options, {
+      cancelable: true,
+    });
+  }
+
+  function manageChannel() {
+    if (!api || !channel) {
+      return;
+    }
+    const direct = channel.kind === "direct";
+    const leave = direct ? "Leave Direct" : "Leave channel";
+    Alert.alert("Channel actions", undefined, [
       { text: "Cancel", style: "cancel" },
+      ...(channel.canManageMembers
+        ? [{ text: "Add a member", onPress: () => setAdding(true) }]
+        : []),
+      ...(channel.canLeave
+        ? [
+            {
+              text: leave,
+              style: "destructive" as const,
+              onPress: () =>
+                Alert.alert(
+                  `${leave}?`,
+                  channel.isPrivate
+                    ? "You will lose access to this conversation and its threads."
+                    : undefined,
+                  [
+                    { text: "Cancel", style: "cancel" },
+                    {
+                      text: "Leave",
+                      style: "destructive",
+                      onPress: () => {
+                        void api.channel.leave({ id }).then(
+                          () => router.back(),
+                          (error_: unknown) => {
+                            setError(describeError(error_));
+                          },
+                        );
+                      },
+                    },
+                  ],
+                ),
+            },
+          ]
+        : []),
     ]);
+  }
+
+  function showAttachment(attachment: Message["attachments"][number]) {
+    if (instance) {
+      setError(null);
+      void openChatFile({ instance, getCookie }, attachment).catch((error_: unknown) => {
+        setError(error_ instanceof Error ? error_.message : "Could not open the attachment.");
+      });
+    }
+  }
+
+  function row(message: Message, continues = false, canOpenThread = false) {
+    const canFlag = channel?.kind === "client" && !client;
+    return (
+      <MessageRow
+        message={message}
+        continues={continues && message.id !== messageId}
+        highlight={message.id === messageId}
+        canAct={message.author.id === me || (canFlag && !message.clientAsk)}
+        canFlag={canFlag}
+        onAct={() => act(message)}
+        onAttachment={showAttachment}
+        onThread={canOpenThread ? () => openThread(message.id) : undefined}
+      />
+    );
   }
 
   return (
@@ -95,8 +263,8 @@ export default function ChannelScreen() {
         <View style={[styles.header, { paddingTop: insets.top + 4 }]}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Back"
-            onPress={() => router.back()}
+            accessibilityLabel={parentId ? "Back to channel" : "Back"}
+            onPress={parentId ? closeThread : () => router.back()}
             hitSlop={4}
             style={styles.roundPress}
           >
@@ -106,19 +274,43 @@ export default function ChannelScreen() {
           </Pressable>
           <View style={styles.headerText}>
             <Text style={styles.title} numberOfLines={1} accessibilityRole="header">
-              {channel ? channelTitle(channel) : "Channel"}
+              {parentId ? "Thread" : channel ? channelTitle(channel) : "Channel"}
             </Text>
             {channel ? (
               <Text
                 style={[styles.kind, channel.kind === "client" ? styles.kindClient : null]}
                 numberOfLines={1}
               >
-                {kindWords(channel)}
+                {parentId ? channelTitle(channel) : kindWords(channel)}
               </Text>
             ) : null}
           </View>
+          {channel && !client && (channel.canManageMembers || channel.canLeave) ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Channel actions"
+              onPress={manageChannel}
+              style={styles.roundPress}
+            >
+              <Glass radius={22} interactive style={styles.round}>
+                <Icon name="more" size={20} />
+              </Glass>
+            </Pressable>
+          ) : null}
         </View>
 
+        {adding && api && channel?.canManageMembers ? (
+          <ChatPeople
+            title="Add a member"
+            submit="Add member"
+            excluded={channel.isPrivate ? channel.people.map((person) => person.id) : undefined}
+            onClose={() => setAdding(false)}
+            onSubmit={async ([membershipId]) => {
+              await api.channel.addMember({ id, membershipId });
+              page.reload();
+            }}
+          />
+        ) : null}
         {channel?.kind === "client" && !client ? (
           <Glass radius={18} style={styles.clientNote}>
             <Icon name="person" size={16} color={colors.wait} />
@@ -128,6 +320,22 @@ export default function ChannelScreen() {
           </Glass>
         ) : null}
 
+        {channel && (history.parent || (messageId && (linkedMessage || linkedError))) ? (
+          <Glass radius={18} style={styles.threadCard}>
+            <ScrollView keyboardShouldPersistTaps="handled">
+              {history.parent ? row(history.parent) : null}
+              {linkedMessage && linkedMessage.id !== history.parent?.id ? (
+                <>
+                  <Text style={styles.linkedTitle}>Linked message</Text>
+                  {row(linkedMessage, false, !parentId)}
+                </>
+              ) : null}
+              {messageId && linkedError ? (
+                <Text style={styles.linkedTitle}>This message is unavailable.</Text>
+              ) : null}
+            </ScrollView>
+          </Glass>
+        ) : null}
         {page.error && !channel ? (
           <Glass radius={28} style={styles.empty}>
             <Text style={styles.emptyTitle}>This channel is not here</Text>
@@ -144,10 +352,15 @@ export default function ChannelScreen() {
             onEndReached={() => void history.loadOlder()}
             onEndReachedThreshold={0.3}
             ListEmptyComponent={
-              history.loaded ? (
+              history.error ? (
                 <View style={styles.none}>
-                  <Text style={styles.emptyTitle}>No messages yet</Text>
-                  <Text style={styles.emptyText}>Say hello. Type @ to mention someone.</Text>
+                  <Text style={styles.emptyText}>{history.error}</Text>
+                </View>
+              ) : history.loaded ? (
+                <View style={styles.none}>
+                  <Text style={styles.emptyTitle}>
+                    {parentId ? "No replies yet" : "No messages yet"}
+                  </Text>
                 </View>
               ) : (
                 <ActivityIndicator color={colors.accent} style={styles.none} />
@@ -165,14 +378,7 @@ export default function ChannelScreen() {
                 above !== undefined &&
                 above.author.id === item.author.id &&
                 item.createdAt.getTime() - above.createdAt.getTime() < SAME_RUN;
-              return (
-                <MessageRow
-                  message={item}
-                  continues={continues}
-                  mine={item.author.id === me}
-                  onAct={() => act(item)}
-                />
-              );
+              return row(item, continues, !parentId);
             }}
           />
         )}
@@ -181,22 +387,29 @@ export default function ChannelScreen() {
           {channel ? typing : ""}
         </Text>
         {error ? <Text style={styles.error}>{error}</Text> : null}
-        {channel ? (
+        {channel && !waitingForLink && (!parentId || history.parent) ? (
           <View style={{ paddingBottom: keyboardUp ? 8 : Math.max(insets.bottom, 12) }}>
-            <Composer
-              key={editing?.id ?? "new"}
-              channel={channel}
-              me={me}
-              editing={editing}
-              onCancelEdit={() => setEditing(null)}
-              onSent={() => {
-                setEditing(null);
-                setError(null);
-                history.reload();
-              }}
-              onJoined={page.reload}
-              onError={setError}
-            />
+            {history.parent?.deletedAt && !editing ? (
+              <Text style={styles.closed}>
+                Replies are closed because the original message was deleted.
+              </Text>
+            ) : (
+              <Composer
+                key={editing?.id ?? "new"}
+                channel={channel}
+                parentId={parentId}
+                me={me}
+                editing={editing}
+                onCancelEdit={() => setEditing(null)}
+                onSent={() => {
+                  setEditing(null);
+                  setError(null);
+                  history.reload();
+                }}
+                onJoined={page.reload}
+                onError={setError}
+              />
+            )}
           </View>
         ) : null}
       </KeyboardAvoidingView>
@@ -219,89 +432,98 @@ function useKeyboardUp() {
 }
 
 /** A channel's messages: the newest page, refetched on every realtime event, and older pages on demand. */
-function useHistory(channelId: string) {
+function useHistory(channelId: string, parentId: string | undefined, enabled: boolean) {
   const { api } = useSession();
   const { onChange } = useInbox();
-  const [byId, setById] = useState<ReadonlyMap<string, Message>>(new Map());
-  const [cursor, setCursor] = useState<string | null | undefined>(undefined);
+  type Page = Awaited<ReturnType<ApiClient["message"]["list"]>>;
+  const [pages, setPages] = useState<Array<Page>>([]);
+  const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const latest = useRef(0);
-
-  const merge = useCallback((messages: ReadonlyArray<Message>) => {
-    setById((current) => {
-      const next = new Map(current);
-      for (const message of messages) {
-        next.set(message.id, message);
-      }
-      return next;
-    });
-  }, []);
+  const refreshing = useRef(false);
+  const pageCount = useRef(1);
+  const nextCursor = useRef<string | null>(null);
 
   const loadNewest = useCallback(async () => {
-    if (!api) {
+    if (!api || !enabled) {
       return;
     }
     const call = ++latest.current;
+    refreshing.current = true;
     try {
-      const page = await api.message.list({ channelId, limit: PAGE });
+      const first = await api.message.list({ channelId, parentId, limit: PAGE });
+      const next = [first];
+      // Each older page starts at the preceding page's current cursor. Refreshes can shift
+      // those boundaries when new messages arrive, so walk them in server order.
+      let before = first.nextCursor;
+      while (before && next.length < pageCount.current && call === latest.current) {
+        const older = await api.message.list({ channelId, parentId, limit: PAGE, before });
+        next.push(older);
+        before = older.nextCursor;
+      }
       if (call === latest.current) {
-        merge(page.messages);
-        // Only the first load sets where older pages start; later ones just refresh the newest.
-        setCursor((current) => (current === undefined ? page.nextCursor : current));
+        nextCursor.current = before;
+        setPages(next);
+        setError(null);
       }
     } catch (error_) {
-      if (call === latest.current && isAccessDenied(error_)) {
-        setById(new Map());
-        setCursor(null);
+      if (call === latest.current) {
+        setError(describeError(error_));
+        if (isAccessDenied(error_)) {
+          setPages([]);
+          pageCount.current = 1;
+          nextCursor.current = null;
+        }
       }
     } finally {
-      setLoaded(true);
+      if (call === latest.current) {
+        refreshing.current = false;
+        setLoaded(true);
+      }
     }
-  }, [api, channelId, merge]);
+  }, [api, channelId, parentId, enabled]);
 
   useEffect(() => {
-    // The state changes only once the request answers, never synchronously.
-    // oxlint-disable-next-line react/set-state-in-effect
-    void loadNewest();
+    queueMicrotask(() => void loadNewest());
   }, [loadNewest]);
   useEffect(() => onChange(() => void loadNewest()), [onChange, loadNewest]);
 
   const loadOlder = useCallback(async () => {
-    if (!api || !cursor || loadingOlder) {
+    const cursor = nextCursor.current;
+    if (!api || !enabled || !cursor || loadingOlder || refreshing.current) {
       return;
     }
     setLoadingOlder(true);
     const pending = latest.current;
     try {
-      const page = await api.message.list({ channelId, before: cursor, limit: PAGE });
-      if (pending === latest.current) {
-        merge(page.messages);
-        setCursor(page.nextCursor);
+      const page = await api.message.list({ channelId, parentId, before: cursor, limit: PAGE });
+      if (pending === latest.current && cursor === nextCursor.current) {
+        nextCursor.current = page.nextCursor;
+        pageCount.current += 1;
+        setPages((current) => [...current, page]);
       }
     } catch (error_) {
-      if (pending === latest.current && isAccessDenied(error_)) {
-        setById(new Map());
-        setCursor(null);
+      if (pending === latest.current) {
+        setError(describeError(error_));
+        if (isAccessDenied(error_)) {
+          setPages([]);
+          pageCount.current = 1;
+          nextCursor.current = null;
+        }
       }
     } finally {
       setLoadingOlder(false);
     }
-  }, [api, channelId, cursor, loadingOlder, merge]);
+  }, [api, channelId, parentId, enabled, loadingOlder]);
 
-  const messages = useMemo(
-    () =>
-      [...byId.values()].sort(
-        (a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id),
-      ),
-    [byId],
-  );
-  const newestFirst = useMemo(() => [...messages].reverse(), [messages]);
+  const history = useMemo(() => messageHistory(pages), [pages]);
   return {
-    messages,
-    newestFirst,
+    ...history,
     loaded,
     loadingOlder,
+    parent: pages[0]?.parent ?? null,
+    error,
     loadOlder,
     reload: () => void loadNewest(),
   };
@@ -346,21 +568,31 @@ function useTyping(channelId: string, people: ReadonlyArray<{ id: string; name: 
 function MessageRow({
   message,
   continues,
-  mine,
+  highlight,
+  canAct,
+  canFlag,
   onAct,
+  onAttachment,
+  onThread,
 }: {
   message: Message;
   continues: boolean;
-  mine: boolean;
+  highlight: boolean;
+  canAct: boolean;
+  canFlag: boolean;
   onAct: () => void;
+  onAttachment: (attachment: Message["attachments"][number]) => void;
+  onThread?: () => void;
 }) {
   const styles = useStyles();
   const deleted = message.deletedAt !== null;
   return (
-    <Pressable
-      onLongPress={mine && !deleted ? onAct : undefined}
-      accessibilityHint={mine && !deleted ? "Long press to edit or delete" : undefined}
-      style={[styles.message, continues ? null : styles.messageStart]}
+    <View
+      style={[
+        styles.message,
+        continues ? null : styles.messageStart,
+        highlight ? styles.highlight : null,
+      ]}
     >
       {continues ? (
         <View style={styles.avatarSpace} />
@@ -384,8 +616,56 @@ function MessageRow({
             {message.editedAt ? <Text style={styles.edited}> (edited)</Text> : null}
           </Text>
         )}
+        {!deleted &&
+          message.attachments.map((attachment) => (
+            <Pressable
+              key={attachment.id}
+              accessibilityRole="button"
+              accessibilityLabel={`Open ${attachment.name}`}
+              onPress={() => onAttachment(attachment)}
+              style={styles.messageButton}
+            >
+              <Icon name="document" size={16} />
+              <Text style={styles.actionLabel} numberOfLines={1}>
+                {attachment.name}
+              </Text>
+            </Pressable>
+          ))}
+        {!deleted && canFlag && message.clientAsk ? (
+          <Text style={styles.linkedTitle}>
+            {message.clientAsk === "open"
+              ? "Client ask"
+              : message.clientAsk === "converted"
+                ? "Converted to task"
+                : "Ask dismissed"}
+          </Text>
+        ) : null}
+        {onThread && (!deleted || message.replyCount > 0) ? (
+          <Pressable accessibilityRole="button" onPress={onThread} style={styles.messageButton}>
+            <Icon name="chat" size={16} />
+            <Text style={styles.actionLabel}>
+              {message.replyCount > 0
+                ? `${message.replyCount} ${message.replyCount === 1 ? "reply" : "replies"}`
+                : "Reply in thread"}
+            </Text>
+            {message.unreadReplyCount > 0 ? (
+              <Text style={styles.threadUnread}>{message.unreadReplyCount} unread</Text>
+            ) : null}
+          </Pressable>
+        ) : null}
       </View>
-    </Pressable>
+      {canAct && !deleted ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Message actions"
+          onPress={onAct}
+          hitSlop={6}
+          style={styles.messageActions}
+        >
+          <Icon name="more" size={18} />
+        </Pressable>
+      ) : null}
+    </View>
   );
 }
 
@@ -417,6 +697,7 @@ function Body({ message }: { message: Message }) {
 
 function Composer({
   channel,
+  parentId,
   me,
   editing,
   onCancelEdit,
@@ -425,6 +706,7 @@ function Composer({
   onError,
 }: {
   channel: ChannelPage;
+  parentId?: string;
   me: string | null;
   editing: Message | null;
   onCancelEdit: () => void;
@@ -434,7 +716,7 @@ function Composer({
 }) {
   const styles = useStyles();
   const colors = usePalette();
-  const { api } = useSession();
+  const { api, instance, getCookie } = useSession();
   const { accent, accentShadow } = useBrand();
   const [text, setText] = useState(editing?.body ?? "");
   const [caret, setCaret] = useState(text.length);
@@ -447,8 +729,12 @@ function Composer({
       ? []
       : channel.people.filter((one) => one.id !== me && startsAWord(one.name, query)).slice(0, 5);
   const trimmed = text.trim();
+  const label = parentId ? "Reply in thread" : `Message ${channelTitle(channel)}`;
 
-  if (!channel.canPost) {
+  if (!channel.canPost && !editing) {
+    if (!channel.canJoin) {
+      return null;
+    }
     return (
       <Glass radius={26} style={styles.joinBar}>
         <Text style={styles.joinText}>You can read {channelTitle(channel)}. Join it to post.</Text>
@@ -478,13 +764,41 @@ function Composer({
       if (editing) {
         await api.message.edit({ id: editing.id, body: trimmed, mentionIds });
       } else {
-        await api.message.send({ channelId: channel.id, body: trimmed, mentionIds });
+        await api.message.send({ channelId: channel.id, parentId, body: trimmed, mentionIds });
       }
       setText("");
       setCaret(0);
       onSent();
     } catch (error_) {
       onError(describeError(error_));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function attach() {
+    if (!instance || busy) {
+      return;
+    }
+    setBusy(true);
+    onError(null);
+    try {
+      const sent = await pickAndSendChatFile(
+        { instance, getCookie },
+        {
+          channelId: channel.id,
+          parentId,
+          body: trimmed,
+          mentionIds: mentionedIn(trimmed, channel.people, me),
+        },
+      );
+      if (sent) {
+        setText("");
+        setCaret(0);
+        onSent();
+      }
+    } catch (error_) {
+      onError(error_ instanceof Error ? error_.message : "Could not send the file.");
     } finally {
       setBusy(false);
     }
@@ -530,6 +844,17 @@ function Composer({
         </View>
       ) : null}
       <Glass radius={26} style={styles.composer}>
+        {!editing && channel.canAttach ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Attach a file"
+            disabled={busy}
+            onPress={() => void attach()}
+            style={styles.attach}
+          >
+            <Icon name="plus" size={20} />
+          </Pressable>
+        ) : null}
         <TextInput
           ref={input}
           value={text}
@@ -541,9 +866,9 @@ function Composer({
             }
           }}
           onSelectionChange={(event) => setCaret(event.nativeEvent.selection.start)}
-          placeholder={`Message ${channelTitle(channel)}`}
+          placeholder={label}
           placeholderTextColor={colors.muted}
-          accessibilityLabel={editing ? "Edit message" : `Message ${channelTitle(channel)}`}
+          accessibilityLabel={editing ? "Edit message" : label}
           multiline
           maxLength={10_000}
           autoFocus={editing !== null}
@@ -598,6 +923,31 @@ const useStyles = themed((colors) =>
       gap: 10,
     },
     clientNoteText: { flex: 1, fontSize: 13, lineHeight: 18, color: colors.wait },
+    threadCard: { marginHorizontal: 12, marginVertical: 4, maxHeight: "35%", padding: 8 },
+    linkedTitle: { fontSize: 13, fontWeight: "600", color: colors.muted },
+    highlight: { borderRadius: 16, backgroundColor: colors.selected },
+    messageButton: {
+      alignSelf: "flex-start",
+      maxWidth: "100%",
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      minHeight: 38,
+      marginVertical: 2,
+      borderRadius: 19,
+      paddingHorizontal: 10,
+      backgroundColor: colors.hi(0.6),
+    },
+    actionLabel: { fontSize: 14, fontWeight: "600", color: colors.ink, flexShrink: 1 },
+    threadUnread: { fontSize: 12, fontWeight: "700", color: colors.ink },
+    messageActions: {
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    closed: { paddingHorizontal: 20, fontSize: 14, color: colors.muted },
     messages: { paddingHorizontal: 12, paddingVertical: 8 },
     none: { paddingVertical: 40, alignItems: "center", gap: 6 },
     older: { paddingVertical: 12 },
@@ -670,6 +1020,13 @@ const useStyles = themed((colors) =>
       borderRadius: 20,
       alignItems: "center",
       justifyContent: "center",
+    },
+    attach: {
+      width: 36,
+      height: 40,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: 20,
     },
     sendDisabled: { opacity: 0.45, boxShadow: "none" },
     joinBar: {

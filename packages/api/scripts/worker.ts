@@ -5,9 +5,11 @@ import { z } from "zod";
 
 import {
   sendClientRequestReminderEmail,
+  sendDocumentReminderEmail,
   sendInvoiceDeliveryEmail,
 } from "../../../apps/app/src/server/mail.ts";
 import { startClientRequestReminderWorker } from "../src/client-request-worker.ts";
+import { startDocumentFollowUpWorker } from "../src/document-worker.ts";
 import { startInvoiceDeliveryWorker } from "../src/invoice-delivery-worker.ts";
 import { startJobWorker } from "../src/job-worker.ts";
 import { jobStoreFromEnv, openJobQueue } from "../src/jobs.ts";
@@ -41,10 +43,18 @@ async function main([command, ...args]: Array<string>) {
       (mail) => sendClientRequestReminderEmail(mail, instance),
       realtime,
     );
+    const documents = startDocumentFollowUpWorker({ database, realtime }, (mail) =>
+      sendDocumentReminderEmail(mail, instance),
+    );
     let stopping = false;
     const close = async () => {
       try {
-        await Promise.all([worker.close(), deliveries.close(), reminders.close()]);
+        await Promise.all([
+          worker.close(),
+          deliveries.close(),
+          reminders.close(),
+          documents.close(),
+        ]);
       } finally {
         redis.disconnect();
         await database.close();

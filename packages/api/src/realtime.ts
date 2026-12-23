@@ -50,13 +50,20 @@ export type PortalEvent =
  * `to` lists their memberships, worked out on the server when the event is sent, and the socket
  * delivers the event to those people's sockets alone, without `to`.
  */
-export type ChannelEvent = { workspaceId: string; channelId: string; to: Array<string> } & (
+export type ChannelEvent = {
+  workspaceId: string;
+  channelId: string;
+  to: Array<string>;
+  /** Ask the hub to recheck Direct participants before delivering queued events. */
+  direct?: true;
+} & (
   | {
       type: "message.created" | "message.updated" | "message.deleted" | "message.askChanged";
       messageId: string;
+      parentId?: string;
     }
   | { type: "channel.changed" }
-  | { type: "channel.read" }
+  | { type: "channel.read"; parentId?: string }
   | { type: "typing"; membershipId: string }
 );
 

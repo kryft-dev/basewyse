@@ -260,10 +260,10 @@ async function decide(
     const [updated] = await tx
       .update(approval)
       .set({ status: input.decision, note: input.note ?? "", decidedAt: new Date() })
-      .where(visible)
+      .where(and(visible, eq(approval.status, "pending")))
       .returning({ id: approval.id });
     if (!updated) {
-      throw new ORPCError("NOT_FOUND", { message: "No such approval." });
+      throw new ORPCError("CONFLICT", { message: "This approval already has a decision." });
     }
     return row;
   });
@@ -274,7 +274,7 @@ async function decide(
     type: "approval.changed",
     workspaceId: context.workspaceId,
     approvalId: input.id,
-    to: [decided.requestedById],
+    to: Array.from(new Set([decided.requestedById, decided.approverId])),
   });
   const [one] = await context.inWorkspace((tx) => loadApprovals(tx, visible));
   if (!one) {
@@ -408,7 +408,7 @@ export const approvalProcedures = {
     .input(z.object({ id: z.uuid() }))
     .output(Approval)
     .handler(async ({ input, context }) => {
-      await context.inWorkspace(async (tx) => {
+      const withdrawn = await context.inWorkspace(async (tx) => {
         const [row] = await tx.select().from(approval).where(eq(approval.id, input.id));
         if (!row) {
           throw new ORPCError("NOT_FOUND", { message: "No such approval." });
@@ -422,7 +422,24 @@ export const approvalProcedures = {
         if (row.status !== "pending") {
           throw new ORPCError("CONFLICT", { message: `This approval is ${row.status} already.` });
         }
-        await tx.update(approval).set({ status: "withdrawn" }).where(eq(approval.id, input.id));
+        const [updated] = await tx
+          .update(approval)
+          .set({ status: "withdrawn" })
+          .where(and(eq(approval.id, input.id), eq(approval.status, "pending")))
+          .returning({ id: approval.id });
+        if (!updated) {
+          throw new ORPCError("CONFLICT", { message: "This approval already has a decision." });
+        }
+        return row;
+      });
+      if (withdrawn.projectId) {
+        await announceProduction(context, withdrawn.projectId);
+      }
+      await announce(context, {
+        type: "approval.changed",
+        workspaceId: context.workspaceId,
+        approvalId: input.id,
+        to: Array.from(new Set([withdrawn.requestedById, withdrawn.approverId])),
       });
       const [one] = await context.inWorkspace((tx) => loadApprovals(tx, eq(approval.id, input.id)));
       return one;

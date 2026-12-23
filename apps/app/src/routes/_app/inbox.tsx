@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { z } from "zod";
 
+import { channelTitle } from "#/components/chat.tsx";
 import { QuickAdd } from "#/components/work/quick-add.tsx";
 import type { QuickAddHandle } from "#/components/work/quick-add.tsx";
 import { StaffClientRequest, useResolveClientRequest } from "#/components/work/client-requests.tsx";
@@ -106,18 +107,12 @@ const isTaskEntry = (
 ): entry is Extract<InboxEntry, { source: "task" }> => entry?.source === "task";
 
 /** Where Enter takes an entry: its own page. */
-function hrefOf(entry: InboxEntry): string {
+function hrefOf(entry: Exclude<InboxEntry, { source: "task" | "mention" | "clientAsk" }>): string {
   switch (entry.source) {
-    case "task":
-      return `/tasks/${entry.task.id}`;
     case "approval":
       return entry.approval.project ? `/production/${entry.approval.project.id}` : "/production";
     case "signature":
       return `/documents/${entry.document.id}`;
-    case "mention":
-      return `/channels/${entry.mention.channel.id}`;
-    case "clientAsk":
-      return `/channels/${entry.ask.channel.id}?messageId=${entry.ask.messageId}`;
     case "clientRequest":
       return clientRequestHref(entry.request);
     case "invoice":
@@ -263,6 +258,13 @@ function InboxPage() {
         href: "/inbox",
         ids: items.flatMap((one) => (one.source === "task" ? [one.task.id] : [])),
       });
+    } else if (entry.source === "mention" || entry.source === "clientAsk") {
+      const message = entry.source === "mention" ? entry.mention : entry.ask;
+      void router.navigate({
+        to: "/channels/$channelId",
+        params: { channelId: message.channel.id },
+        search: { messageId: message.messageId, threadId: message.parentId ?? undefined },
+      });
     } else {
       void router.navigate({ href: hrefOf(entry) });
     }
@@ -300,10 +302,19 @@ function InboxPage() {
     }
     const mentions = entries.flatMap((entry) => (entry.source === "mention" ? [entry] : []));
     for (const entry of mentions) {
-      void client.channel.markRead({ id: entry.mention.channel.id }).then(
-        () => void queryClient.invalidateQueries({ queryKey: orpc.inbox.key() }),
-        () => toast({ message: "Couldn't mark the channel read.", tone: "bad" }),
-      );
+      const { channel, parentId, messageId } = entry.mention;
+      void client.channel
+        .markRead({ id: channel.id, parentId: parentId ?? undefined, messageId })
+        .then(
+          () => {
+            void queryClient.invalidateQueries({ queryKey: orpc.inbox.key() });
+            void queryClient.invalidateQueries({ queryKey: orpc.channel.key() });
+            void queryClient.invalidateQueries({
+              queryKey: orpc.message.list.key({ input: { channelId: channel.id } }),
+            });
+          },
+          () => toast({ message: "Couldn't mark the conversation read.", tone: "bad" }),
+        );
     }
     for (const entry of entries) {
       if (entry.source === "clientAsk") {
@@ -1083,7 +1094,7 @@ function ItemBody({
       return (
         <>
           <Title>
-            {mention.author.name} mentioned you in #{mention.channel.name}
+            {mention.author.name} mentioned you in {channelTitle(mention.channel)}
           </Title>
           <blockquote className="my-4 rounded-[14px] bg-glass-hover px-4 py-3 text-md leading-[1.55] text-ink shadow-[inset_0_0_0_1px_var(--color-line)]">
             <span className="mb-1.5 flex items-center gap-2 text-sm text-muted">
@@ -1092,7 +1103,9 @@ function ItemBody({
             </span>
             {mention.excerpt}
           </blockquote>
-          <div className="flex gap-2">{openButton("Reply in the channel")}</div>
+          <div className="flex gap-2">
+            {openButton(mention.parentId ? "Reply in thread" : "Reply in the channel")}
+          </div>
         </>
       );
     }

@@ -2,6 +2,7 @@ import { Stack } from "expo-router";
 import { hideAsync, preventAutoHideAsync } from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 
 import { BrandProvider } from "@/lib/brand";
 import { InboxProvider } from "@/lib/inbox";
@@ -12,10 +13,12 @@ void preventAutoHideAsync();
 
 export default function RootLayout() {
   return (
-    <SessionProvider>
-      <StatusBar style="auto" />
-      <RootStack />
-    </SessionProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SessionProvider>
+        <StatusBar style="auto" />
+        <RootStack />
+      </SessionProvider>
+    </GestureHandlerRootView>
   );
 }
 
@@ -27,7 +30,7 @@ const overlay = {
 
 function RootStack() {
   const colors = usePalette();
-  const { status, workspace, client, me } = useSession();
+  const { status, workspace, client, me, instance } = useSession();
 
   useEffect(() => {
     if (status !== "loading") {
@@ -40,7 +43,7 @@ function RootStack() {
   }
 
   return (
-    <InboxProvider key={`${me?.user.id ?? "none"}:${workspace?.id ?? "none"}`}>
+    <InboxProvider key={JSON.stringify([instance, workspace?.id, me?.membership?.id, me?.user.id])}>
       <BrandProvider>
         <Stack
           screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.ground } }}
@@ -67,6 +70,9 @@ function RootStack() {
           <Stack.Protected guard={status === "ready" && !client}>
             <Stack.Screen name="(tabs)" />
             <Stack.Screen name="new-task" options={overlay} />
+            <Stack.Screen name="tasks/[id]" />
+            <Stack.Screen name="task-edit" options={overlay} />
+            <Stack.Screen name="inbox-action" options={overlay} />
             <Stack.Screen name="projects/index" />
             <Stack.Screen name="projects/[id]" />
             <Stack.Screen name="documents/index" />

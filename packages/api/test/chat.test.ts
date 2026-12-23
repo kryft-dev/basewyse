@@ -1,5 +1,11 @@
-import { channel, message } from "@basewyse/db/schema";
-import { eq } from "drizzle-orm";
+import {
+  channel,
+  channelMember,
+  message,
+  messageAttachment,
+  messageMention,
+} from "@basewyse/db/schema";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
@@ -95,7 +101,7 @@ describe("client asks", () => {
         canConvert: false,
       },
     ]);
-    await on.api.channel.markRead({ id: withClient });
+    await on.api.channel.markRead({ id: withClient, messageId });
     expect((await on.api.inbox.list()).clientAsks).toHaveLength(1);
     expect((await off.api.inbox.list()).clientAsks).toEqual([]);
     expect(await on.api.message.get(source)).toMatchObject({ clientAsk: "open" });
@@ -263,7 +269,7 @@ describe("channels", () => {
     });
     expect(ask.mentions.map((person) => person.id)).toEqual([reader.id]);
     expect(await reader.api.channel.get(opened)).toMatchObject({ unreadCount: 1, mentionCount: 1 });
-    await reader.api.channel.markRead(opened);
+    await reader.api.channel.markRead({ ...opened, messageId: ask.id });
     expect(await reader.api.channel.get(opened)).toMatchObject({ unreadCount: 0, mentionCount: 0 });
     const upload = await reader.api.message.sendFile({
       channelId,
@@ -294,7 +300,9 @@ describe("channels", () => {
     expect(await reader.api.message.get(messageLink)).toMatchObject({ clientAsk: null });
     expect(await errorCode(reader.api.task.get(converted))).toBe("FORBIDDEN");
     await owner.programme.setMemberAccess({ membershipId: reader.id, programmeIds: [other] });
-    expect(await errorCode(reader.api.channel.markRead(opened))).toBe("NOT_FOUND");
+    expect(await errorCode(reader.api.channel.markRead({ ...opened, messageId: ask.id }))).toBe(
+      "NOT_FOUND",
+    );
     expect(await errorCode(reader.api.message.get(messageLink))).toBe("NOT_FOUND");
     expect(await errorCode(reader.api.message.attachment(file))).toBe("NOT_FOUND");
   });
@@ -463,7 +471,7 @@ describe("messages", () => {
   it("counts unread messages per channel and member until they read it", async () => {
     const { owner, on, internal, withClient } = await studio();
     await owner.message.send({ channelId: internal, body: "One" });
-    await owner.message.send({ channelId: internal, body: "Two" });
+    const second = await owner.message.send({ channelId: internal, body: "Two" });
     await owner.message.send({ channelId: withClient, body: "For the client" });
     const counts = async (api: typeof owner) =>
       Object.fromEntries(
@@ -473,7 +481,7 @@ describe("messages", () => {
     // Your own messages are never unread.
     expect(await counts(owner)).toEqual({ general: 0, project: 0, client: 0 });
 
-    await on.api.channel.markRead({ id: internal });
+    await on.api.channel.markRead({ id: internal, messageId: second.id });
     expect(events).toContainEqual(
       expect.objectContaining({ type: "channel.read", channelId: internal, to: [on.id] }),
     );
@@ -510,7 +518,7 @@ describe("mentions", () => {
       (await on.api.channel.list()).channels.find((one) => one.id === internal)?.mentionCount,
     ).toBe(1);
 
-    await on.api.channel.markRead({ id: internal });
+    await on.api.channel.markRead({ id: internal, messageId: sent.id });
     expect((await on.api.inbox.list()).mentions).toEqual([]);
   });
 
@@ -530,6 +538,286 @@ describe("mentions", () => {
     expect((await on.api.inbox.list()).mentions).toHaveLength(1);
     await owner.project.removeMember({ projectId, membershipId: on.id });
     expect((await on.api.inbox.list()).mentions).toEqual([]);
+  });
+});
+
+describe("Directs and threads", () => {
+  it("opens one Direct for the same participants and keeps replies, attachments, and realtime private", async () => {
+    const { ws, owner, ownerId, on, off, join, companyId } = await studio();
+    const client = await join("portal reader", "client", companyId);
+    const [opened, same] = await Promise.all([
+      on.api.channel.openDirect({ memberIds: [off.id] }),
+      off.api.channel.openDirect({ memberIds: [on.id, on.id] }),
+    ]);
+    expect(same).toEqual(opened);
+    const channelId = opened.id;
+    expect(await on.api.channel.get({ id: channelId })).toMatchObject({
+      kind: "direct",
+      name: "off",
+      canPost: true,
+      canAttach: true,
+      canJoin: false,
+      canLeave: true,
+      canManageMembers: false,
+    });
+    expect(
+      await errorCode(on.api.channel.addMember({ id: channelId, membershipId: ownerId })),
+    ).toBe("BAD_REQUEST");
+    expect(await errorCode(on.api.channel.openDirect({ memberIds: [client.id] }))).toBe(
+      "BAD_REQUEST",
+    );
+    expect(await errorCode(client.api.channel.openDirect({ memberIds: [on.id] }))).toBe(
+      "FORBIDDEN",
+    );
+    const parent = await on.api.message.send({ channelId, body: "Private conversation" });
+    const reply = await off.api.message.sendFile({
+      channelId,
+      parentId: parent.id,
+      body: "@on see the draft",
+      mentionIds: [on.id, ownerId, client.id],
+      file: new File(["draft"], "picker-cache.txt", { type: "text/plain" }),
+      filename: "Draft résumé/feedback.txt",
+    });
+    expect(reply.mentions.map(({ id }) => id)).toEqual([on.id]);
+    expect(reply.attachments[0].name).toBe("Draft résumé_feedback.txt");
+    const attachment = reply.attachments[0].id;
+    expect(await (await on.api.message.attachment({ id: attachment })).text()).toBe("draft");
+    expect(await errorCode(on.api.message.delete({ id: reply.id }))).toBe("FORBIDDEN");
+    for (const outsider of [owner, client.api]) {
+      expect(await errorCode(outsider.channel.get({ id: channelId }))).toBe("NOT_FOUND");
+      expect(await errorCode(outsider.message.list({ channelId, parentId: parent.id }))).toBe(
+        "NOT_FOUND",
+      );
+      expect(await errorCode(outsider.message.get({ channelId, id: reply.id }))).toBe("NOT_FOUND");
+      expect(await errorCode(outsider.message.attachment({ id: attachment }))).toBe("NOT_FOUND");
+      expect((await outsider.channel.list()).channels.map(({ id }) => id)).not.toContain(channelId);
+    }
+    expect((await owner.inbox.list()).mentions).toEqual([]);
+    const unseen = await database.withWorkspace(
+      ws.id,
+      async (tx) => ({
+        channel: await tx.select().from(channel).where(eq(channel.id, channelId)),
+        members: await tx
+          .select()
+          .from(channelMember)
+          .where(eq(channelMember.channelId, channelId)),
+        reply: await tx.select().from(message).where(eq(message.id, reply.id)),
+        file: await tx.select().from(messageAttachment).where(eq(messageAttachment.id, attachment)),
+      }),
+      { membershipId: ownerId },
+    );
+    expect(unseen).toEqual({ channel: [], members: [], reply: [], file: [] });
+
+    const hub = createHub({ database, publish: async () => {} });
+    const delivered: Array<string> = [];
+    for (const id of [ownerId, on.id, off.id, client.id]) {
+      hub.add({
+        id,
+        membershipId: id,
+        workspaceId: ws.id,
+        client: id === client.id,
+        send: () => delivered.push(id),
+      });
+    }
+    const event = events.find(
+      (one) => one.type === "message.created" && one.messageId === reply.id,
+    );
+    expect(event).toMatchObject({
+      channelId,
+      parentId: parent.id,
+      to: expect.arrayContaining([on.id, off.id]),
+    });
+    await hub.deliver(JSON.stringify(event));
+    expect(delivered.sort()).toEqual([on.id, off.id].sort());
+
+    await off.api.channel.leave({ id: channelId });
+    expect(await errorCode(off.api.message.list({ channelId, parentId: parent.id }))).toBe(
+      "NOT_FOUND",
+    );
+    expect(await errorCode(off.api.message.attachment({ id: attachment }))).toBe("NOT_FOUND");
+    delivered.length = 0;
+    await hub.deliver(JSON.stringify(event));
+    expect(delivered).toEqual([on.id]);
+
+    const replacement = await on.api.channel.openDirect({ memberIds: [off.id] });
+    expect(replacement.id).not.toBe(channelId);
+    expect((await off.api.message.list({ channelId: replacement.id })).messages).toEqual([]);
+    await owner.member.remove({ id: off.id });
+    expect((await on.api.channel.get({ id: replacement.id })).people.map(({ id }) => id)).toEqual([
+      on.id,
+    ]);
+    expect(await errorCode(off.api.channel.get({ id: replacement.id }))).toBe("FORBIDDEN");
+  });
+
+  it("pages threads independently, preserves removed parents, and marks only the thread read", async () => {
+    const { owner, on, internal, withClient } = await studio();
+    const parent = await owner.message.send({ channelId: internal, body: "Parent" });
+    const reply = await owner.message.send({
+      channelId: internal,
+      parentId: parent.id,
+      body: "@on reply",
+      mentionIds: [on.id],
+    });
+    const latest = await owner.message.send({
+      channelId: internal,
+      parentId: parent.id,
+      body: "Latest reply",
+    });
+    const timeline = await on.api.message.list({ channelId: internal });
+    expect(timeline.messages).toMatchObject([
+      { id: parent.id, replyCount: 2, unreadReplyCount: 2 },
+    ]);
+    expect((await on.api.channel.get({ id: internal })).unreadCount).toBe(3);
+    await on.api.channel.markRead({ id: internal, messageId: parent.id });
+    expect((await on.api.channel.get({ id: internal })).unreadCount).toBe(2);
+    expect((await on.api.inbox.list()).mentions).toMatchObject([
+      { messageId: reply.id, parentId: parent.id },
+    ]);
+
+    const thread = { channelId: internal, parentId: parent.id };
+    const page = await on.api.message.list({ ...thread, limit: 1 });
+    expect(page).toMatchObject({
+      parent: { id: parent.id },
+      messages: [{ id: latest.id }],
+      nextCursor: latest.id,
+    });
+    expect(await on.api.message.list({ ...thread, before: page.nextCursor! })).toMatchObject({
+      messages: [{ id: reply.id }],
+      nextCursor: null,
+    });
+    expect(await errorCode(on.api.message.list({ channelId: internal, before: reply.id }))).toBe(
+      "BAD_REQUEST",
+    );
+    expect(
+      await errorCode(on.api.message.list({ channelId: withClient, parentId: parent.id })),
+    ).toBe("NOT_FOUND");
+    expect(
+      await errorCode(on.api.message.send({ ...thread, parentId: reply.id, body: "Nested" })),
+    ).toBe("NOT_FOUND");
+
+    await owner.message.delete({ id: parent.id });
+    expect(await on.api.message.list(thread)).toMatchObject({
+      parent: { id: parent.id, body: "", deletedAt: expect.any(Date) },
+      messages: [{ id: reply.id }, { id: latest.id }],
+    });
+    expect(await errorCode(on.api.message.send({ ...thread, body: "Closed" }))).toBe("CONFLICT");
+    await on.api.channel.markRead({ id: internal, parentId: parent.id, messageId: latest.id });
+    expect((await on.api.channel.get({ id: internal })).unreadCount).toBe(0);
+    expect((await on.api.inbox.list()).mentions).toEqual([]);
+  });
+
+  it("marks only through the displayed reply even when a later mention shares its timestamp", async () => {
+    const { ws, owner, ownerId, on, internal, withClient } = await studio();
+    const parent = await owner.message.send({ channelId: internal, body: "Parent" });
+    const [seenId, laterId] = [crypto.randomUUID(), crypto.randomUUID()].sort();
+    const thread = { channelId: internal, parentId: parent.id };
+    const mark = { id: internal, parentId: parent.id };
+    const fields = { workspaceId: ws.id, ...thread, authorId: ownerId };
+    // Keep the exact Postgres timestamp so the UUID must break the history tie.
+    await database.withWorkspace(ws.id, (tx) =>
+      tx.insert(message).values({ ...fields, id: seenId, body: "Already displayed" }),
+    );
+    const displayed = await on.api.message.list(thread);
+    expect(displayed.messages.map(({ id }) => id)).toEqual([seenId]);
+    await database.withWorkspace(ws.id, async (tx) => {
+      await tx.insert(message).values({
+        ...fields,
+        id: laterId,
+        body: "Later mention",
+        createdAt: sql`(select created_at from ${message} where id = ${seenId})`,
+      });
+      await tx.insert(messageMention).values({
+        workspaceId: ws.id,
+        messageId: laterId,
+        membershipId: on.id,
+      });
+    });
+    await on.api.channel.markRead({ ...mark, messageId: seenId });
+    expect(await on.api.channel.get({ id: internal })).toMatchObject({
+      unreadCount: 2,
+      mentionCount: 1,
+    });
+    expect((await on.api.message.list(thread)).parent?.unreadReplyCount).toBe(1);
+    expect((await on.api.inbox.list()).mentions.map(({ messageId }) => messageId)).toEqual([
+      laterId,
+    ]);
+    expect(await errorCode(on.api.channel.markRead({ ...mark, messageId: parent.id }))).toBe(
+      "NOT_FOUND",
+    );
+    expect(await errorCode(on.api.channel.markRead({ id: internal, messageId: seenId }))).toBe(
+      "NOT_FOUND",
+    );
+    expect(await errorCode(on.api.channel.markRead({ id: withClient, messageId: seenId }))).toBe(
+      "NOT_FOUND",
+    );
+    await on.api.channel.markRead({ ...mark, messageId: laterId });
+    await on.api.channel.markRead({ ...mark, messageId: seenId });
+    expect(await on.api.channel.get({ id: internal })).toMatchObject({
+      unreadCount: 1,
+      mentionCount: 0,
+    });
+    expect((await on.api.message.list(thread)).parent?.unreadReplyCount).toBe(0);
+    expect((await on.api.inbox.list()).mentions).toEqual([]);
+  });
+
+  it("lets a client use threads in their own Client channel", async () => {
+    const { owner, join, companyId, internal, withClient } = await studio();
+    const client = await join("client author", "client", companyId);
+    const parent = await owner.message.send({ channelId: withClient, body: "Review this" });
+    const privateParent = await owner.message.send({ channelId: internal, body: "Internal" });
+    const thread = { channelId: withClient, parentId: parent.id };
+    const reply = await client.api.message.send({ ...thread, body: "Reviewed" });
+    expect(await owner.message.list(thread)).toMatchObject({ messages: [{ id: reply.id }] });
+    expect(
+      await errorCode(client.api.message.list({ ...thread, parentId: privateParent.id })),
+    ).toBe("NOT_FOUND");
+    expect(
+      await errorCode(client.api.message.list({ channelId: internal, parentId: privateParent.id })),
+    ).toBe("NOT_FOUND");
+    expect(await errorCode(client.api.message.flagAsk({ id: reply.id }))).toBe("FORBIDDEN");
+    await owner.message.flagAsk({ id: reply.id });
+    expect((await owner.inbox.list()).clientAsks).toMatchObject([
+      { messageId: reply.id, parentId: parent.id },
+    ]);
+    await client.api.channel.markRead({ id: withClient, parentId: parent.id, messageId: reply.id });
+  });
+
+  it("exposes file controls only to members who may attach in the channel", async () => {
+    const { owner, join } = await studio();
+    const sales = await join("sales", ["sales_rep"]);
+    const { id: channelId } = await owner.channel.openDirect({ memberIds: [sales.id] });
+    const parent = await owner.message.send({ channelId, body: "For sales" });
+    expect(await sales.api.channel.get({ id: channelId })).toMatchObject({
+      canPost: true,
+      canAttach: false,
+    });
+    expect(
+      await errorCode(
+        sales.api.message.sendFile({
+          channelId,
+          parentId: parent.id,
+          file: new File(["draft"], "draft.txt"),
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+
+    const { projectId } = await owner.production.create({ name: "Confidential production" });
+    const production = await owner.project.get({ id: projectId });
+    const internal = production.channels.find((channel) => channel.kind === "project")!.id;
+    expect(await owner.channel.get({ id: internal })).toMatchObject({ canAttach: true });
+    await owner.production.update({ projectId, nda: true });
+    expect(await owner.channel.get({ id: internal })).toMatchObject({
+      canPost: true,
+      canAttach: false,
+    });
+    expect(
+      await errorCode(
+        owner.message.sendFile({
+          channelId: internal,
+          file: new File(["draft"], "draft.txt"),
+        }),
+      ),
+    ).toBe("FORBIDDEN");
   });
 });
 

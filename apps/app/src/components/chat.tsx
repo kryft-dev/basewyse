@@ -13,7 +13,7 @@ import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useRouteContext } from "@tanstack/react-router";
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 
@@ -21,8 +21,10 @@ import type { ApiClient } from "@basewyse/api/client";
 
 import { onLiveEvent, sendTyping } from "#/lib/live.ts";
 import { client, orpc } from "#/lib/orpc.ts";
+import { can } from "#/lib/session.ts";
 import { toast } from "#/ui/toast.tsx";
 
+import { FormDialog } from "./finance/common.tsx";
 import { Icon } from "./icons.tsx";
 import { useMembershipId, when } from "./tasks.tsx";
 
@@ -54,6 +56,9 @@ function channelKindWords(channel: Pick<Channel, "kind" | "company" | "isPrivate
   }
   if (channel.kind === "project") {
     return "Internal";
+  }
+  if (channel.kind === "direct") {
+    return "Direct";
   }
   return channel.isPrivate ? "Private" : "Public";
 }
@@ -88,6 +93,7 @@ export function ClientMark({ company }: { company: { name: string } | null }) {
 // The list of channels
 
 export function ChannelList({ activeId }: { activeId?: string }) {
+  const { me } = useRouteContext({ from: "/_app" });
   const list = useQuery(orpc.channel.list.queryOptions());
   const queryClient = useQueryClient();
   const join = useMutation({
@@ -95,9 +101,11 @@ export function ChannelList({ activeId }: { activeId?: string }) {
     onSettled: () => queryClient.invalidateQueries({ queryKey: orpc.channel.key() }),
   });
   const [creating, setCreating] = useState(false);
+  const [startingDirect, setStartingDirect] = useState(false);
   const channels = list.data?.channels ?? [];
   const general = channels.filter((one) => one.kind === "general");
-  const ofProjects = channels.filter((one) => one.kind !== "general");
+  const ofProjects = channels.filter((one) => one.kind === "project" || one.kind === "client");
+  const directs = channels.filter((one) => one.kind === "direct");
   const others = list.data?.others ?? [];
 
   return (
@@ -107,15 +115,30 @@ export function ChannelList({ activeId }: { activeId?: string }) {
     >
       <div className="flex items-center justify-between px-2.5 pt-1.5 pb-1">
         <h2 className="m-0 text-[13px] font-semibold text-muted">Channels</h2>
+        {can(me, "channel.create") && (
+          <Button
+            className="btn btn-glass btn-small btn-round !size-8"
+            aria-label="Start a channel"
+            onClick={() => setCreating(true)}
+          >
+            <Icon name="plus" size={15} />
+          </Button>
+        )}
+      </div>
+      {general.map((channel) => (
+        <ChannelLink key={channel.id} channel={channel} active={channel.id === activeId} />
+      ))}
+      <div className="flex items-center justify-between px-2.5 pt-4 pb-1">
+        <h2 className="m-0 text-[13px] font-semibold text-muted">Directs</h2>
         <Button
           className="btn btn-glass btn-small btn-round !size-8"
-          aria-label="Start a channel"
-          onClick={() => setCreating(true)}
+          aria-label="Start a Direct"
+          onClick={() => setStartingDirect(true)}
         >
           <Icon name="plus" size={15} />
         </Button>
       </div>
-      {general.map((channel) => (
+      {directs.map((channel) => (
         <ChannelLink key={channel.id} channel={channel} active={channel.id === activeId} />
       ))}
       {ofProjects.length > 0 && (
@@ -153,6 +176,7 @@ export function ChannelList({ activeId }: { activeId?: string }) {
         <p className="m-0 px-3 py-2 text-[13px] text-accent-ink">Could not load channels.</p>
       )}
       <NewChannelDialog open={creating} onClose={() => setCreating(false)} />
+      {startingDirect && <StartDirectDialog onClose={() => setStartingDirect(false)} />}
     </nav>
   );
 }
@@ -168,7 +192,7 @@ function ChannelLink({ channel, active }: { channel: Channel; active: boolean })
     >
       <span className="flex min-w-0 flex-1 flex-col">
         <span className={`truncate ${unread ? "font-bold" : ""}`}>{channelTitle(channel)}</span>
-        {channel.kind !== "general" && (
+        {(channel.kind === "project" || channel.kind === "client") && (
           <span
             className={`truncate text-xs ${channel.kind === "client" ? "font-semibold text-accent-ink" : "text-muted"}`}
           >
@@ -181,6 +205,59 @@ function ChannelLink({ channel, active }: { channel: Channel; active: boolean })
       )}
       <UnreadBadge channel={channel} />
     </Link>
+  );
+}
+
+function StartDirectDialog({ onClose }: { onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const me = useMembershipId();
+  const list = useQuery(orpc.member.list.queryOptions());
+  const people = (list.data ?? []).filter((person) => person.id !== me);
+  const [selected, setSelected] = useState<Array<string>>([]);
+
+  return (
+    <FormDialog
+      title="Start a Direct"
+      sub="Choose who can read this conversation."
+      submit="Open Direct"
+      busy={selected.length === 0 || list.isError}
+      onClose={onClose}
+      onSubmit={async () => {
+        const { id } = await client.channel.openDirect({ memberIds: selected });
+        await queryClient.invalidateQueries({ queryKey: orpc.channel.key() });
+        onClose();
+        await navigate({ to: "/channels/$channelId", params: { channelId: id }, search: {} });
+        return null;
+      }}
+    >
+      <fieldset className="m-0 flex max-h-[45dvh] min-w-0 flex-col gap-2 overflow-y-auto border-0 p-0">
+        <legend className="label mb-2">Participants</legend>
+        {list.isPending && <p className="m-0 text-sm text-muted">Loading team members…</p>}
+        {list.isError && <p className="field-error m-0">Could not load team members.</p>}
+        {list.isSuccess && people.length === 0 && (
+          <p className="m-0 text-sm text-muted">No other active team members.</p>
+        )}
+        {people.map((person) => (
+          <label key={person.id} className="flex cursor-pointer items-center gap-3 px-1 py-1.5">
+            <input
+              type="checkbox"
+              className="size-5 accent-[var(--bw-ink)]"
+              checked={selected.includes(person.id)}
+              disabled={selected.length >= 100 && !selected.includes(person.id)}
+              onChange={({ target }) =>
+                setSelected((current) =>
+                  target.checked
+                    ? [...current, person.id]
+                    : current.filter((id) => id !== person.id),
+                )
+              }
+            />
+            <span>{person.name}</span>
+          </label>
+        ))}
+      </fieldset>
+    </FormDialog>
   );
 }
 
@@ -330,13 +407,17 @@ const SAME_RUN = 5 * 60_000;
 export function ChannelView({
   channelId,
   messageId,
+  threadId,
+  onNavigate,
   header,
   className = "",
   portal,
 }: {
   channelId: string;
-  /** The exact source of a linked client ask, even if it predates the loaded history. */
+  /** The exact target, even if it predates the loaded history. */
   messageId?: string;
+  threadId?: string;
+  onNavigate?: (search: { messageId?: string; threadId?: string }) => void;
   /** Shown above the messages instead of the channel's own title, as on a project page. */
   header?: ReactNode;
   className?: string;
@@ -346,12 +427,32 @@ export function ChannelView({
   const queryClient = useQueryClient();
   const staffMe = useMembershipId(!portal);
   const me = portal?.me ?? staffMe;
-  const page = useQuery(orpc.channel.get.queryOptions({ input: { id: channelId } }));
+  const [localThread, setLocalThread] = useState<string>();
+  const page = useQuery({
+    ...orpc.channel.get.queryOptions({ input: { id: channelId } }),
+    retry: false,
+  });
+  const linked = useQuery({
+    ...orpc.message.get.queryOptions({ input: { channelId, id: messageId ?? "" } }),
+    enabled: Boolean(messageId && page.data && !page.isError),
+    retry: false,
+  });
+  const parentId = (onNavigate ? threadId : localThread) ?? linked.data?.parentId ?? undefined;
+  const waitingForLink = Boolean(messageId && !threadId && linked.isPending);
+  const navigate = (search: { messageId?: string; threadId?: string }) => {
+    if (onNavigate) {
+      onNavigate(search);
+    } else {
+      setLocalThread(search.threadId);
+    }
+  };
   const history = useInfiniteQuery(
     orpc.message.list.infiniteOptions({
-      input: (before: string | undefined) => ({ channelId, before, limit: 50 }),
+      input: (before: string | undefined) => ({ channelId, parentId, before, limit: 50 }),
       initialPageParam: undefined,
       getNextPageParam: (last) => last.nextCursor ?? undefined,
+      enabled: Boolean(page.data && !page.isError && !waitingForLink),
+      retry: false,
     }),
   );
   const messages = useMemo(() => {
@@ -368,32 +469,42 @@ export function ChannelView({
     }
     return all;
   }, [history.data]);
-  const newest = messages.at(-1)?.id;
+  const newest = history.data?.pages[0]?.messages.at(-1)?.id;
+  const parent = history.data?.pages[0]?.parent;
   const people = page.data?.people ?? [];
   const canFlag = page.data?.kind === "client" && !portal;
   const typing = useTyping(channelId, people);
 
-  // Looking at a channel reads it: its unread count and its mentions in the Inbox clear. It marks
-  // each newest message once: refetching the channel after marking it gives a new object (its
-  // dates are never structurally equal), which must not mark it again.
+  // The newest loaded message is marked once while this timeline or thread is visible.
   const marked = useRef<string | null>(null);
-  const unread = (page.data?.unreadCount ?? 0) + (page.data?.mentionCount ?? 0);
-  const loaded = page.data !== undefined;
+  const loaded = Boolean(page.data && !page.isError && history.isSuccess && !waitingForLink);
   useEffect(() => {
-    if (!loaded || document.visibilityState !== "visible") {
-      return;
+    const mark = `${channelId}:${parentId ?? ""}:${newest ?? ""}`;
+    function read() {
+      if (!loaded || !newest || marked.current === mark || document.visibilityState !== "visible") {
+        return;
+      }
+      marked.current = mark;
+      void client.channel.markRead({ id: channelId, parentId, messageId: newest }).then(
+        () => {
+          void queryClient.invalidateQueries({ queryKey: orpc.channel.key() });
+          void queryClient.invalidateQueries({ queryKey: orpc.inbox.key() });
+          void queryClient.invalidateQueries({ queryKey: orpc.portal.home.key() });
+          void queryClient.invalidateQueries({
+            queryKey: orpc.message.list.key({ input: { channelId } }),
+          });
+        },
+        () => {
+          if (marked.current === mark) {
+            marked.current = null;
+          }
+        },
+      );
     }
-    const mark = `${channelId}:${newest ?? ""}`;
-    if (unread === 0 && (newest === undefined || marked.current === mark)) {
-      return;
-    }
-    marked.current = mark;
-    void client.channel.markRead({ id: channelId }).then(() => {
-      void queryClient.invalidateQueries({ queryKey: orpc.channel.key() });
-      void queryClient.invalidateQueries({ queryKey: orpc.inbox.key() });
-      void queryClient.invalidateQueries({ queryKey: orpc.portal.home.key() });
-    });
-  }, [channelId, newest, unread, loaded, queryClient]);
+    read();
+    document.addEventListener("visibilitychange", read);
+    return () => document.removeEventListener("visibilitychange", read);
+  }, [channelId, parentId, newest, loaded, queryClient]);
 
   if (page.isError) {
     return (
@@ -434,6 +545,9 @@ export function ChannelView({
               )}
             </>
           ))}
+        {!portal && page.data && (page.data.canLeave || page.data.canManageMembers) && (
+          <ChannelActions channel={page.data} />
+        )}
       </header>
       {page.data?.kind === "client" && !portal && (
         <p className="m-0 border-b border-line bg-[rgb(242_84_45/0.06)] px-5 py-2 text-[13px] text-accent-ink">
@@ -441,14 +555,64 @@ export function ChannelView({
           internal talk in the internal channel.
         </p>
       )}
-      {messageId && page.data && (
-        <LinkedMessage
-          channelId={channelId}
-          messageId={messageId}
-          people={people}
-          me={me}
-          canFlag={canFlag}
-        />
+      {parentId && (
+        <section
+          aria-label="Thread"
+          className="max-h-[40%] overflow-y-auto border-b border-line bg-glass-hover px-3 py-2"
+        >
+          <div className="flex items-center gap-3 px-2">
+            <Button className="btn btn-glass btn-small" onClick={() => navigate({})}>
+              <Icon name="back" size={16} />
+              Back to channel
+            </Button>
+            <h2 className="m-0 text-sm font-semibold">Thread</h2>
+          </div>
+          {parent && (
+            <ol className="m-0 list-none p-0">
+              <MessageRow
+                message={parent}
+                continues={false}
+                mine={parent.author.id === me}
+                people={people}
+                me={me}
+                canFlag={canFlag}
+              />
+            </ol>
+          )}
+        </section>
+      )}
+      {messageId && page.data && !messages.some((message) => message.id === messageId) && (
+        <section
+          aria-label="Linked message"
+          className="max-h-[30%] overflow-y-auto border-b border-line px-3 py-2"
+        >
+          <div className="flex items-center justify-between gap-2 px-2">
+            <h2 className="m-0 text-sm font-semibold">Linked message</h2>
+            <Button
+              className="btn btn-glass btn-small"
+              onClick={() => navigate({ threadId: parentId })}
+            >
+              Close
+            </Button>
+          </div>
+          {linked.isError ? (
+            <p className="m-0 px-2 py-2 text-sm text-muted">This message is unavailable.</p>
+          ) : linked.data ? (
+            <ol className="m-0 list-none p-0">
+              <MessageRow
+                message={linked.data}
+                continues={false}
+                mine={linked.data.author.id === me}
+                people={people}
+                me={me}
+                canFlag={canFlag}
+                onThread={parentId ? undefined : () => navigate({ threadId: messageId })}
+              />
+            </ol>
+          ) : (
+            <p className="m-0 px-2 py-2 text-sm text-muted">Loading message…</p>
+          )}
+        </section>
       )}
       {/* Reversed, so the list stays pinned to the newest message as messages arrive. */}
       <div className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto px-2 py-3">
@@ -464,11 +628,15 @@ export function ChannelView({
               </Button>
             </li>
           )}
-          {!history.isPending && messages.length === 0 && (
+          {history.isError && (
+            <li className="px-4 py-10 text-center text-muted">
+              {parentId ? "This thread is unavailable." : "Could not load messages."}
+            </li>
+          )}
+          {history.isSuccess && messages.length === 0 && (
             <li className="px-4 py-10 text-center">
-              <p className="m-0 text-[17px] font-semibold">No messages yet</p>
-              <p className="mt-1 mb-0 text-[15px] text-muted">
-                Say hello. Type @ to mention someone.
+              <p className="m-0 text-[17px] font-semibold">
+                {parentId ? "No replies yet" : "No messages yet"}
               </p>
             </li>
           )}
@@ -482,11 +650,13 @@ export function ChannelView({
               <MessageRow
                 key={message.id}
                 message={message}
-                continues={continues}
+                continues={continues && message.id !== messageId}
                 mine={message.author.id === me}
                 people={people}
                 me={me}
                 canFlag={canFlag}
+                linked={message.id === messageId}
+                onThread={parentId ? undefined : () => navigate({ threadId: message.id })}
               />
             );
           })}
@@ -495,58 +665,130 @@ export function ChannelView({
       <p className="m-0 h-5 px-5 text-[13px] text-muted" aria-live="polite">
         {typing}
       </p>
-      {page.data && <ComposerOrJoin channel={page.data} me={me} />}
+      {page.data &&
+        !waitingForLink &&
+        (!parentId || parent) &&
+        (parent?.deletedAt ? (
+          <p className="m-0 border-t border-line px-5 py-3 text-sm text-muted">
+            Replies are closed because the original message was deleted.
+          </p>
+        ) : (
+          <ComposerOrJoin
+            key={parentId ?? channelId}
+            channel={page.data}
+            me={me}
+            parentId={parentId}
+          />
+        ))}
     </section>
   );
 }
 
-function LinkedMessage({
-  channelId,
-  messageId,
-  people,
-  me,
-  canFlag,
-}: {
-  channelId: string;
-  messageId: string;
-  people: ReadonlyArray<Person>;
-  me: string | undefined;
-  canFlag: boolean;
-}) {
-  const linked = useQuery(orpc.message.get.queryOptions({ input: { channelId, id: messageId } }));
+function ChannelActions({ channel }: { channel: ChannelPage }) {
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const [adding, setAdding] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const direct = channel.kind === "direct";
   return (
-    <section
-      aria-label="Linked message"
-      className="max-h-[40%] overflow-y-auto border-b border-line bg-glass-hover px-3 py-2"
-    >
-      <div className="flex items-center justify-between gap-2 px-2">
-        <h2 className="m-0 text-sm font-semibold">Linked message</h2>
-        <Link
-          to="/channels/$channelId"
-          params={{ channelId }}
-          search={{}}
-          className="text-xs text-muted hover:text-ink"
+    <div className="ml-auto">
+      <Menu>
+        <MenuTrigger
+          className="btn btn-glass btn-small btn-round !size-8"
+          aria-label="Channel actions"
         >
-          Close
-        </Link>
-      </div>
-      {linked.isError ? (
-        <p className="m-0 px-2 py-2 text-sm text-muted">This message is unavailable.</p>
-      ) : linked.data ? (
-        <ol className="m-0 list-none p-0">
-          <MessageRow
-            message={linked.data}
-            continues={false}
-            mine={linked.data.author.id === me}
-            people={people}
-            me={me}
-            canFlag={canFlag}
-          />
-        </ol>
-      ) : (
-        <p className="m-0 px-2 py-2 text-sm text-muted">Loading message…</p>
+          <Icon name="more" size={16} />
+        </MenuTrigger>
+        <MenuContent
+          align="end"
+          className="glass glass-card z-20 min-w-40 !bg-[var(--bw-glass-solid)] p-1.5"
+        >
+          {channel.canManageMembers && (
+            <MenuItem className="menu-item" value="add-member" onSelect={() => setAdding(true)}>
+              Add a member
+            </MenuItem>
+          )}
+          {channel.canLeave && (
+            <MenuItem
+              className="menu-item text-accent-ink"
+              value="leave"
+              onSelect={() => setLeaving(true)}
+            >
+              {direct ? "Leave Direct" : "Leave channel"}
+            </MenuItem>
+          )}
+        </MenuContent>
+      </Menu>
+      {adding && channel.canManageMembers && (
+        <AddChannelMember channel={channel} onClose={() => setAdding(false)} />
       )}
-    </section>
+      {leaving && channel.canLeave && (
+        <FormDialog
+          title={direct ? "Leave Direct?" : "Leave channel?"}
+          sub={
+            channel.isPrivate
+              ? "You will lose access to this conversation and its threads."
+              : undefined
+          }
+          submit="Leave"
+          tone="danger"
+          onClose={() => setLeaving(false)}
+          onSubmit={async () => {
+            await client.channel.leave({ id: channel.id });
+            await navigate({ to: "/channels" });
+            await queryClient.invalidateQueries({ queryKey: orpc.channel.key() });
+            await queryClient.invalidateQueries({ queryKey: orpc.inbox.key() });
+            return null;
+          }}
+        >
+          {null}
+        </FormDialog>
+      )}
+    </div>
+  );
+}
+
+function AddChannelMember({ channel, onClose }: { channel: ChannelPage; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const me = useMembershipId();
+  const list = useQuery(orpc.member.list.queryOptions());
+  const people = (list.data ?? []).filter(
+    (person) =>
+      person.id !== me &&
+      (!channel.isPrivate || !channel.people.some(({ id }) => id === person.id)),
+  );
+  const [memberId, setMemberId] = useState("");
+  return (
+    <FormDialog
+      title="Add a member"
+      submit="Add member"
+      busy={!memberId || list.isError}
+      onClose={onClose}
+      onSubmit={async () => {
+        await client.channel.addMember({ id: channel.id, membershipId: memberId });
+        await queryClient.invalidateQueries({ queryKey: orpc.channel.key() });
+        onClose();
+        return null;
+      }}
+    >
+      <label className="flex flex-col gap-1">
+        <span className="label">Team member</span>
+        <select
+          className="control"
+          value={memberId}
+          onChange={(event) => setMemberId(event.target.value)}
+        >
+          <option value="">
+            {list.isError ? "Could not load members" : "Choose a team member"}
+          </option>
+          {people.map((person) => (
+            <option key={person.id} value={person.id}>
+              {person.name}
+            </option>
+          ))}
+        </select>
+      </label>
+    </FormDialog>
   );
 }
 
@@ -555,11 +797,11 @@ function useTyping(channelId: string, people: ReadonlyArray<Person>) {
   const [typists, setTypists] = useState<ReadonlyMap<string, number>>(new Map());
   useEffect(() => {
     const stop = onLiveEvent((event) => {
-      if (event.channelId !== channelId || !event.membershipId) {
+      if (event.channelId !== channelId) {
         return;
       }
       const who = event.membershipId;
-      if (event.type === "typing") {
+      if (event.type === "typing" && who) {
         setTypists((current) => new Map(current).set(who, Date.now() + 5000));
       } else if (event.type === "message.created") {
         // They sent it, so they have stopped typing; the event does not say who, so clear all.
@@ -596,6 +838,8 @@ function MessageRow({
   people,
   me,
   canFlag,
+  linked = false,
+  onThread,
 }: {
   message: Message;
   continues: boolean;
@@ -603,9 +847,17 @@ function MessageRow({
   people: ReadonlyArray<Person>;
   me: string | undefined;
   canFlag: boolean;
+  linked?: boolean;
+  onThread?: () => void;
 }) {
   const queryClient = useQueryClient();
+  const row = useRef<HTMLLIElement>(null);
   const [editing, setEditing] = useState(false);
+  useEffect(() => {
+    if (linked) {
+      row.current?.scrollIntoView({ block: "nearest" });
+    }
+  }, [linked]);
   const refresh = () => {
     void queryClient.invalidateQueries({
       queryKey: orpc.message.list.key({ input: { channelId: message.channelId } }),
@@ -620,6 +872,7 @@ function MessageRow({
       void queryClient.invalidateQueries({ queryKey: orpc.inbox.key() });
       void queryClient.invalidateQueries({ queryKey: orpc.task.get.key() });
     },
+    onError: () => toast({ message: "Couldn't delete the message.", tone: "bad" }),
     onSettled: refresh,
   });
   const flag = useMutation({
@@ -636,7 +889,8 @@ function MessageRow({
 
   return (
     <li
-      className={`group relative grid grid-cols-[40px_minmax(0,1fr)] gap-x-3 rounded-[18px] px-3 hover:bg-[rgb(255_255_255/0.4)] ${continues ? "py-0.5" : "mt-2 pt-1.5 pb-0.5"}`}
+      ref={row}
+      className={`group relative grid grid-cols-[40px_minmax(0,1fr)] gap-x-3 rounded-[18px] px-3 hover:bg-[rgb(255_255_255/0.4)] ${continues ? "py-0.5" : "mt-2 pt-1.5 pb-0.5"} ${linked ? "bg-tint" : ""}`}
     >
       {continues ? (
         <span aria-hidden="true" />
@@ -687,14 +941,17 @@ function MessageRow({
                 type="button"
                 className="btn btn-glass btn-small !h-9 gap-1.5"
                 onClick={() =>
-                  void client.message.attachment({ id: file.id }).then((bytes) => {
-                    const url = URL.createObjectURL(bytes);
-                    const a = document.createElement("a");
-                    a.href = url;
-                    a.download = file.name;
-                    a.click();
-                    URL.revokeObjectURL(url);
-                  })
+                  void client.message.attachment({ id: file.id }).then(
+                    (bytes) => {
+                      const url = URL.createObjectURL(bytes);
+                      const a = document.createElement("a");
+                      a.href = url;
+                      a.download = file.name;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                    },
+                    () => toast({ message: "Couldn't open the attachment.", tone: "bad" }),
+                  )
                 }
               >
                 <Icon name="download" size={14} />
@@ -704,6 +961,22 @@ function MessageRow({
           </span>
         )}
       </div>
+      {onThread && (!deleted || message.replyCount > 0) && (
+        <Button
+          className="btn btn-glass btn-small col-start-2 mt-1 mb-1 w-fit gap-1.5"
+          onClick={onThread}
+        >
+          <Icon name="channels" size={14} />
+          {message.replyCount > 0
+            ? `${message.replyCount} ${message.replyCount === 1 ? "reply" : "replies"}`
+            : "Reply in thread"}
+          {message.unreadReplyCount > 0 && (
+            <span className="rounded-full bg-accent px-1.5 text-xs font-bold text-[var(--bw-on-accent)]">
+              {message.unreadReplyCount} unread
+            </span>
+          )}
+        </Button>
+      )}
       {canFlag && message.clientAsk && !deleted && (
         <span className="col-start-2 mt-1 w-fit rounded-full bg-tint px-2 py-0.5 text-xs font-semibold text-muted">
           {message.clientAsk === "open"
@@ -714,7 +987,7 @@ function MessageRow({
         </span>
       )}
       {(mine || canFlagMessage) && !deleted && !editing && (
-        <div className="absolute top-1 right-2 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+        <div className="absolute top-1 right-2 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 md:opacity-0">
           <Menu>
             <MenuTrigger
               className="btn btn-glass btn-small btn-round !size-8"
@@ -809,28 +1082,52 @@ function EditMessage({
   );
 }
 
-function ComposerOrJoin({ channel, me }: { channel: ChannelPage; me: string | undefined }) {
+function ComposerOrJoin({
+  channel,
+  me,
+  parentId,
+}: {
+  channel: ChannelPage;
+  me: string | undefined;
+  parentId?: string;
+}) {
   const queryClient = useQueryClient();
   const join = useMutation({
     mutationFn: () => client.channel.join({ id: channel.id }),
+    onError: () => toast({ message: "Couldn't join the channel.", tone: "bad" }),
     onSettled: () => queryClient.invalidateQueries({ queryKey: orpc.channel.key() }),
   });
   if (!channel.canPost) {
+    if (!channel.canJoin) {
+      return null;
+    }
     return (
       <div className="flex items-center justify-between gap-3 border-t border-line px-5 py-3.5">
         <span className="text-[15px] text-muted">
           You can read {channelTitle(channel)}. Join it to post.
         </span>
-        <Button className="btn btn-accent btn-small" onClick={() => join.mutate()}>
+        <Button
+          className="btn btn-accent btn-small"
+          disabled={join.isPending}
+          onClick={() => join.mutate()}
+        >
           Join channel
         </Button>
       </div>
     );
   }
-  return <Composer channel={channel} me={me} />;
+  return <Composer channel={channel} me={me} parentId={parentId} />;
 }
 
-function Composer({ channel, me }: { channel: ChannelPage; me: string | undefined }) {
+function Composer({
+  channel,
+  me,
+  parentId,
+}: {
+  channel: ChannelPage;
+  me: string | undefined;
+  parentId?: string;
+}) {
   const queryClient = useQueryClient();
   const [text, setText] = useState("");
   const [error, setError] = useState(false);
@@ -839,6 +1136,7 @@ function Composer({ channel, me }: { channel: ChannelPage; me: string | undefine
     mutationFn: (body: string) =>
       client.message.send({
         channelId: channel.id,
+        parentId,
         body,
         mentionIds: mentionedIn(body, channel.people, me),
       }),
@@ -854,14 +1152,22 @@ function Composer({ channel, me }: { channel: ChannelPage; me: string | undefine
   });
   const submit = () => {
     const body = text.trim();
-    if (body !== "" && !send.isPending) {
+    if (body !== "" && !send.isPending && !attach.isPending) {
       send.mutate(body);
     }
   };
   const picked = useRef<HTMLInputElement>(null);
   const attach = useMutation({
-    mutationFn: (file: File) =>
-      client.message.sendFile({ channelId: channel.id, file, body: text.trim() || undefined }),
+    mutationFn: (file: File) => {
+      const body = text.trim();
+      return client.message.sendFile({
+        channelId: channel.id,
+        parentId,
+        file,
+        body: body || undefined,
+        mentionIds: mentionedIn(body, channel.people, me),
+      });
+    },
     onSuccess: () => {
       setText("");
       setError(false);
@@ -872,6 +1178,7 @@ function Composer({ channel, me }: { channel: ChannelPage; me: string | undefine
         queryKey: orpc.message.list.key({ input: { channelId: channel.id } }),
       }),
   });
+  const label = parentId ? "Reply in thread" : `Message ${channelTitle(channel)}`;
 
   return (
     <form
@@ -895,15 +1202,17 @@ function Composer({ channel, me }: { channel: ChannelPage; me: string | undefine
           event.target.value = "";
         }}
       />
-      <Button
-        type="button"
-        className="btn btn-glass btn-round flex-none"
-        aria-label="Attach a file"
-        disabled={attach.isPending}
-        onClick={() => picked.current?.click()}
-      >
-        <Icon name="plus" size={18} />
-      </Button>
+      {channel.canAttach && (
+        <Button
+          type="button"
+          className="btn btn-glass btn-round flex-none"
+          aria-label="Attach a file"
+          disabled={attach.isPending || send.isPending}
+          onClick={() => picked.current?.click()}
+        >
+          <Icon name="plus" size={18} />
+        </Button>
+      )}
       <div className="min-w-0 flex-1">
         <MessageInput
           value={text}
@@ -917,8 +1226,8 @@ function Composer({ channel, me }: { channel: ChannelPage; me: string | undefine
           onSubmit={submit}
           people={channel.people}
           me={me}
-          label={`Message ${channelTitle(channel)}`}
-          placeholder={`Message ${channelTitle(channel)}`}
+          label={label}
+          placeholder={label}
         />
         {error && <p className="field-error mt-1.5 mb-0">Could not send it. Try again.</p>}
       </div>
@@ -926,7 +1235,7 @@ function Composer({ channel, me }: { channel: ChannelPage; me: string | undefine
         type="submit"
         className="btn btn-accent btn-round flex-none"
         aria-label="Send"
-        disabled={text.trim() === "" || send.isPending}
+        disabled={text.trim() === "" || send.isPending || attach.isPending}
       >
         <Icon name="send" size={18} />
       </Button>
@@ -1090,6 +1399,7 @@ export function Mentions({ mentions }: { mentions: ReadonlyArray<Mention> }) {
             <Link
               to="/channels/$channelId"
               params={{ channelId: mention.channel.id }}
+              search={{ messageId: mention.messageId, threadId: mention.parentId ?? undefined }}
               className="grid grid-cols-[36px_minmax(0,1fr)_auto] items-center gap-4 px-5 py-4 text-ink no-underline transition-colors hover:bg-[rgb(255_255_255/0.45)]"
             >
               <span

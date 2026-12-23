@@ -7,23 +7,27 @@
 // version they saw. AI agents never sign.
 import type { Transaction } from "@basewyse/db";
 import { SIGNING_STATUSES } from "@basewyse/db/documents";
-import { document, documentEvent, documentSignature, documentSigner } from "@basewyse/db/schema";
+import { document, documentSignature, documentSigner } from "@basewyse/db/schema";
 import { ORPCError } from "@orpc/server";
-import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import {
-  documentEventLine,
   documentPdf,
   documentRow,
   DocumentSummary,
   executeIfSigned,
   loadDocuments,
   pdfOf,
+  recordDocumentView,
   recordSignature,
   refuseAgent,
+  requireSigningVersion,
   Signer,
+  SignInput,
+  signingOpen,
   signersOf,
+  utcDay,
   VersionLine,
   versionsOf,
 } from "./documents.ts";
@@ -38,6 +42,8 @@ const PortalSigner = Signer.omit({ email: true, membershipId: true, contactId: t
 const PortalDocument = PortalDocumentSummary.extend({
   signersList: z.array(PortalSigner),
   versions: z.array(VersionLine),
+  currentVersionId: z.uuid().nullable(),
+  executedVersionId: z.uuid().nullable(),
   /** The signer line the caller may sign now, if any. */
   mySignerId: z.uuid().nullable(),
   executedSha256: z.string().nullable(),
@@ -105,6 +111,7 @@ export async function loadPortalSignatures(tx: Transaction, caller: SignerCaller
         eq(document.companyId, companyId),
         eq(documentSigner.side, "party"),
         inArray(document.status, SIGNING_STATUSES),
+        sql`(${document.expiresOn} is null or ${document.expiresOn} >= ${utcDay()}::date)`,
         isNotNull(document.currentVersionId),
         isNull(documentSignature.id),
       ),
@@ -151,28 +158,14 @@ export const portalDocumentProcedures = {
         }
         const [summary] = await loadDocuments(tx, eq(document.id, input.id));
         const signers = await signersOf(tx, row);
-        // The first time someone opens a version, it goes on the trail as viewed.
-        if (row.currentVersionId) {
-          const [seen] = await tx
-            .select({ id: documentEvent.id })
-            .from(documentEvent)
-            .where(
-              and(
-                eq(documentEvent.documentId, row.id),
-                eq(documentEvent.type, "viewed"),
-                eq(documentEvent.membershipId, context.membership.id),
-              ),
-            )
-            .limit(1);
-          if (!seen) {
-            await documentEventLine(tx, context, row.id, "viewed", {
-              version: row.currentVersionId,
-            });
-          }
+        const reading = row.executedVersionId ?? row.currentVersionId;
+        if (reading) {
+          await recordDocumentView(tx, context, row.id, reading);
         }
-        const mine = can(context, "portal.documents.sign")
-          ? mySigner(context, row.status, signers)
-          : undefined;
+        const mine =
+          can(context, "portal.documents.sign") && signingOpen(row)
+            ? mySigner(context, signers)
+            : undefined;
         return PortalDocument.parse({
           ...summary,
           signersList: signers,
@@ -180,6 +173,8 @@ export const portalDocumentProcedures = {
             (one) => one.kind !== "uploaded" || row.currentVersionId === one.id,
           ),
           mySignerId: mine?.id ?? null,
+          currentVersionId: row.currentVersionId,
+          executedVersionId: row.executedVersionId,
           executedSha256: row.executedSha256,
         });
       });
@@ -210,13 +205,7 @@ export const portalDocumentProcedures = {
    */
   sign: portalProcedure
     .route({ method: "POST", path: "/portal/documents/{id}/sign", summary: "Sign a document" })
-    .input(
-      z.object({
-        id: z.uuid(),
-        typedName: z.string().trim().min(2).max(120),
-        consent: z.literal(true, "Tick that you agree to sign electronically."),
-      }),
-    )
+    .input(SignInput)
     .output(z.object({ id: z.uuid(), status: z.string() }))
     .handler(async ({ input, context }) => {
       requirePermission(context, "portal.documents.sign");
@@ -226,12 +215,13 @@ export const portalDocumentProcedures = {
         if (row.companyId !== companyOf(context)) {
           throw new ORPCError("NOT_FOUND", { message: "No such document." });
         }
-        const line = mySigner(context, row.status, await signersOf(tx, row));
+        const line = signingOpen(row) ? mySigner(context, await signersOf(tx, row)) : undefined;
         if (!line) {
           throw new ORPCError("FORBIDDEN", {
             message: "There is no line for you to sign on this document.",
           });
         }
+        requireSigningVersion(row, input.expectedVersionId);
         await recordSignature(tx, context, row, line.id, "portal", input.typedName);
       });
       await executeIfSigned(context, context.workspaceId, input.id, context.membership);
@@ -246,13 +236,6 @@ export const portalDocumentProcedures = {
 };
 
 /** An unsigned line for the caller's company, while signing is open. */
-function mySigner(
-  caller: SignerCaller,
-  status: (typeof SIGNING_STATUSES)[number] | string,
-  signers: Awaited<ReturnType<typeof signersOf>>,
-) {
-  if (!(SIGNING_STATUSES as ReadonlyArray<string>).includes(status)) {
-    return undefined;
-  }
+function mySigner(caller: SignerCaller, signers: Awaited<ReturnType<typeof signersOf>>) {
   return signers.find((one) => !one.signature && signerBelongsTo(caller, one));
 }

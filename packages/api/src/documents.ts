@@ -23,6 +23,7 @@ import {
 } from "@basewyse/db/documents";
 import type {
   DocumentStatus,
+  DocumentCommentAnchor,
   FieldDefinition,
   FieldValue,
   FilledFields,
@@ -58,6 +59,7 @@ import { clientResourceReaders } from "./client-resource.ts";
 import type { ClientResource } from "./client-resource.ts";
 import { selectContact } from "./contacts.ts";
 import type { ApiContext } from "./context.ts";
+import { queueDocumentReminder } from "./document-reminders.ts";
 import { agentBehind } from "./extensions.ts";
 import { endStage } from "./pipeline.ts";
 import { audit, countryName, loadParty, partyData, restrictedOf } from "./parties.ts";
@@ -163,11 +165,23 @@ export const VersionLine = z.object({
   createdAt: z.date(),
 });
 
+const PageAnchor = z.object({
+  kind: z.literal("page"),
+  versionId: z.uuid(),
+  page: z.number().int().positive(),
+  quote: z.string().trim().min(1).max(500).optional(),
+});
+const FieldAnchor = z.object({ kind: z.literal("field"), fieldKey: z.string().regex(FIELD_KEY) });
+const CommentAnchor = z.discriminatedUnion("kind", [PageAnchor, FieldAnchor]);
+
 const Comment = z.object({
   id: z.uuid(),
   body: z.string(),
   flag: Flag.nullable(),
   byAgent: z.boolean(),
+  anchor: z
+    .discriminatedUnion("kind", [PageAnchor, FieldAnchor.extend({ templateVersionId: z.uuid() })])
+    .nullable(),
   author: z.string(),
   createdAt: z.date(),
 });
@@ -176,6 +190,7 @@ const EventLine = z.object({
   id: z.uuid(),
   type: z.string(),
   by: z.string().nullable(),
+  memberId: z.uuid().nullable(),
   detail: z.custom<JsonObject>((value) => typeof value === "object" && value !== null),
   ip: z.string().nullable(),
   createdAt: z.date(),
@@ -198,6 +213,9 @@ const DocumentPage = DocumentSummary.extend({
   /** A signer for a secondary company needs a paper signing workflow. */
   paperOnly: z.boolean(),
   versions: z.array(VersionLine),
+  currentVersionId: z.uuid().nullable(),
+  executedVersionId: z.uuid().nullable(),
+  templateVersionId: z.uuid().nullable(),
   comments: z.array(Comment),
   events: z.array(EventLine),
   invoice: z.object({ id: z.uuid(), number: z.number().int().nullable() }).nullable(),
@@ -230,11 +248,14 @@ const DocumentPage = DocumentSummary.extend({
   can: z.object({
     edit: z.boolean(),
     review: z.boolean(),
+    comment: z.boolean(),
+    remind: z.boolean(),
     send: z.boolean(),
     withdraw: z.boolean(),
     signForAgency: z.boolean(),
     uploadSigned: z.boolean(),
     void: z.boolean(),
+    expire: z.boolean(),
     remove: z.boolean(),
     toSow: z.boolean(),
   }),
@@ -372,6 +393,7 @@ const onPaper = sql<boolean>`exists (select 1 from document_version v where v.id
 export function toSignBy(membershipId: string): SQL | undefined {
   return and(
     inArray(document.status, SIGNING_STATUSES),
+    sql`(${document.expiresOn} is null or ${document.expiresOn} >= ${utcDay()}::date)`,
     sql`exists (
       select 1 from ${documentSigner} as s
       where s.document_id = ${document.id}
@@ -468,6 +490,38 @@ export async function documentRow(tx: Transaction, id: string, lock: boolean | "
 }
 export type DocumentRow = Awaited<ReturnType<typeof documentRow>>;
 
+export const utcDay = (now = new Date()) => now.toISOString().slice(0, 10);
+
+export function signingOpen(row: DocumentRow) {
+  return SIGNING_STATUSES.includes(row.status) && (!row.expiresOn || row.expiresOn >= utcDay());
+}
+
+/** The last signer, if every line on the pending version has signed. The caller holds the row. */
+export async function signedToCompletion(tx: Transaction, row: DocumentRow) {
+  if (!SIGNING_STATUSES.includes(row.status) || !row.currentVersionId) {
+    return null;
+  }
+  const [actor] = await tx
+    .select({ id: documentSignature.membershipId })
+    .from(documentSignature)
+    .where(
+      and(
+        eq(documentSignature.documentId, row.id),
+        eq(documentSignature.versionId, row.currentVersionId),
+        sql`not exists (
+          select 1 from ${documentSigner} s where s.document_id = ${row.id}
+            and not exists (
+              select 1 from ${documentSignature} g
+              where g.signer_id = s.id and g.version_id = ${row.currentVersionId}
+            )
+        )`,
+      ),
+    )
+    .orderBy(desc(documentSignature.signedAt), desc(documentSignature.id))
+    .limit(1);
+  return actor ?? null;
+}
+
 /** A document's signers with their signatures on the version out for signing. */
 export async function signersOf(tx: Transaction, row: DocumentRow) {
   const signers = await tx
@@ -541,6 +595,7 @@ export async function eventsOf(tx: Transaction, documentId: string) {
       id: documentEvent.id,
       type: documentEvent.type,
       by: sql<string | null>`case when ${user.id} is null then null else ${personName} end`,
+      memberId: documentEvent.membershipId,
       detail: documentEvent.detail,
       ip: documentEvent.ip,
       createdAt: documentEvent.createdAt,
@@ -586,6 +641,7 @@ async function loadPage(tx: Transaction, caller: Caller, id: string): Promise<Do
       body: documentComment.body,
       flag: documentComment.flag,
       byAgent: documentComment.byAgent,
+      anchor: documentComment.anchor,
       author: personName,
       createdAt: documentComment.createdAt,
     })
@@ -622,7 +678,7 @@ async function loadPage(tx: Transaction, caller: Caller, id: string): Promise<Do
         .where(eq(membership.id, row.reviewedById))
     : [];
   const editable = EDITABLE_STATUSES.includes(row.status);
-  const signing = SIGNING_STATUSES.includes(row.status);
+  const signing = signingOpen(row);
   const signers = await signersOf(tx, row);
   return {
     ...summary,
@@ -632,6 +688,9 @@ async function loadPage(tx: Transaction, caller: Caller, id: string): Promise<Do
     signersList: signers,
     paperOnly: needsSignedScan(signers, row.companyId),
     versions: await versionsOf(tx, id),
+    currentVersionId: row.currentVersionId,
+    executedVersionId: row.executedVersionId,
+    templateVersionId: row.templateVersionId,
     comments,
     events: await eventsOf(tx, id),
     invoice: linkedInvoice ?? null,
@@ -647,6 +706,12 @@ async function loadPage(tx: Transaction, caller: Caller, id: string): Promise<Do
     can: {
       edit: editable && can(caller, "document.create"),
       review: editable && can(caller, "document.review"),
+      comment: can(caller, "document.create") || can(caller, "document.review"),
+      remind:
+        signing &&
+        row.review !== "red" &&
+        signers.some((one) => !one.signature) &&
+        can(caller, "document.send"),
       send: editable && can(caller, "document.send"),
       withdraw:
         (row.status === "sent" || row.status === "in_review") && can(caller, "document.send"),
@@ -663,6 +728,7 @@ async function loadPage(tx: Transaction, caller: Caller, id: string): Promise<Do
       void:
         [...EDITABLE_STATUSES, ...SIGNING_STATUSES].includes(row.status) &&
         can(caller, "document.void"),
+      expire: canMove(row.status, "expired") && can(caller, "document.void"),
       remove: row.status === "draft" && can(caller, "document.create"),
       toSow: row.kind === "proposal" && row.status !== "void" && can(caller, "document.create"),
     },
@@ -757,7 +823,7 @@ export async function documentEventLine(
 
 /** Tells everyone who does the work, and the document's company's client members once it is out. */
 export async function announceDocument(
-  context: ApiContext,
+  context: Pick<ApiContext, "realtime">,
   workspaceId: string,
   documentId: string,
   clients: Array<string> = [],
@@ -909,6 +975,7 @@ export async function versionBytes(tx: Transaction, documentId: string, versionI
       pdf: documentVersion.pdf,
       sha256: documentVersion.sha256,
       fileName: documentVersion.fileName,
+      kind: documentVersion.kind,
     })
     .from(documentVersion)
     .where(and(eq(documentVersion.id, versionId), eq(documentVersion.documentId, documentId)));
@@ -921,6 +988,28 @@ export async function versionBytes(tx: Transaction, documentId: string, versionI
     });
   }
   return row;
+}
+
+async function anchorFor(
+  tx: Transaction,
+  row: DocumentRow,
+  anchor: z.infer<typeof CommentAnchor> | undefined,
+): Promise<DocumentCommentAnchor | null> {
+  if (!anchor) {
+    return null;
+  }
+  if (anchor.kind === "field") {
+    const fields = await fieldsOf(tx, row);
+    if (!row.templateVersionId || !fields.some((one) => one.key === anchor.fieldKey)) {
+      throw new ORPCError("BAD_REQUEST", { message: "Select a field on this template version." });
+    }
+    return { ...anchor, templateVersionId: row.templateVersionId };
+  }
+  const { pdf } = await versionBytes(tx, row.id, anchor.versionId);
+  if (anchor.page > (await pdfPageCount(pdf))) {
+    throw new ORPCError("BAD_REQUEST", { message: "That page does not exist in this version." });
+  }
+  return anchor;
 }
 
 /**
@@ -947,7 +1036,39 @@ export async function documentPdf(
     throw new ORPCError("NOT_FOUND", { message: "This document has no PDF yet." });
   }
   const bytes = await versionBytes(tx, id, latest);
-  return { kind: "frozen" as const, pdf: bytes.pdf, fileName: bytes.fileName };
+  if (caller.membership.client) {
+    if (bytes.kind === "uploaded" && row.currentVersionId !== latest) {
+      throw new ORPCError("NOT_FOUND", { message: "No such version." });
+    }
+    await recordDocumentView(tx, caller, id, latest);
+  }
+  return { kind: "frozen" as const, versionId: latest, pdf: bytes.pdf, fileName: bytes.fileName };
+}
+
+/** Consecutive requests for one version record its first view once per portal membership. */
+export async function recordDocumentView(
+  tx: Transaction,
+  context: Caller & Pick<ApiContext, "clientAddress">,
+  documentId: string,
+  versionId: string,
+) {
+  const key = `document-view:${context.membership.id}:${versionId}`;
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
+  const [seen] = await tx
+    .select({ id: documentEvent.id })
+    .from(documentEvent)
+    .where(
+      and(
+        eq(documentEvent.documentId, documentId),
+        eq(documentEvent.type, "viewed"),
+        eq(documentEvent.membershipId, context.membership.id),
+        sql`${documentEvent.detail}->>'version' = ${versionId}`,
+      ),
+    )
+    .limit(1);
+  if (!seen) {
+    await documentEventLine(tx, context, documentId, "viewed", { version: versionId });
+  }
 }
 
 /** Turns what `documentPdf` found into PDF bytes, rendering a draft if that is what it is. */
@@ -972,7 +1093,7 @@ const UTC = new Intl.DateTimeFormat("en-GB", {
  * document's row, so two last signatures at once execute it once.
  */
 export async function executeIfSigned(
-  context: ApiContext,
+  context: Pick<ApiContext, "database" | "realtime">,
   workspaceId: string,
   documentId: string,
   actor: { id: string },
@@ -1099,7 +1220,7 @@ async function lockExecuted(
 }
 
 async function afterExecution(
-  context: ApiContext,
+  context: Pick<ApiContext, "database" | "realtime">,
   workspaceId: string,
   documentId: string,
   outcome: { executed: boolean; scope: ClientResource; dealId: string | null },
@@ -1378,6 +1499,19 @@ async function proposalTemplate(tx: Transaction) {
 // Procedures
 
 const IdInput = z.object({ id: z.uuid() });
+export const SignInput = IdInput.extend({
+  expectedVersionId: z.uuid(),
+  typedName: z.string().trim().min(2).max(120),
+  consent: z.literal(true, "Tick that you agree to sign electronically."),
+});
+
+export function requireSigningVersion(row: DocumentRow, expectedVersionId: string) {
+  if (row.currentVersionId !== expectedVersionId) {
+    throw new ORPCError("CONFLICT", {
+      message: "The version awaiting signature changed. Open it and review it before signing.",
+    });
+  }
+}
 
 export const documentProcedures = {
   /** The documents the caller may see, newest change first, filtered. */
@@ -1641,7 +1775,7 @@ export const documentProcedures = {
       requirePermission(context, "document.review");
       await refuseAgent(context, "set a document's review flag; they may comment");
       const page = await context.inWorkspace(async (tx) => {
-        const row = await documentRow(tx, input.id);
+        const row = await documentRow(tx, input.id, true);
         refuseUnlessEditable(row.status);
         await tx
           .update(document)
@@ -1670,14 +1804,20 @@ export const documentProcedures = {
   comment: teamProcedure
     .route({ method: "POST", path: "/documents/{id}/comments", summary: "Comment on a document" })
     .input(
-      z.object({ id: z.uuid(), body: z.string().trim().min(1).max(10_000), flag: Flag.optional() }),
+      z.object({
+        id: z.uuid(),
+        body: z.string().trim().min(1).max(10_000),
+        flag: Flag.optional(),
+        anchor: CommentAnchor.optional(),
+      }),
     )
     .output(Comment)
     .handler(async ({ input, context }) => {
       requireAny(context, ["document.create", "document.review"]);
       const agent = await agentBehind(context.headers);
       const made = await context.inWorkspace(async (tx) => {
-        await documentRow(tx, input.id);
+        const doc = await documentRow(tx, input.id, "share");
+        const anchor = await anchorFor(tx, doc, input.anchor);
         const [row] = await tx
           .insert(documentComment)
           .values({
@@ -1686,6 +1826,7 @@ export const documentProcedures = {
             authorId: context.membership.id,
             body: input.body,
             flag: input.flag ?? null,
+            anchor,
             byAgent: agent !== null,
           })
           .returning({
@@ -1693,6 +1834,7 @@ export const documentProcedures = {
             body: documentComment.body,
             flag: documentComment.flag,
             byAgent: documentComment.byAgent,
+            anchor: documentComment.anchor,
             createdAt: documentComment.createdAt,
           });
         return {
@@ -1702,6 +1844,23 @@ export const documentProcedures = {
       });
       await announceDocument(context, context.workspaceId, input.id);
       return made;
+    }),
+
+  remind: teamProcedure
+    .route({ method: "POST", path: "/documents/{id}/remind", summary: "Remind pending signers" })
+    .input(IdInput)
+    .output(z.object({ queued: z.number().int().nonnegative() }))
+    .handler(async ({ input, context }) => {
+      requirePermission(context, "document.send");
+      await refuseAgent(context, "send signing reminders");
+      const queued = await context.inWorkspace(async (tx) => {
+        const row = await documentRow(tx, input.id, true);
+        return queueDocumentReminder(tx, context, row);
+      });
+      if (queued > 0) {
+        await announceDocument(context, context.workspaceId, input.id);
+      }
+      return { queued };
     }),
 
   /**
@@ -1765,6 +1924,11 @@ export const documentProcedures = {
       const page = await context.inWorkspace(async (tx) => {
         const row = await documentRow(tx, input.id, true);
         refuseMove(row.status, "sent");
+        if (row.review === "red") {
+          throw new ORPCError("CONFLICT", {
+            message: "The review flagged this red. Fix it and flag it again before sending.",
+          });
+        }
         const signers = await signersOf(tx, row);
         if (
           row.updatedAt.getTime() !== prepared.row.updatedAt.getTime() ||
@@ -1851,22 +2015,17 @@ export const documentProcedures = {
    */
   sign: teamProcedure
     .route({ method: "POST", path: "/documents/{id}/sign", summary: "Sign for the agency" })
-    .input(
-      z.object({
-        id: z.uuid(),
-        typedName: z.string().trim().min(2).max(120),
-        consent: z.literal(true, "Tick that you agree to sign electronically."),
-      }),
-    )
+    .input(SignInput)
     .output(DocumentPage)
     .handler(async ({ input, context }) => {
       requirePermission(context, "document.sign_on_behalf");
       await refuseAgent(context, "sign documents");
       await context.inWorkspace(async (tx) => {
         const row = await documentRow(tx, input.id, true);
-        if (!SIGNING_STATUSES.includes(row.status) || !row.currentVersionId) {
+        if (!signingOpen(row) || !row.currentVersionId) {
           throw new ORPCError("CONFLICT", { message: "Only a sent document is signed." });
         }
+        requireSigningVersion(row, input.expectedVersionId);
         const signers = await signersOf(tx, row);
         const line = signers.find(
           (one) =>
@@ -1947,8 +2106,11 @@ export const documentProcedures = {
     .handler(async ({ input, context }) => {
       requirePermission(context, "document.void");
       const result = await context.inWorkspace(async (tx) => {
-        const row = await documentRow(tx, input.id);
+        const row = await documentRow(tx, input.id, true);
         refuseMove(row.status, "expired");
+        if (await signedToCompletion(tx, row)) {
+          throw new ORPCError("CONFLICT", { message: "All signers signed. Wait for the seal." });
+        }
         await tx.update(document).set({ status: "expired" }).where(eq(document.id, input.id));
         await documentEventLine(tx, context, input.id, "expired");
         return {

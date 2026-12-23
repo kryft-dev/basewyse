@@ -251,7 +251,9 @@ describe("client isolation", () => {
       expect(await errorCode(a.api.channel.get({ id: channelId }))).toBe("NOT_FOUND");
       expect(await errorCode(a.api.message.list({ channelId }))).toBe("NOT_FOUND");
       expect(await errorCode(a.api.message.send({ channelId, body: "Hi" }))).toBe("NOT_FOUND");
-      expect(await errorCode(a.api.channel.markRead({ id: channelId }))).toBe("NOT_FOUND");
+      expect(
+        await errorCode(a.api.channel.markRead({ id: channelId, messageId: crypto.randomUUID() })),
+      ).toBe("NOT_FOUND");
     }
   });
 
@@ -543,7 +545,7 @@ describe("the access matrix for client members", () => {
       companyId: f.x.id,
       fields: { "effective-date": "2026-12-04", purpose: "talk", "governing-law": "England" },
     });
-    await f.owner.document.send({ id: ndaDoc.id });
+    const issued = await f.owner.document.send({ id: ndaDoc.id });
     const sent = { id: ndaDoc.id, templateId: nda.id, versionId: nda.latestVersionId };
     const requestContact = await f.owner.contact.create({
       companyId: f.x.id,
@@ -693,6 +695,7 @@ describe("the access matrix for client members", () => {
         () => errorCode(api.project.removeMember({ projectId: f.px.id, membershipId: f.staff.id })),
       ],
       ["task.get", () => errorCode(api.task.get({ id: task }))],
+      ["task.eligiblePeople", () => errorCode(api.task.eligiblePeople({ taskId: task }))],
       ["task.create", () => errorCode(api.task.create({ title: "Mine" }))],
       ["task.setAssignees", () => errorCode(api.task.setAssignees({ id: task, assigneeIds: [] }))],
       ["task.claim", () => errorCode(api.task.claim({ id: task }))],
@@ -709,13 +712,17 @@ describe("the access matrix for client members", () => {
       ["channel.list", () => errorCode(api.channel.list())],
       ["channel.get", () => errorCode(api.channel.get({ id: f.xClient }))],
       ["channel.create", () => errorCode(api.channel.create({ name: "mine" }))],
+      ["channel.openDirect", () => errorCode(api.channel.openDirect({ memberIds: [f.ownerId] }))],
       ["channel.join", () => errorCode(api.channel.join({ id: general }))],
       ["channel.leave", () => errorCode(api.channel.leave({ id: general }))],
       [
         "channel.addMember",
         () => errorCode(api.channel.addMember({ id: general, membershipId: a.id })),
       ],
-      ["channel.markRead", () => errorCode(api.channel.markRead({ id: f.xClient }))],
+      [
+        "channel.markRead",
+        () => errorCode(api.channel.markRead({ id: f.xClient, messageId: mine.id })),
+      ],
       ["message.get", () => errorCode(api.message.get({ channelId: f.xClient, id: mine.id }))],
       ["message.list", () => errorCode(api.message.list({ channelId: f.xClient }))],
       ["message.flagAsk", () => errorCode(api.message.flagAsk({ id: mine.id }))],
@@ -817,11 +824,20 @@ describe("the access matrix for client members", () => {
       ["document.requestReview", () => errorCode(api.document.requestReview({ id: sent.id }))],
       ["document.review", () => errorCode(api.document.review({ id: sent.id, flag: "green" }))],
       ["document.comment", () => errorCode(api.document.comment({ id: sent.id, body: "Mine" }))],
+      ["document.remind", () => errorCode(api.document.remind({ id: sent.id }))],
       ["document.send", () => errorCode(api.document.send({ id: sent.id }))],
       ["document.withdraw", () => errorCode(api.document.withdraw({ id: sent.id }))],
       [
         "document.sign",
-        () => errorCode(api.document.sign({ id: sent.id, typedName: "Mia", consent: true })),
+        () =>
+          errorCode(
+            api.document.sign({
+              id: sent.id,
+              expectedVersionId: issued.versions[0].id,
+              typedName: "Mia",
+              consent: true,
+            }),
+          ),
       ],
       [
         "document.uploadSigned",
@@ -844,7 +860,14 @@ describe("the access matrix for client members", () => {
       [
         "portal.documents.sign",
         () =>
-          errorCode(api.portal.documents.sign({ id: sent.id, typedName: "Mia", consent: true })),
+          errorCode(
+            api.portal.documents.sign({
+              id: sent.id,
+              expectedVersionId: issued.versions[0].id,
+              typedName: "Mia",
+              consent: true,
+            }),
+          ),
       ],
       ["records.profile.get", () => errorCode(api.records.profile.get({}))],
       [

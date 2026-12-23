@@ -35,9 +35,9 @@ const createdAt = () => timestamp("created_at", { withTimezone: true }).defaultN
 /**
  * What a channel is (CONTEXT.md, Channel): a general channel of the workspace, or one of a
  * project's two, internal (`project`) and with the client (`client`, the Client channel).
- * Directs come later as their own kind.
+ * A Direct is for the team members in it, independent of project access.
  */
-export const channelKind = pgEnum("channel_kind", ["general", "project", "client"]);
+export const channelKind = pgEnum("channel_kind", ["general", "project", "client", "direct"]);
 export type ChannelKind = (typeof channelKind.enumValues)[number];
 
 /** A place people talk (CONTEXT.md). */
@@ -65,8 +65,8 @@ export const channel = pgTable(
     index("channel_workspace_kind_idx").on(t.workspaceId, t.kind),
     check(
       "channel_project_check",
-      sql`(${t.kind} = 'general') = (${t.projectId} is null and ${t.programmeId} is null)
-        and (${t.kind} = 'general' or not ${t.isPrivate})
+      sql`(${t.kind}::text in ('general', 'direct')) = (${t.projectId} is null and ${t.programmeId} is null)
+        and (${t.kind} = 'general' or ${t.isPrivate} = (${t.kind}::text = 'direct'))
         and (${t.programmeId} is null or (${t.kind} = 'client' and ${t.projectId} is null))`,
     ),
     foreignKey({
@@ -91,14 +91,14 @@ export const channel = pgTable(
     // channels, private ones too, before anyone is in them.
     forStaff(
       "channel_staff",
-      sql`(${t.kind} = 'general' and (not ${t.isPrivate} or ${scopeOf("projects")} = 'all' or staff_in_channel(${t.id}))) or (${t.kind} <> 'general' and (${scopeOf("projects")} = 'all' or staff_on_project(${t.projectId})))`,
-      sql`${t.kind} = 'general' or ${scopeOf("projects")} = 'all' or staff_on_project(${t.projectId})`,
+      sql`(${t.kind} = 'general' and (not ${t.isPrivate} or ${scopeOf("projects")} = 'all' or staff_in_channel(${t.id}))) or (${t.kind}::text = 'direct' and staff_in_channel(${t.id})) or (${t.kind} in ('project', 'client') and (${scopeOf("projects")} = 'all' or staff_on_project(${t.projectId})))`,
+      sql`${t.kind} = 'general' or (${t.kind} in ('project', 'client') and (${scopeOf("projects")} = 'all' or staff_on_project(${t.projectId})))`,
     ),
   ],
 );
 
 /**
- * Someone in a general channel: they joined a public one or were put in a private one. Project
+ * Someone in a general channel or a Direct. Project
  * and client channels have no rows here; who is in them follows the project (ADR 0003).
  */
 export const channelMember = pgTable(
@@ -126,7 +126,13 @@ export const channelMember = pgTable(
     notForClients("channel_member_client"),
     forStaff(
       "channel_member_staff",
-      sql`${t.membershipId} = ${currentMembershipId} or exists (select 1 from "channel" c where c."id" = ${t.channelId})`,
+      sql`case when direct_channel(${t.channelId})
+        then ${currentMembershipId} is null or staff_in_channel(${t.channelId})
+        else ${t.membershipId} = ${currentMembershipId} or exists (select 1 from "channel" c where c."id" = ${t.channelId})
+        end`,
+      sql`not direct_channel(${t.channelId}) and (
+        ${t.membershipId} = ${currentMembershipId} or exists (select 1 from "channel" c where c."id" = ${t.channelId})
+      )`,
     ),
   ],
 );
@@ -139,6 +145,7 @@ export const channelRead = pgTable(
     channelId: uuid("channel_id").notNull(),
     membershipId: uuid("membership_id").notNull(),
     lastReadAt: timestamp("last_read_at", { withTimezone: true }).notNull(),
+    lastReadMessageId: uuid("last_read_message_id"),
   },
   (t) => [
     primaryKey({ name: "channel_read_pkey", columns: [t.channelId, t.membershipId] }),
@@ -173,6 +180,8 @@ export const message = pgTable(
       .primaryKey(),
     workspaceId: workspaceId(),
     channelId: uuid("channel_id").notNull(),
+    /** Null for top-level messages. Replies share the channel of their parent. */
+    parentId: uuid("parent_id"),
     /** Actors are memberships (ADR 0002). */
     authorId: uuid("author_id").notNull(),
     body: text("body").notNull(),
@@ -182,7 +191,17 @@ export const message = pgTable(
   },
   (t) => [
     unique("message_workspace_id_key").on(t.workspaceId, t.id),
+    unique("message_channel_id_key").on(t.channelId, t.id),
     index("message_channel_created_idx").on(t.channelId, t.createdAt, t.id),
+    index("message_parent_created_idx")
+      .on(t.parentId, t.createdAt, t.id)
+      .where(sql`${t.parentId} is not null`),
+    check("message_parent_check", sql`${t.parentId} <> ${t.id}`),
+    foreignKey({
+      name: "message_parent_fk",
+      columns: [t.channelId, t.parentId],
+      foreignColumns: [t.channelId, t.id],
+    }).onDelete("cascade"),
     check("message_body_check", sql`char_length(${t.body}) <= 10000`),
     foreignKey({
       name: "message_channel_fk",
@@ -204,6 +223,37 @@ export const message = pgTable(
       sql`exists (select 1 from "channel" c where c."id" = ${t.channelId})`,
     ),
   ],
+);
+
+/** Opening a thread advances its read marker independently of its channel. */
+export const threadRead = pgTable(
+  "thread_read",
+  {
+    workspaceId: workspaceId(),
+    parentId: uuid("parent_id").notNull(),
+    membershipId: uuid("membership_id").notNull(),
+    lastReadAt: timestamp("last_read_at", { withTimezone: true }).notNull(),
+    lastReadMessageId: uuid("last_read_message_id"),
+  },
+  (t) => {
+    const readable = sql`${t.membershipId} = ${currentMembershipId} and exists (select 1 from "message" m where m."id" = ${t.parentId} and m."parent_id" is null)`;
+    return [
+      primaryKey({ name: "thread_read_pkey", columns: [t.parentId, t.membershipId] }),
+      foreignKey({
+        name: "thread_read_message_fk",
+        columns: [t.workspaceId, t.parentId],
+        foreignColumns: [message.workspaceId, message.id],
+      }).onDelete("cascade"),
+      foreignKey({
+        name: "thread_read_membership_fk",
+        columns: [t.workspaceId, t.membershipId],
+        foreignColumns: [membership.workspaceId, membership.id],
+      }).onDelete("cascade"),
+      inWorkspace("thread_read_in_workspace", t.workspaceId),
+      forClients("thread_read_client", readable),
+      forStaff("thread_read_staff", readable),
+    ];
+  },
 );
 
 /** A client-channel message the team flagged for follow-up, resolved once for the team. */

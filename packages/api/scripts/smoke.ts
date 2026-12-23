@@ -235,10 +235,10 @@ function openSocket(cookie?: string) {
   return { socket, messages, opened };
 }
 
-async function waitFor(messages: Array<string>, text: string, ms = 5000) {
+async function waitFor(messages: Array<string>, text: string, ms = 5000, from = 0) {
   const deadline = Date.now() + ms;
   while (Date.now() < deadline) {
-    if (messages.some((message) => message.includes(text))) {
+    if (messages.slice(from).some((message) => message.includes(text))) {
       return true;
     }
     await sleep(50);
@@ -449,6 +449,38 @@ step("the workspace has #general; the project has its internal and client channe
 const teammateLive = openSocket(teammateCookie);
 assert(await teammateLive.opened, "the teammate's socket opened");
 assert(await waitFor(teammateLive.messages, '"ready"'), "the teammate's socket said ready");
+
+const requesterEmail = `smoke-approval-${Date.now()}@example.com`;
+const requesterAt = Date.now();
+await api.invitation.create({
+  email: requesterEmail,
+  roleIds: [roleId("project_manager")],
+});
+const requester = apiFor(await acceptInvite(requesterEmail, requesterAt));
+const staffApproval = await requester.approval.request({
+  title: "Review the new brief",
+  approverId: inbox.membershipId,
+});
+assert(
+  await waitFor(live.messages, staffApproval.id),
+  "the approval reached the approver's second session",
+);
+assert(
+  (await otherDevice.inbox.list()).approvals.some((one) => one.id === staffApproval.id),
+  "the pending approval is in the Inbox",
+);
+const beforeDecision = live.messages.length;
+await api.approval.decide({ id: staffApproval.id, decision: "approved" });
+assert(
+  await waitFor(live.messages, staffApproval.id, 5000, beforeDecision),
+  "the decision reached the approver's second session",
+);
+assert(
+  !(await otherDevice.inbox.list()).approvals.some((one) => one.id === staffApproval.id),
+  "the approved request left the Inbox",
+);
+step("an approval arrived and cleared in the approver's second session");
+
 const sent = await api.message.send({
   channelId: internal.id,
   body: "@Teammate can you take the homepage copy?",
@@ -479,7 +511,7 @@ assert(
 );
 step("sent a message mentioning the teammate; both sockets heard it and it is in their Inbox");
 
-await teammate.channel.markRead({ id: internal.id });
+await teammate.channel.markRead({ id: internal.id, messageId: sent.id });
 assert(
   (await teammate.inbox.list()).mentions.length === 0,
   "reading the channel clears the mention from the Inbox",
@@ -505,6 +537,38 @@ const clientInvite = await api.invitation.create({
 });
 const clientCookie = await acceptAfterSignIn(clientEmail, clientInvite.id, workspace, "/portal");
 const client = apiFor(clientCookie);
+const direct = await api.channel.openDirect({ memberIds: [teammateId] });
+assert(
+  (await teammate.channel.openDirect({ memberIds: [inbox.membershipId] })).id === direct.id,
+  "both participants open the same Direct",
+);
+const parent = await api.message.send({ channelId: direct.id, body: "Private draft" });
+const thread = { channelId: direct.id, parentId: parent.id };
+const directReply = await teammate.message.sendFile({
+  ...thread,
+  body: "See the revision",
+  mentionIds: [inbox.membershipId],
+  file: new File(["draft"], "revision.txt", { type: "text/plain" }),
+});
+assert(
+  await waitFor(live.messages, directReply.id),
+  "the second session heard the Direct thread reply",
+);
+assert(
+  (await api.message.list(thread)).messages.some((one) => one.id === directReply.id) &&
+    (await api.message.list({ channelId: direct.id })).messages.every(
+      (one) => one.id !== directReply.id,
+    ),
+  "the reply is visible in its thread and stays out of the Direct timeline",
+);
+assert(
+  (await client.message.list(thread).then(
+    () => "read",
+    () => "refused",
+  )) === "refused",
+  "the portal client cannot read a team Direct thread",
+);
+step("Direct participants exchanged a private reply with an attachment and realtime delivery");
 const clientMe = await client.me();
 assert(
   clientMe.membership?.client === true && clientMe.membership.companyId === oro.id,
@@ -851,13 +915,29 @@ assert(
   preview.ok && preview.headers.get("content-type") === "application/pdf",
   `the draft renders to a PDF through a document link (${preview.status})`,
 );
-await api.document.send({ id: nda.id });
+const sentNda = await api.document.send({ id: nda.id });
+assert(sentNda.currentVersionId !== null, "sending supplied a frozen version");
+const reviewComment = await api.document.comment({
+  id: nda.id,
+  body: "Check this clause",
+  anchor: { kind: "page", versionId: sentNda.currentVersionId, page: 1 },
+});
+assert(reviewComment.anchor?.kind === "page", "the review comment kept its PDF page anchor");
+assert(
+  (await otherDevice.inbox.list()).signatures.some((one) => one.id === nda.id),
+  "the agency's pending signature is in the second session's Inbox",
+);
 assert(
   (await client.portal.documents.list()).some((one) => one.id === nda.id),
   "the client sees the sent NDA in the portal",
 );
 const contributorSigns = await client.portal.documents
-  .sign({ id: nda.id, typedName: "Contributor", consent: true })
+  .sign({
+    id: nda.id,
+    expectedVersionId: sentNda.currentVersionId,
+    typedName: "Contributor",
+    consent: true,
+  })
   .then(
     () => "signed",
     () => "refused",
@@ -871,9 +951,79 @@ await api.invitation.create({
   companyId: oro.id,
 });
 const signer = apiFor(await acceptInvite(signerEmail, signerAt));
-await signer.portal.documents.sign({ id: nda.id, typedName: "Olive Oro", consent: true });
-const executed = await api.document.sign({ id: nda.id, typedName: "Smoke Owner", consent: true });
+if (TEST_JOBS) {
+  const beforeReminder = Date.now();
+  const reminder = await api.document.remind({ id: nda.id });
+  assert(reminder.queued === 2, "the reminder queued the agency and eligible client signer");
+  assert(
+    (await linkInMail(
+      signerEmail,
+      beforeReminder,
+      /https?:\/\/[^\s]+\/portal\/documents\/[^\s]+/,
+    )) === `${BASE_URL}/portal/documents/${nda.id}?workspaceId=${workspace.id}`,
+    "the worker sent the signer the scoped portal document link",
+  );
+  assert((await api.document.remind({ id: nda.id })).queued === 0, "repeat reminders deduplicate");
+  const due = await api.document.create({
+    templateVersionId: ndaTemplate.latestVersionId,
+    companyId: oro.id,
+    title: "NDA awaiting automatic expiry",
+    fields: nda.values,
+  });
+  await api.document.update({
+    id: due.id,
+    expiresOn: new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10),
+  });
+  await api.document.send({ id: due.id });
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    if ((await api.document.get({ id: due.id })).status === "expired") {
+      break;
+    }
+    await sleep(250);
+  }
+  assert(
+    (await api.document.get({ id: due.id })).events.some(
+      (one) => one.type === "expired" && one.detail.automatic === true,
+    ),
+    "the worker expired the past-due document and kept an audit event",
+  );
+  step("the worker emailed a signing reminder and expired a past-due document");
+}
+await signer.portal.documents.pdf({ id: nda.id, versionId: sentNda.currentVersionId });
+assert(
+  (await api.document.get({ id: nda.id })).events.some(
+    (one) => one.type === "viewed" && one.detail.version === sentNda.currentVersionId,
+  ),
+  "the signer opening the PDF recorded a version view",
+);
+await signer.portal.documents.sign({
+  id: nda.id,
+  expectedVersionId: sentNda.currentVersionId,
+  typedName: "Olive Oro",
+  consent: true,
+});
+assert(
+  (await otherDevice.inbox.list()).signatures.some(
+    (one) => one.id === nda.id && one.signers.signed === 1,
+  ),
+  "the agency's Inbox has the updated signature count",
+);
+const beforeAgencySignature = live.messages.length;
+const executed = await api.document.sign({
+  id: nda.id,
+  expectedVersionId: sentNda.currentVersionId,
+  typedName: "Smoke Owner",
+  consent: true,
+});
 assert(executed.status === "executed" && executed.executedSha256 !== null, "the NDA is executed");
+assert(
+  await waitFor(live.messages, nda.id, 5000, beforeAgencySignature),
+  "the agency's second session heard the signature",
+);
+assert(
+  !(await otherDevice.inbox.list()).signatures.some((one) => one.id === nda.id),
+  "the completed signature left the Inbox",
+);
 const lockedPdf = await fetch(
   `${BASE_URL}${(await signer.portal.documents.link({ id: nda.id })).path}`,
 );

@@ -52,6 +52,7 @@ import {
   ne,
   notExists,
   notInArray,
+  or,
   sql,
 } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -215,8 +216,10 @@ const TaskPage = TaskItem.extend({
   channels: z.array(z.object({ id: z.uuid(), kind: z.enum(["project", "client"]) })),
   /** The message this task came from, when the caller can still read it. */
   sourceMessage: z.object({ id: z.uuid(), channelId: z.uuid() }).nullable(),
-  /** May change it: its status, priority, notes, people and subtasks. */
+  /** May move the task, including as its reviewer while it is in review. */
   canWork: z.boolean(),
+  /** May edit task details without relying on being the reviewer. */
+  canEdit: z.boolean(),
 });
 
 export const CompanyRef = z.object({ id: z.uuid(), name: z.string() });
@@ -471,8 +474,9 @@ export async function projectAccess(
 }
 
 /** Loads one task and checks the caller may work on it. NOT_FOUND when they may not see it. */
-async function taskForWork(tx: Transaction, caller: Caller, taskId: string) {
-  const [row] = await tx.select().from(task).where(eq(task.id, taskId));
+async function taskForWork(tx: Transaction, caller: Caller, taskId: string, lock = false) {
+  const query = tx.select().from(task).where(eq(task.id, taskId));
+  const [row] = await (lock ? query.for("update") : query);
   if (!row) {
     throw new ORPCError("NOT_FOUND", { message: "No such task in this workspace." });
   }
@@ -480,24 +484,21 @@ async function taskForWork(tx: Transaction, caller: Caller, taskId: string) {
     .select({ id: taskAssignee.membershipId })
     .from(taskAssignee)
     .where(eq(taskAssignee.taskId, taskId));
+  const manageOwn = can(caller, "task.manage.own");
+  const assigned = manageOwn && assignees.some((one) => one.id === caller.membership.id);
   const reviewing =
-    row.reviewerId === caller.membership.id &&
-    row.status === "in_review" &&
-    can(caller, "task.manage.own");
-  const onIt =
-    (assignees.some((one) => one.id === caller.membership.id) || reviewing) &&
-    can(caller, "task.manage.own");
-  const ownTask =
-    (onIt || row.createdById === caller.membership.id) && can(caller, "task.manage.own");
+    manageOwn && row.reviewerId === caller.membership.id && row.status === "in_review";
+  const onIt = assigned || reviewing;
   if (row.projectId) {
     const access = await projectAccess(tx, caller, row.projectId).catch((error: unknown) => {
+      if (!(error instanceof ORPCError) || error.code !== "NOT_FOUND") {
+        throw error;
+      }
       // A task on a project the caller cannot see, but which is on them, is still theirs.
       if (onIt) {
         return null;
       }
-      throw error instanceof ORPCError && error.code === "NOT_FOUND"
-        ? new ORPCError("NOT_FOUND", { message: "No such task in this workspace." })
-        : error;
+      throw new ORPCError("NOT_FOUND", { message: "No such task in this workspace." });
     });
     if (!onIt && !access?.canWork) {
       throw new ORPCError(access ? "FORBIDDEN" : "NOT_FOUND", {
@@ -506,18 +507,49 @@ async function taskForWork(tx: Transaction, caller: Caller, taskId: string) {
           : "No such task in this workspace.",
       });
     }
-    return { row, assignees, access };
+    return { row, assignees, access, canEdit: assigned || Boolean(access?.canWork) };
   }
-  if (!ownTask && !can(caller, "task.manage.all")) {
+  const canEdit =
+    assigned ||
+    (manageOwn && row.createdById === caller.membership.id) ||
+    can(caller, "task.manage.all");
+  if (!canEdit && !reviewing) {
     throw new ORPCError("NOT_FOUND", { message: "No such task in this workspace." });
   }
-  return { row, assignees, access: null };
+  return { row, assignees, access: null, canEdit };
 }
 
-/**
- * Checks a list of memberships may hold the task: team members of this workspace, and, on a project
- * task, people on the project or who see every project. Returns them without duplicates.
- */
+async function taskForEdit(tx: Transaction, caller: Caller, taskId: string, lock = false) {
+  const access = await taskForWork(tx, caller, taskId, lock);
+  if (!access.canEdit) {
+    throw new ORPCError("FORBIDDEN", { message: "Only people who work on the task can edit it." });
+  }
+  return access;
+}
+
+const activeTeamMember = and(activeMember, eq(membership.client, false));
+
+/** Project tasks go to people on the project and anyone who can see every project. */
+function eligibleForTaskProject(tx: Transaction, projectId: string | null) {
+  return projectId
+    ? or(
+        holds(membership.id, "project.view.all"),
+        exists(
+          tx
+            .select({ one: sql`1` })
+            .from(projectMember)
+            .where(
+              and(
+                eq(projectMember.projectId, projectId),
+                eq(projectMember.membershipId, membership.id),
+              ),
+            ),
+        ),
+      )
+    : undefined;
+}
+
+/** Checks the same membership rules shown in the picker. Returns ids without duplicates. */
 async function checkAssignees(
   tx: Transaction,
   ids: ReadonlyArray<string>,
@@ -531,32 +563,19 @@ async function checkAssignees(
   const found = await tx
     .select({
       id: membership.id,
-      client: membership.client,
-      seesAll: holds(membership.id, "project.view.all"),
+      eligible: eligibleForTaskProject(tx, projectId) ?? sql<boolean>`true`,
     })
     .from(membership)
-    .where(and(activeMember, inArray(membership.id, unique)));
-  if (found.length !== unique.length || found.some((one) => one.client)) {
+    .where(and(activeTeamMember, inArray(membership.id, unique)));
+  if (found.length !== unique.length) {
     throw new ORPCError("BAD_REQUEST", {
       message: "A task can go only on members of this workspace who are not clients.",
     });
   }
-  if (projectId) {
-    const onProject = await tx
-      .select({ id: projectMember.membershipId })
-      .from(projectMember)
-      .where(
-        and(eq(projectMember.projectId, projectId), inArray(projectMember.membershipId, unique)),
-      );
-    const seesIt = new Set([
-      ...onProject.map((one) => one.id),
-      ...found.filter((one) => one.seesAll).map((one) => one.id),
-    ]);
-    if (!unique.every((id) => seesIt.has(id))) {
-      throw new ORPCError("BAD_REQUEST", {
-        message: "Add them to the project first: a project's tasks go only on people on it.",
-      });
-    }
+  if (found.some((one) => !one.eligible)) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Add them to the project first: a project's tasks go only on people on it.",
+    });
   }
   return unique;
 }
@@ -865,7 +884,7 @@ export const projectProcedures = {
             author: { id: authorId, name: displayName(authorName, authorEmail) },
           })),
           channels: channels.flatMap((one) =>
-            one.kind === "general" ? [] : [{ id: one.id, kind: one.kind }],
+            one.kind === "project" || one.kind === "client" ? [{ id: one.id, kind: one.kind }] : [],
           ),
           members: members.map((one) => ({
             id: one.id,
@@ -1147,6 +1166,48 @@ export async function announceTask(context: ApiContext & Caller, taskId: string)
 }
 
 export const taskProcedures = {
+  /** Who the caller may put on a task, or name as its reviewer. */
+  eligiblePeople: teamProcedure
+    .route({ method: "GET", path: "/tasks/eligible-people", summary: "List eligible task people" })
+    .input(
+      z
+        .object({ taskId: z.uuid().optional(), projectId: z.uuid().optional() })
+        .refine(({ taskId, projectId }) => !(taskId && projectId), {
+          message: "Choose a task or a project.",
+        }),
+    )
+    .output(z.object({ assignees: z.array(Person), reviewers: z.array(Person) }))
+    .handler(({ input, context }) =>
+      context.inWorkspace(async (tx) => {
+        let projectId = input.projectId ?? null;
+        if (input.taskId) {
+          const { row } = await taskForEdit(tx, context, input.taskId);
+          projectId = row.projectId;
+        } else {
+          requirePermission(context, "task.manage.own");
+          if (projectId && !(await projectAccess(tx, context, projectId)).canWork) {
+            throw new ORPCError("FORBIDDEN", {
+              message: "Viewers can look at a project's tasks but not add them.",
+            });
+          }
+        }
+        const rows = await tx
+          .select({ id: membership.id, name: user.name, email: user.email })
+          .from(membership)
+          .innerJoin(user, eq(user.id, membership.userId))
+          .where(and(activeTeamMember, eligibleForTaskProject(tx, projectId)));
+        const reviewers = rows
+          .map(({ id, name, email }) => ({ id, name: displayName(name, email) }))
+          .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+        return {
+          assignees: can(context, "task.assign")
+            ? reviewers
+            : reviewers.filter((one) => one.id === context.membership.id),
+          reviewers,
+        };
+      }),
+    ),
+
   /**
    * One task with everything its page shows: notes, its project and client, its parent or
    * subtasks, the project's channels, and whether the caller may change it.
@@ -1192,10 +1253,7 @@ export const taskProcedures = {
               .where(and(eq(channel.projectId, item.projectId), readableBy(context)))
               .orderBy(asc(channel.kind))
           : [];
-        const canWork = await taskForWork(tx, context, input.id).then(
-          () => true,
-          () => false,
-        );
+        const workAccess = await taskForWork(tx, context, input.id).catch(() => null);
         return {
           ...item,
           notes: extra?.notes ?? "",
@@ -1207,9 +1265,10 @@ export const taskProcedures = {
           sourceMessage: sourceMessage ?? null,
           subtasks,
           channels: channels.flatMap((one) =>
-            one.kind === "general" ? [] : [{ id: one.id, kind: one.kind }],
+            one.kind === "project" || one.kind === "client" ? [{ id: one.id, kind: one.kind }] : [],
           ),
-          canWork,
+          canWork: workAccess !== null,
+          canEdit: workAccess?.canEdit ?? false,
         };
       });
     }),
@@ -1244,7 +1303,7 @@ export const taskProcedures = {
       const created = await context.inWorkspace(async (tx) => {
         if (input.parentId) {
           // A subtask is a step of a task the caller may work on, on that task's project.
-          const { row: parent } = await taskForWork(tx, context, input.parentId);
+          const { row: parent } = await taskForEdit(tx, context, input.parentId);
           if (parent.parentId) {
             throw new ORPCError("BAD_REQUEST", { message: "A subtask cannot have subtasks." });
           }
@@ -1304,7 +1363,12 @@ export const taskProcedures = {
         requirePermission(context, "task.client_visible");
       }
       const changed = await context.inWorkspace(async (tx) => {
-        const { row, access } = await taskForWork(tx, context, id);
+        const { row, access } = await taskForEdit(tx, context, id, true);
+        if (changes.reviewerId === null && row.status === "in_review") {
+          throw new ORPCError("BAD_REQUEST", {
+            message: "Move the task out of review before removing its reviewer.",
+          });
+        }
         if (changes.clientVisible && !access?.row.companyId) {
           throw new ORPCError("BAD_REQUEST", {
             message: "Only a task on a client's project can be shown in the portal.",
@@ -1333,7 +1397,12 @@ export const taskProcedures = {
     .output(TaskItem)
     .handler(async ({ input, context }) => {
       const moved = await context.inWorkspace(async (tx) => {
-        const { row } = await taskForWork(tx, context, input.id);
+        const { row, canEdit } = await taskForWork(tx, context, input.id, true);
+        if (!canEdit && input.status !== "doing" && input.status !== "done") {
+          throw new ORPCError("FORBIDDEN", {
+            message: "A reviewer can send the task back to Doing or mark it Done.",
+          });
+        }
         if (input.status === "in_review" && !row.reviewerId) {
           throw new ORPCError("BAD_REQUEST", {
             message: "Say who reviews it first: a task in review waits in its reviewer's Inbox.",
@@ -1362,10 +1431,10 @@ export const taskProcedures = {
     .output(TaskItem)
     .handler(async ({ input, context }) => {
       const done = await context.inWorkspace(async (tx) => {
-        await taskForWork(tx, context, input.id);
+        const { row } = await taskForWork(tx, context, input.id, true);
         await tx
           .update(task)
-          .set({ status: "done", completedAt: new Date() })
+          .set({ status: "done", completedAt: row.completedAt ?? new Date() })
           .where(eq(task.id, input.id));
         return oneTaskItem(tx, input.id);
       });
@@ -1383,7 +1452,7 @@ export const taskProcedures = {
         requirePermission(context, "task.assign", "You need task.assign to put tasks on others.");
       }
       const changed = await context.inWorkspace(async (tx) => {
-        const { row } = await taskForWork(tx, context, input.id);
+        const { row } = await taskForEdit(tx, context, input.id, true);
         const ids = await checkAssignees(tx, input.assigneeIds, row.projectId);
         await tx.update(task).set({ updatedAt: new Date() }).where(eq(task.id, row.id));
         // New people go on before the others come off, and the task is read in between: staff
@@ -1411,7 +1480,7 @@ export const taskProcedures = {
     .handler(async ({ input, context }) => {
       requirePermission(context, "task.manage.own");
       const claimed = await context.inWorkspace(async (tx) => {
-        const { row, assignees } = await taskForWork(tx, context, input.id);
+        const { row, assignees } = await taskForEdit(tx, context, input.id, true);
         if (assignees.length > 0) {
           throw new ORPCError("CONFLICT", { message: "Someone already has this task." });
         }

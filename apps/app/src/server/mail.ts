@@ -1,6 +1,10 @@
 import type { InvitationMail, InvoiceReminderMail } from "@basewyse/api";
 import { invoicePortalPath } from "@basewyse/api";
-import type { ClientRequestReminderMail, InvoiceDeliveryMail } from "@basewyse/api";
+import type {
+  ClientRequestReminderMail,
+  DocumentReminderMail,
+  InvoiceDeliveryMail,
+} from "@basewyse/api";
 import type { MagicLinkMail } from "@basewyse/auth";
 import nodemailer from "nodemailer";
 import type { SendMailOptions, Transporter } from "nodemailer";
@@ -177,6 +181,28 @@ export async function sendClientRequestReminderEmail(
     html: `<!doctype html><html><body style="margin:32px;font-family:Geist,Helvetica,Arial,sans-serif;color:#141416">
 <p>${escapeHtml(line)}</p>
 <p><a href="${escapeHtml(link.toString())}">Open the portal</a></p>
+</body></html>`,
+  });
+}
+
+export async function sendDocumentReminderEmail(
+  mail: DocumentReminderMail,
+  instance: string,
+): Promise<void | "unconfirmed"> {
+  const link = new URL(`${mail.client ? "/portal" : ""}/documents/${mail.documentId}`, instance);
+  if (mail.client) {
+    link.searchParams.set("workspaceId", mail.workspaceId);
+  }
+  const line = `${mail.workspaceName} is waiting for your signature on a document.`;
+  return sendTrackedMail({
+    from: process.env.SMTP_FROM ?? "Basewyse <basewyse@localhost>",
+    to: mail.to,
+    messageId: `<document-${mail.deliveryId}@basewyse.invalid>`,
+    subject: `A document from ${mail.workspaceName} is waiting for your signature`,
+    text: `${line}\n\nOpen the document:\n\n${link}`,
+    html: `<!doctype html><html><body style="margin:32px;font-family:Geist,Helvetica,Arial,sans-serif;color:#141416">
+<p>${escapeHtml(line)}</p>
+<p><a href="${escapeHtml(link.toString())}">Open the document</a></p>
 </body></html>`,
   });
 }

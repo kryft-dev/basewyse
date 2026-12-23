@@ -27,6 +27,7 @@ export function SignForm({ onSign }: { onSign: (typedName: string) => Promise<vo
         value={name}
         onChangeText={setName}
         autoComplete="name"
+        maxLength={120}
         placeholder="Your name"
       />
       <Pressable

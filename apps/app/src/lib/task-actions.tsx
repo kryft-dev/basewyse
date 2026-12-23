@@ -38,7 +38,10 @@ export interface TaskLike {
   assignees: ReadonlyArray<{ id: string; name: string }>;
   reviewerId: string | null;
   projectId: string | null;
+  canEdit?: boolean;
 }
+
+const canEditTask = (task: TaskLike) => task.canEdit !== false;
 
 /** A task as the lists hold it (`TaskItem` in packages/api). */
 type TaskItem = Awaited<ReturnType<typeof client.myWork.done>>[number];
@@ -487,7 +490,9 @@ export function useTaskActions(): TaskActions {
       void openPicker({
         anchor: anchorFor(tasks, anchor),
         title: "Change status",
-        options: statusOptions,
+        options: tasks.every(canEditTask)
+          ? statusOptions
+          : statusOptions.filter(({ value }) => value === "doing" || value === "done"),
         value: single(tasks, (task) => task.status),
         onSelect: (status) => setStatus(tasks, status),
       }),
@@ -554,7 +559,9 @@ export function useTaskActions(): TaskActions {
             label: person.id === self?.id ? `${person.name} (you)` : person.name,
             icon: <Avatar name={person.name} size="sm" title={false} />,
           })),
-          { value: "nobody", label: "No reviewer", icon: <Glyph name="x" size={14} /> },
+          ...(task.status === "in_review"
+            ? []
+            : [{ value: "nobody", label: "No reviewer", icon: <Glyph name="x" size={14} /> }]),
         ],
         value: task.reviewerId ?? "nobody",
         onSelect: (id) =>
@@ -572,6 +579,7 @@ export function taskMenu(
   extra: ReadonlyArray<MenuEntry> = [],
 ): Array<MenuEntry> {
   const anchor = anchorFor(tasks);
+  const canEdit = tasks.every(canEditTask);
   return [
     { kind: "label", id: "label", label: label(tasks) },
     ...extra,
@@ -588,6 +596,7 @@ export function taskMenu(
       label: "Set priority…",
       icon: <Priority priority={tasks[0]?.priority ?? "normal"} label="" />,
       keys: "p",
+      disabled: !canEdit,
       onSelect: () => actions.pickPriority(tasks, anchor),
     },
     {
@@ -595,6 +604,7 @@ export function taskMenu(
       label: "Assign…",
       icon: <Glyph name="people" size={14} />,
       keys: "a",
+      disabled: !canEdit,
       onSelect: () => actions.pickAssignee(tasks, anchor),
     },
     {
@@ -602,6 +612,7 @@ export function taskMenu(
       label: "Due on…",
       icon: <Glyph name="clock" size={14} />,
       keys: "d",
+      disabled: !canEdit,
       onSelect: () => actions.pickDue(tasks, anchor),
     },
     {
@@ -610,7 +621,9 @@ export function taskMenu(
       icon: <Glyph name="myWork" size={14} />,
       keys: "i",
       disabled:
-        !actions.me || tasks.every((task) => task.assigneeIds.includes(actions.me?.id ?? "")),
+        !canEdit ||
+        !actions.me ||
+        tasks.every((task) => task.assigneeIds.includes(actions.me?.id ?? "")),
       onSelect: () => actions.assignToMe(tasks),
     },
     { kind: "separator", id: "sep-1" },
@@ -624,12 +637,14 @@ export function taskMenu(
     {
       id: "backlog",
       label: "Move to backlog",
+      disabled: !canEdit,
       icon: <Status status="backlog" label="" />,
       onSelect: () => actions.setStatus(tasks, "backlog"),
     },
     {
       id: "wont",
       label: "Won't do",
+      disabled: !canEdit,
       icon: <Status status="wont_do" label="" />,
       keys: "shift+e",
       danger: true,
@@ -659,12 +674,14 @@ export function useTaskKeys({
   extra?: ReadonlyArray<KeyBinding>;
 }) {
   const on = enabled && targets().length > 0;
+  const canEdit = targets().every(canEditTask);
   const bind = (
     id: string,
     keys: string,
     title: string,
     icon: ReactNode,
     run: (tasks: ReadonlyArray<TaskLike>) => void,
+    editOnly = false,
   ): KeyBinding => ({
     id: `${prefix}.${id}`,
     keys,
@@ -673,30 +690,57 @@ export function useTaskKeys({
     scope,
     subject: true,
     icon,
-    enabled: on,
+    enabled: on && (!editOnly || canEdit),
     run: () => run(targets()),
   });
   useKeys([
     bind("status", "s", "Change status…", <Status status="doing" label="" />, (tasks) =>
       actions.pickStatus(tasks, tasks.length === 1 ? propAnchor("Status") : undefined),
     ),
-    bind("priority", "p", "Set priority…", <Priority priority="high" label="" />, (tasks) =>
-      actions.pickPriority(tasks, tasks.length === 1 ? propAnchor("Priority") : undefined),
+    bind(
+      "priority",
+      "p",
+      "Set priority…",
+      <Priority priority="high" label="" />,
+      (tasks) =>
+        actions.pickPriority(tasks, tasks.length === 1 ? propAnchor("Priority") : undefined),
+      true,
     ),
-    bind("assign", "a", "Assign…", <Glyph name="people" size={14} />, (tasks) =>
-      actions.pickAssignee(tasks, tasks.length === 1 ? propAnchor("Assignee") : undefined),
+    bind(
+      "assign",
+      "a",
+      "Assign…",
+      <Glyph name="people" size={14} />,
+      (tasks) =>
+        actions.pickAssignee(tasks, tasks.length === 1 ? propAnchor("Assignee") : undefined),
+      true,
     ),
-    bind("due", "d", "Due on…", <Glyph name="clock" size={14} />, (tasks) =>
-      actions.pickDue(tasks, tasks.length === 1 ? propAnchor("Due") : undefined),
+    bind(
+      "due",
+      "d",
+      "Due on…",
+      <Glyph name="clock" size={14} />,
+      (tasks) => actions.pickDue(tasks, tasks.length === 1 ? propAnchor("Due") : undefined),
+      true,
     ),
-    bind("me", "i", "Assign to me", <Glyph name="myWork" size={14} />, (tasks) =>
-      actions.assignToMe(tasks),
+    bind(
+      "me",
+      "i",
+      "Assign to me",
+      <Glyph name="myWork" size={14} />,
+      (tasks) => actions.assignToMe(tasks),
+      true,
     ),
     bind("done", "e", "Mark done", <Status status="done" label="" />, (tasks) =>
       actions.setStatus(tasks, "done"),
     ),
-    bind("wont", "shift+e", "Won't do", <Status status="wont_do" label="" />, (tasks) =>
-      actions.setStatus(tasks, "wont_do"),
+    bind(
+      "wont",
+      "shift+e",
+      "Won't do",
+      <Status status="wont_do" label="" />,
+      (tasks) => actions.setStatus(tasks, "wont_do"),
+      true,
     ),
     {
       id: `${prefix}.backlog`,
@@ -705,7 +749,7 @@ export function useTaskKeys({
       scope,
       subject: true,
       icon: <Status status="backlog" label="" />,
-      enabled: on,
+      enabled: on && canEdit,
       run: () => actions.setStatus(targets(), "backlog"),
     },
     ...extra,

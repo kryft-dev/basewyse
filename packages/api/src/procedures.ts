@@ -98,6 +98,7 @@ export const API_LIMITS: Readonly<Record<string, Rate>> & {
   "portal.printLink": { max: 60, windowSeconds: 60 },
   "clientRequest.create": { max: 60, windowSeconds: 60 },
   "clientRequest.remind": { max: 60, windowSeconds: 60 },
+  "document.remind": { max: 60, windowSeconds: 60 },
   "payment.record": { max: 60, windowSeconds: 60 },
 };
 

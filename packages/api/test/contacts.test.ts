@@ -429,6 +429,7 @@ describe("contacts in draft signers", () => {
       await errorCode(
         colleague.api.portal.documents.sign({
           id: draft.id,
+          expectedVersionId: sent.versions[0].id,
           typedName: "Colleague",
           consent: true,
         }),
@@ -444,11 +445,13 @@ describe("contacts in draft signers", () => {
 
     await client.portal.documents.sign({
       id: draft.id,
+      expectedVersionId: sent.versions[0].id,
       typedName: "Ada Lovelace",
       consent: true,
     });
     const executed = await owner.document.sign({
       id: draft.id,
+      expectedVersionId: sent.versions[0].id,
       typedName: "Agency Owner",
       consent: true,
     });

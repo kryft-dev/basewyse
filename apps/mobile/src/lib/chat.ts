@@ -14,6 +14,9 @@ export function kindWords(channel: Pick<Channel, "kind" | "company" | "isPrivate
   if (channel.kind === "project") {
     return "Internal";
   }
+  if (channel.kind === "direct") {
+    return "Direct";
+  }
   return channel.isPrivate ? "Private" : "Public";
 }
 
@@ -48,4 +51,14 @@ export function startsAWord(name: string, query: string) {
   const wanted = query.toLowerCase();
   const words = name.toLowerCase().split(/\s+/);
   return words.some((_, index) => words.slice(index).join(" ").startsWith(wanted));
+}
+
+/** History pages arrive newest page first, with each page in the server's oldest-first order. */
+export function messageHistory<Message extends { id: string }>(
+  pages: ReadonlyArray<{ messages: ReadonlyArray<Message> }>,
+) {
+  return {
+    newestMessageId: pages[0]?.messages.at(-1)?.id,
+    newestFirst: pages.flatMap(({ messages }) => [...messages].reverse()),
+  };
 }

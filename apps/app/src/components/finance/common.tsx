@@ -555,7 +555,7 @@ export function FormDialog({
   /** The primary button's words: "Record payment". */
   submit: string;
   tone?: "primary" | "danger";
-  children: ReactNode;
+  children?: ReactNode;
   busy?: boolean;
   wide?: boolean;
 }) {
@@ -568,7 +568,7 @@ export function FormDialog({
     const first = form.current?.querySelector<HTMLElement>(
       "input:not([type=hidden]):not([disabled]), textarea, button[data-field]",
     );
-    first?.focus();
+    (first ?? form.current?.querySelector<HTMLElement>("[data-dialog-cancel]"))?.focus();
   }, []);
   const go = async (event?: FormEvent) => {
     event?.preventDefault();
@@ -616,12 +616,13 @@ export function FormDialog({
             type="button"
             onClick={onClose}
             aria-label="Cancel"
+            data-dialog-cancel
             className="inline-flex cursor-pointer items-center border-0 bg-transparent p-0 text-muted hover:text-ink"
           >
             <Keys combo="escape" />
           </button>
         </header>
-        <div className="flex flex-col gap-3.5">{children}</div>
+        {children && <div className="flex flex-col gap-3.5">{children}</div>}
         {error && (
           <p role="alert" className="m-0 text-sm text-bad">
             {error}

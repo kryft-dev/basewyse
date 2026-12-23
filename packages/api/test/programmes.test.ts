@@ -237,7 +237,7 @@ describe("programme scope", () => {
       templateVersionId: nda.latestVersionId,
       fields: { "effective-date": "2026-12-04", purpose: "Talk", "governing-law": "England" },
     });
-    await owner.document.send({ id: terms.id });
+    const issuedTerms = await owner.document.send({ id: terms.id });
     await owner.production.create({ projectId: northProject.id });
     const preview = await owner.asset.upload({
       projectId: northProject.id,
@@ -305,7 +305,12 @@ describe("programme scope", () => {
     ).toBe("NOT_FOUND");
     expect(
       await errorCode(
-        ben.api.portal.documents.sign({ id: terms.id, typedName: "Ben", consent: true }),
+        ben.api.portal.documents.sign({
+          id: terms.id,
+          expectedVersionId: issuedTerms.versions[0].id,
+          typedName: "Ben",
+          consent: true,
+        }),
       ),
     ).toBe("NOT_FOUND");
     expect(
@@ -434,7 +439,12 @@ describe("programme scope", () => {
     expect(await errorCode(ada.api.portal.invoice({ id: bill.id }))).toBe("NOT_FOUND");
     await ada.api.portal.approvals.decide({ id: asked.id, decision: "approved" });
     expect((await owner.company.get({ id: company.id })).waitingCount).toBe(1);
-    await ada.api.portal.documents.sign({ id: terms.id, typedName: "Ada", consent: true });
+    await ada.api.portal.documents.sign({
+      id: terms.id,
+      expectedVersionId: issuedTerms.versions[0].id,
+      typedName: "Ada",
+      consent: true,
+    });
     expect((await owner.company.get({ id: company.id })).waitingCount).toBe(0);
     expect((await owner.week.get()).waitingOnClients).toEqual([]);
   }, 60_000);

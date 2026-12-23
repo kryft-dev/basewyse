@@ -24,3 +24,36 @@ export const priorityWords: Record<TaskPriority, string> = {
   normal: "Normal",
   low: "Low",
 };
+
+const taskStatuses: ReadonlyArray<TaskStatus> = [
+  "backlog",
+  "to_do",
+  "doing",
+  "in_review",
+  "done",
+  "wont_do",
+];
+export const taskPriorities: ReadonlyArray<TaskPriority> = ["urgent", "high", "normal", "low"];
+
+export function taskStatusChoices(
+  task: Pick<InboxItem, "reviewer" | "status"> & { canEdit: boolean },
+) {
+  if (isClosed(task.status)) {
+    return ["to_do"] satisfies ReadonlyArray<TaskStatus>;
+  }
+  return taskStatuses.filter(
+    (status) =>
+      status === task.status ||
+      ((task.canEdit || status === "doing" || status === "done") &&
+        (status !== "in_review" || task.reviewer !== null)),
+  );
+}
+
+/** Validate the editable calendar day before sending it to the API. */
+export function isTaskDueDay(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+  const day = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === value;
+}

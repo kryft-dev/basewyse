@@ -13,7 +13,7 @@ import { Input } from "@ui-sdk/react/input";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 
 import { toMajorText, toMinor } from "#/components/deals.tsx";
 import { Choice, CURRENCIES } from "#/components/money.tsx";
@@ -376,5 +376,33 @@ export function ActionButton({
       {pending && <span className="spinner" aria-hidden="true" />}
       {children}
     </button>
+  );
+}
+
+export function DocumentCard({
+  title,
+  children,
+  aside,
+  headingRef,
+}: {
+  title: string;
+  children: ReactNode;
+  aside?: ReactNode;
+  headingRef?: RefObject<HTMLHeadingElement | null>;
+}) {
+  return (
+    <section aria-label={title} className="glass glass-card flex flex-col gap-4 p-4 sm:p-6">
+      <div className="flex flex-wrap items-center gap-3">
+        <h2
+          ref={headingRef}
+          tabIndex={headingRef ? -1 : undefined}
+          className="m-0 mr-auto text-[20px] font-bold tracking-[-0.02em]"
+        >
+          {title}
+        </h2>
+        {aside}
+      </div>
+      {children}
+    </section>
   );
 }

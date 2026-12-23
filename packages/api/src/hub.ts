@@ -4,6 +4,7 @@
 import {
   approval,
   channel,
+  channelMember,
   clientRequest,
   clientRequestRecipientAllows,
   clientProjectAllows,
@@ -43,6 +44,7 @@ const Published = z
     membershipIds: z.array(z.string()).optional(),
     to: z.array(z.string()).optional(),
     channelId: z.uuid().optional(),
+    direct: z.literal(true).optional(),
     projectId: z.uuid().optional(),
     documentId: z.uuid().optional(),
     invoiceId: z.uuid().optional(),
@@ -247,9 +249,52 @@ export function createHub(options: {
         return;
       }
       const to = new Set(event.to);
-      const { to: _addressees, ...rest } = event;
+      const { to: _addressees, direct, ...rest } = event;
       const data = JSON.stringify(rest);
       const typist = rest.type === "typing" ? rest.membershipId : undefined;
+      if (direct) {
+        // A Direct's change notification also reaches the device that just left, so it can close
+        // its view. Queued messages and typing only reach people still in the conversation.
+        const targets = [...peers.values()].filter(
+          (peer) => !peer.client && peer.membershipId !== typist && to.has(peer.membershipId),
+        );
+        if (targets.length === 0 || !event.channelId) {
+          return;
+        }
+        try {
+          const allowed = await options.database.withWorkspace(event.workspaceId, (tx) =>
+            tx
+              .select({ id: membership.id })
+              .from(membership)
+              .where(
+                and(
+                  activeMember,
+                  eq(membership.client, false),
+                  inArray(
+                    membership.id,
+                    targets.map((one) => one.membershipId),
+                  ),
+                  event.type === "channel.changed"
+                    ? undefined
+                    : sql`exists (
+                  select 1 from ${channelMember}
+                  where ${channelMember.channelId} = ${event.channelId}
+                    and ${channelMember.membershipId} = ${membership.id}
+                )`,
+                ),
+              ),
+          );
+          const allowedIds = new Set(allowed.map((one) => one.id));
+          for (const peer of targets) {
+            if (allowedIds.has(peer.membershipId) && peers.get(peer.id) === peer) {
+              sendTo(peer, data);
+            }
+          }
+        } catch (error) {
+          console.error("Realtime: could not check Direct participants", error);
+        }
+        return;
+      }
       const clients: Array<HubPeer> = [];
       for (const peer of peers.values()) {
         if (to.has(peer.membershipId) && peer.membershipId !== typist) {

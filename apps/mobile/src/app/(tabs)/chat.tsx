@@ -2,6 +2,7 @@ import { router } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { ChatPeople } from "@/components/chat-people";
 import { Glass } from "@/components/glass";
 import { Icon } from "@/components/icon";
 import { Screen } from "@/components/screen";
@@ -22,8 +23,10 @@ export default function Chat() {
   const { api } = useSession();
   const list = useLiveQuery(loadChannels);
   const [joinError, setJoinError] = useState<string | null>(null);
+  const [startingDirect, setStartingDirect] = useState(false);
   const channels = list.data?.channels ?? [];
   const general = channels.filter((one) => one.kind === "general");
+  const directs = channels.filter((one) => one.kind === "direct");
   const ofProjects = channels.filter((one) => one.kind !== "general" && one.project);
   const ofProgrammes = channels.filter(
     (one) => one.kind === "client" && !one.project && one.programme,
@@ -46,6 +49,27 @@ export default function Chat() {
 
   return (
     <Screen title="Chat" refreshing={list.refreshing} onRefresh={() => void list.refresh()}>
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => setStartingDirect(true)}
+        style={styles.startDirect}
+      >
+        <Icon name="plus" size={18} />
+        <Text style={styles.joinText}>Start a Direct</Text>
+      </Pressable>
+      {startingDirect && api ? (
+        <ChatPeople
+          title="Start a Direct"
+          submit="Open Direct"
+          multiple
+          onClose={() => setStartingDirect(false)}
+          onSubmit={async (memberIds) => {
+            const { id } = await api.channel.openDirect({ memberIds });
+            list.reload();
+            router.push({ pathname: "/channels/[id]", params: { id } });
+          }}
+        />
+      ) : null}
       {list.error ? <Text style={styles.error}>{list.error}</Text> : null}
       {joinError ? <Text style={styles.error}>{joinError}</Text> : null}
       {!list.data ? (
@@ -55,6 +79,7 @@ export default function Chat() {
       ) : (
         <>
           <Section title="Channels" channels={general} />
+          <Section title="Directs" channels={directs} />
           <Section title="Projects" channels={ofProjects} />
           <Section title="Programmes" channels={ofProgrammes} />
           {others.length > 0 ? (
@@ -159,6 +184,16 @@ const useStyles = themed((colors) =>
   StyleSheet.create({
     error: { fontSize: 14, color: colors.bad },
     empty: { padding: 22, minHeight: 80, justifyContent: "center" },
+    startDirect: {
+      alignSelf: "flex-start",
+      flexDirection: "row",
+      gap: 6,
+      alignItems: "center",
+      minHeight: 44,
+      paddingHorizontal: 14,
+      borderRadius: 22,
+      backgroundColor: colors.selected,
+    },
     group: { gap: 8 },
     groupTitle: { fontSize: 15, fontWeight: "600", color: colors.muted, paddingHorizontal: 8 },
     list: { overflow: "hidden" },

@@ -44,6 +44,10 @@ export const FIELD_KEY = /^[a-z][a-z0-9_-]{0,39}$/;
 
 /** A value that is plain JSON: what facts, party details and filled fields are made of. */
 export type Json = string | number | boolean | null | Array<Json> | JsonObject;
+
+export type DocumentCommentAnchor =
+  | { kind: "field"; fieldKey: string; templateVersionId: string }
+  | { kind: "page"; versionId: string; page: number; quote?: string };
 export interface JsonObject {
   [key: string]: Json;
 }
