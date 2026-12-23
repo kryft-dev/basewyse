@@ -22,7 +22,9 @@ import {
   recordDocumentView,
   recordSignature,
   refuseAgent,
+  requireSigningVersion,
   Signer,
+  SignInput,
   signingOpen,
   signersOf,
   utcDay,
@@ -40,6 +42,8 @@ const PortalSigner = Signer.omit({ email: true, membershipId: true, contactId: t
 const PortalDocument = PortalDocumentSummary.extend({
   signersList: z.array(PortalSigner),
   versions: z.array(VersionLine),
+  currentVersionId: z.uuid().nullable(),
+  executedVersionId: z.uuid().nullable(),
   /** The signer line the caller may sign now, if any. */
   mySignerId: z.uuid().nullable(),
   executedSha256: z.string().nullable(),
@@ -169,6 +173,8 @@ export const portalDocumentProcedures = {
             (one) => one.kind !== "uploaded" || row.currentVersionId === one.id,
           ),
           mySignerId: mine?.id ?? null,
+          currentVersionId: row.currentVersionId,
+          executedVersionId: row.executedVersionId,
           executedSha256: row.executedSha256,
         });
       });
@@ -199,13 +205,7 @@ export const portalDocumentProcedures = {
    */
   sign: portalProcedure
     .route({ method: "POST", path: "/portal/documents/{id}/sign", summary: "Sign a document" })
-    .input(
-      z.object({
-        id: z.uuid(),
-        typedName: z.string().trim().min(2).max(120),
-        consent: z.literal(true, "Tick that you agree to sign electronically."),
-      }),
-    )
+    .input(SignInput)
     .output(z.object({ id: z.uuid(), status: z.string() }))
     .handler(async ({ input, context }) => {
       requirePermission(context, "portal.documents.sign");
@@ -221,6 +221,7 @@ export const portalDocumentProcedures = {
             message: "There is no line for you to sign on this document.",
           });
         }
+        requireSigningVersion(row, input.expectedVersionId);
         await recordSignature(tx, context, row, line.id, "portal", input.typedName);
       });
       await executeIfSigned(context, context.workspaceId, input.id, context.membership);

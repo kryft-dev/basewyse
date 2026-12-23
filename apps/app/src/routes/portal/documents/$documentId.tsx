@@ -31,9 +31,10 @@ function PortalDocument() {
     ...orpc.portal.documents.get.queryOptions({ input: { id: documentId } }),
     retry: false,
   });
+  const versionId = page.data?.executedVersionId ?? page.data?.currentVersionId ?? undefined;
   const link = useQuery({
-    ...orpc.portal.documents.link.queryOptions({ input: { id: documentId } }),
-    queryKey: ["portal-document-link", documentId, page.data?.status],
+    ...orpc.portal.documents.link.queryOptions({ input: { id: documentId, versionId } }),
+    enabled: !!page.data,
   });
   const [error, setError] = useState<string | null>(null);
   if (page.isError) {
@@ -47,6 +48,7 @@ function PortalDocument() {
     return null;
   }
   const doc = page.data;
+  const signingVersionId = doc.mySignerId ? doc.currentVersionId : null;
   return (
     <>
       <Link
@@ -70,13 +72,19 @@ function PortalDocument() {
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
         <PdfFrame path={link.data?.path} title={`${doc.title} PDF`} />
         <div className="flex flex-col gap-5">
-          {doc.mySignerId ? (
+          {signingVersionId && link.data ? (
             <SignForm
+              key={signingVersionId}
               title="Sign this document"
               onSign={async (typedName) => {
                 setError(null);
                 try {
-                  await client.portal.documents.sign({ id: doc.id, typedName, consent: true });
+                  await client.portal.documents.sign({
+                    id: doc.id,
+                    expectedVersionId: signingVersionId,
+                    typedName,
+                    consent: true,
+                  });
                   await queryClient.invalidateQueries();
                 } catch (error_) {
                   setError(error_ instanceof Error ? error_.message : "Could not sign it.");

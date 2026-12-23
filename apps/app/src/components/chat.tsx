@@ -485,7 +485,7 @@ export function ChannelView({
         return;
       }
       marked.current = mark;
-      void client.channel.markRead({ id: channelId, parentId }).then(
+      void client.channel.markRead({ id: channelId, parentId, messageId: newest }).then(
         () => {
           void queryClient.invalidateQueries({ queryKey: orpc.channel.key() });
           void queryClient.invalidateQueries({ queryKey: orpc.inbox.key() });

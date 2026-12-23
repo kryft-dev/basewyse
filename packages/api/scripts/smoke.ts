@@ -511,7 +511,7 @@ assert(
 );
 step("sent a message mentioning the teammate; both sockets heard it and it is in their Inbox");
 
-await teammate.channel.markRead({ id: internal.id });
+await teammate.channel.markRead({ id: internal.id, messageId: sent.id });
 assert(
   (await teammate.inbox.list()).mentions.length === 0,
   "reading the channel clears the mention from the Inbox",
@@ -932,7 +932,12 @@ assert(
   "the client sees the sent NDA in the portal",
 );
 const contributorSigns = await client.portal.documents
-  .sign({ id: nda.id, typedName: "Contributor", consent: true })
+  .sign({
+    id: nda.id,
+    expectedVersionId: sentNda.currentVersionId,
+    typedName: "Contributor",
+    consent: true,
+  })
   .then(
     () => "signed",
     () => "refused",
@@ -991,7 +996,12 @@ assert(
   ),
   "the signer opening the PDF recorded a version view",
 );
-await signer.portal.documents.sign({ id: nda.id, typedName: "Olive Oro", consent: true });
+await signer.portal.documents.sign({
+  id: nda.id,
+  expectedVersionId: sentNda.currentVersionId,
+  typedName: "Olive Oro",
+  consent: true,
+});
 assert(
   (await otherDevice.inbox.list()).signatures.some(
     (one) => one.id === nda.id && one.signers.signed === 1,
@@ -999,7 +1009,12 @@ assert(
   "the agency's Inbox has the updated signature count",
 );
 const beforeAgencySignature = live.messages.length;
-const executed = await api.document.sign({ id: nda.id, typedName: "Smoke Owner", consent: true });
+const executed = await api.document.sign({
+  id: nda.id,
+  expectedVersionId: sentNda.currentVersionId,
+  typedName: "Smoke Owner",
+  consent: true,
+});
 assert(executed.status === "executed" && executed.executedSha256 !== null, "the NDA is executed");
 assert(
   await waitFor(live.messages, nda.id, 5000, beforeAgencySignature),

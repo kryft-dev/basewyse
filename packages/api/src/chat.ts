@@ -310,10 +310,18 @@ const shownName = (
   where cm.channel_id = ${channel.id} and cm.membership_id <> ${memberId} and person.removed_at is null
 ) end, ${channel.name})`;
 
-/** The read marker for a reply belongs to its thread, otherwise to the channel timeline. */
-const messageReadAt = (channelReadAt: SQL, parentId: SQL, memberId: string) => sql`case
-  when ${parentId} is null then ${channelReadAt}
-  else (select tr.last_read_at from ${threadRead} tr where tr.parent_id = ${parentId} and tr.membership_id = ${memberId})
+/** Compare the same (created_at, id) order used by message history. Old markers covered their entire timestamp. */
+const afterRead = (createdAt: SQL, id: SQL, readAt: SQL, readId: SQL) => sql`(${createdAt}, ${id}) >
+  (coalesce(${readAt}, '-infinity'::timestamptz), coalesce(${readId}, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid))`;
+
+const unreadReply = (createdAt: SQL, id: SQL, parentId: SQL, memberId: string) => sql`
+  coalesce((select ${afterRead(createdAt, id, sql`tr.last_read_at`, sql`tr.last_read_message_id`)}
+    from ${threadRead} tr where tr.parent_id = ${parentId} and tr.membership_id = ${memberId}), true)`;
+
+const unreadMessage = (createdAt: SQL, id: SQL, parentId: SQL, memberId: string) => sql`case
+  when ${parentId} is null then
+    ${afterRead(createdAt, id, sql`${channelRead.lastReadAt}`, sql`${channelRead.lastReadMessageId}`)}
+  else ${unreadReply(createdAt, id, parentId, memberId)}
 end`;
 
 /** Channels matching `where`, with the caller's unread and mention counts. */
@@ -331,8 +339,7 @@ export async function loadChannels(
   const read = and(eq(channelRead.channelId, channel.id), eq(channelRead.membershipId, me));
   // Unread starts after the read marker, and never before the caller joined.
   const joinedAt = sql`coalesce(${channelMember.createdAt}, ${projectMember.createdAt}, '-infinity'::timestamptz)`;
-  const readAt = messageReadAt(sql`${channelRead.lastReadAt}`, sql`m.parent_id`, me);
-  const since = sql`greatest(${readAt}, ${joinedAt})`;
+  const unread = unreadMessage(sql`m.created_at`, sql`m.id`, sql`m.parent_id`, me);
   const name = shownName(me);
   const rows = await tx
     .select({
@@ -346,8 +353,8 @@ export async function loadChannels(
       programmeName: programme.name,
       companyId: company.id,
       companyName: company.name,
-      unreadCount: sql<number>`(select count(*)::int from ${message} m where m.channel_id = ${channel.id} and m.deleted_at is null and m.author_id <> ${me} and m.created_at > ${since})`,
-      mentionCount: sql<number>`(select count(*)::int from ${messageMention} mm join ${message} m on m.id = mm.message_id where m.channel_id = ${channel.id} and mm.membership_id = ${me} and m.deleted_at is null and m.created_at > coalesce(${readAt}, '-infinity'::timestamptz))`,
+      unreadCount: sql<number>`(select count(*)::int from ${message} m where m.channel_id = ${channel.id} and m.deleted_at is null and m.author_id <> ${me} and m.created_at > ${joinedAt} and ${unread})`,
+      mentionCount: sql<number>`(select count(*)::int from ${messageMention} mm join ${message} m on m.id = mm.message_id where m.channel_id = ${channel.id} and mm.membership_id = ${me} and m.deleted_at is null and ${unread})`,
       lastMessageAt: sql<Date | null>`(select max(m.created_at) from ${message} m where m.channel_id = ${channel.id} and m.deleted_at is null)`,
     })
     .from(channel)
@@ -409,7 +416,7 @@ async function loadMessages(
   options: { limit?: number } = {},
 ): Promise<Array<Message>> {
   const me = caller.membership.id;
-  const replyReadAt = messageReadAt(sql`null::timestamptz`, sql`r.parent_id`, me);
+  const unread = unreadReply(sql`r.created_at`, sql`r.id`, sql`r.parent_id`, me);
   const joinedAt = sql`coalesce(
     (select cm.created_at from ${channelMember} cm where cm.channel_id = ${message.channelId} and cm.membership_id = ${me}),
     (select pm.created_at from ${channel} c join ${projectMember} pm on pm.project_id = c.project_id
@@ -424,7 +431,7 @@ async function loadMessages(
       replyCount: sql<number>`(select count(*)::int from ${message} r where r.parent_id = ${message.id} and r.deleted_at is null)`,
       unreadReplyCount: sql<number>`(select count(*)::int from ${message} r
         where r.parent_id = ${message.id} and r.deleted_at is null and r.author_id <> ${me}
-          and r.created_at > greatest(${replyReadAt}, ${joinedAt}))`,
+          and r.created_at > ${joinedAt} and ${unread})`,
       authorId: message.authorId,
       authorName: user.name,
       authorEmail: user.email,
@@ -539,7 +546,7 @@ export async function mentionsFor(tx: Transaction, caller: Caller): Promise<Arra
       and(
         eq(messageMention.membershipId, me),
         isNull(message.deletedAt),
-        sql`${message.createdAt} > coalesce(${messageReadAt(sql`${channelRead.lastReadAt}`, sql`${message.parentId}`, me)}, '-infinity'::timestamptz)`,
+        unreadMessage(sql`${message.createdAt}`, sql`${message.id}`, sql`${message.parentId}`, me),
         readableBy(caller),
       ),
     )
@@ -640,42 +647,57 @@ async function setMentions(
   }
 }
 
-/** Moves the caller's read marker forward to now. Never back. */
-async function markRead(tx: Transaction, caller: Caller, channelId: string) {
-  await tx
-    .insert(channelRead)
-    .values({
-      workspaceId: caller.workspaceId,
-      channelId,
-      membershipId: caller.membership.id,
-      lastReadAt: sql`now()`,
-    })
-    .onConflictDoUpdate({
-      target: [channelRead.channelId, channelRead.membershipId],
-      set: { lastReadAt: sql`greatest(${channelRead.lastReadAt}, now())` },
-    });
-}
+const conversationMessages = (channelId: string, parentId: string | undefined) =>
+  and(
+    eq(message.channelId, channelId),
+    parentId ? eq(message.parentId, parentId) : isNull(message.parentId),
+  );
 
+const advanceReadCursor = (readAt: SQL, readId: SQL) =>
+  afterRead(sql`excluded.last_read_at`, sql`excluded.last_read_message_id`, readAt, readId);
+
+/** Read through the exact message and keep the timestamp at Postgres precision. */
 async function markConversationRead(
   tx: Transaction,
   caller: Caller,
   channelId: string,
   parentId: string | undefined,
+  messageId: string,
 ) {
-  if (!parentId) {
-    return markRead(tx, caller, channelId);
+  const values = {
+    workspaceId: caller.workspaceId,
+    membershipId: caller.membership.id,
+    lastReadAt: sql`(select ${message.createdAt} from ${message} where ${message.id} = ${messageId})`,
+    lastReadMessageId: messageId,
+  };
+  const set = {
+    lastReadAt: sql`excluded.last_read_at`,
+    lastReadMessageId: sql`excluded.last_read_message_id`,
+  };
+  if (parentId) {
+    await tx
+      .insert(threadRead)
+      .values({ ...values, parentId })
+      .onConflictDoUpdate({
+        target: [threadRead.parentId, threadRead.membershipId],
+        set,
+        setWhere: advanceReadCursor(
+          sql`${threadRead.lastReadAt}`,
+          sql`${threadRead.lastReadMessageId}`,
+        ),
+      });
+    return;
   }
   await tx
-    .insert(threadRead)
-    .values({
-      workspaceId: caller.workspaceId,
-      parentId,
-      membershipId: caller.membership.id,
-      lastReadAt: sql`now()`,
-    })
+    .insert(channelRead)
+    .values({ ...values, channelId })
     .onConflictDoUpdate({
-      target: [threadRead.parentId, threadRead.membershipId],
-      set: { lastReadAt: sql`greatest(${threadRead.lastReadAt}, now())` },
+      target: [channelRead.channelId, channelRead.membershipId],
+      set,
+      setWhere: advanceReadCursor(
+        sql`${channelRead.lastReadAt}`,
+        sql`${channelRead.lastReadMessageId}`,
+      ),
     });
 }
 
@@ -1145,15 +1167,21 @@ export const channelProcedures = {
       path: "/channels/{id}/read",
       summary: "Mark a channel or thread read",
     })
-    .input(ChannelInput.extend({ parentId: z.uuid().optional() }))
+    .input(ChannelInput.extend({ parentId: z.uuid().optional(), messageId: z.uuid() }))
     .output(ChannelInput)
     .handler(async ({ input, context }) => {
       const direct = await context.inWorkspace(async (tx) => {
         const { row } = await channelAccess(tx, context, input.id);
-        if (input.parentId) {
-          await threadParent(tx, input.id, input.parentId);
+        const [cursor] = await tx
+          .select({ id: message.id })
+          .from(message)
+          .where(
+            and(eq(message.id, input.messageId), conversationMessages(input.id, input.parentId)),
+          );
+        if (!cursor) {
+          throw new ORPCError("NOT_FOUND", { message: "No such message in this conversation." });
         }
-        await markConversationRead(tx, context, input.id, input.parentId);
+        await markConversationRead(tx, context, input.id, input.parentId, cursor.id);
         return row.kind === "direct" ? true : undefined;
       });
       // Only the reader's own sockets: their other tabs and devices clear the count too.
@@ -1259,10 +1287,7 @@ export const messageProcedures = {
               (await threadParent(tx, input.channelId, input.parentId)).id,
             )
           : null;
-        const inConversation = and(
-          eq(message.channelId, input.channelId),
-          input.parentId ? eq(message.parentId, input.parentId) : isNull(message.parentId),
-        );
+        const inConversation = conversationMessages(input.channelId, input.parentId);
         let older: SQL | undefined;
         if (input.before) {
           const [cursor] = await tx
@@ -1319,7 +1344,7 @@ export const messageProcedures = {
           .returning({ id: message.id });
         const mentions = await checkMentions(tx, access.row, context.membership, input.mentionIds);
         await setMentions(tx, context.workspaceId, row.id, mentions);
-        await markConversationRead(tx, context, input.channelId, input.parentId);
+        await markConversationRead(tx, context, input.channelId, input.parentId, row.id);
         return {
           sent: await oneMessage(tx, context, row.id),
           event: await announceToReaders(context, tx, access.row, {
@@ -1394,7 +1419,7 @@ export const messageProcedures = {
           sha256: createHash("sha256").update(bytes).digest("hex"),
         });
         await setMentions(tx, context.workspaceId, row.id, mentions);
-        await markConversationRead(tx, context, input.channelId, input.parentId);
+        await markConversationRead(tx, context, input.channelId, input.parentId, row.id);
         return {
           sent: await oneMessage(tx, context, row.id),
           event: await announceToReaders(context, tx, access.row, {

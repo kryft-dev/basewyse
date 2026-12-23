@@ -75,6 +75,10 @@ function DocumentWorkspace({ doc }: { doc: Page }) {
   const version = readingVersion(doc, reading.versionId);
   const currentVersion = readingVersion(doc);
   const { url, pdf } = useReadingPdf(doc, version);
+  const signingVersionId =
+    doc.can.signForAgency && url && version?.id === doc.currentVersionId
+      ? doc.currentVersionId
+      : null;
   const draft =
     !version && !!doc.templateVersionId && (doc.status === "draft" || doc.status === "in_review");
   const viewUrl =
@@ -221,7 +225,7 @@ function DocumentWorkspace({ doc }: { doc: Page }) {
         </h1>
       </header>
 
-      <Actions doc={doc} onExpire={() => setDialog("expire")} />
+      <Actions doc={doc} signingVersionId={signingVersionId} onExpire={() => setDialog("expire")} />
 
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(310px,0.62fr)]">
         <div className="mx-auto flex w-full min-w-0 max-w-[760px] flex-col gap-5">
@@ -394,10 +398,19 @@ function useReadingPdf(doc: Page, version: DocumentVersion | undefined) {
 }
 
 /** What can be done with it now, by the caller's permissions and its status. */
-function Actions({ doc, onExpire }: { doc: Page; onExpire: () => void }) {
+function Actions({
+  doc,
+  signingVersionId,
+  onExpire,
+}: {
+  doc: Page;
+  signingVersionId: string | null;
+  onExpire: () => void;
+}) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const [mode, setMode] = useState<null | "sign" | "void">(null);
+  const [signIntent, setSignIntent] = useState<string | null>(null);
+  const [voiding, setVoiding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const scan = useRef<HTMLInputElement>(null);
   const run = async (action: () => Promise<void>, failed: string) => {
@@ -442,8 +455,12 @@ function Actions({ doc, onExpire }: { doc: Page; onExpire: () => void }) {
             Send for signing
           </ActionButton>
         )}
-        {doc.can.signForAgency && mode !== "sign" && (
-          <button type="button" className="btn btn-accent" onClick={() => setMode("sign")}>
+        {signingVersionId && signIntent !== signingVersionId && (
+          <button
+            type="button"
+            className="btn btn-accent"
+            onClick={() => setSignIntent(signingVersionId)}
+          >
             <Icon name="check" size={17} />
             Sign for the agency
           </button>
@@ -494,8 +511,8 @@ function Actions({ doc, onExpire }: { doc: Page; onExpire: () => void }) {
             Withdraw to draft
           </ActionButton>
         )}
-        {doc.can.void && mode !== "void" && (
-          <button type="button" className="btn btn-glass" onClick={() => setMode("void")}>
+        {doc.can.void && !voiding && (
+          <button type="button" className="btn btn-glass" onClick={() => setVoiding(true)}>
             Void
           </button>
         )}
@@ -529,25 +546,31 @@ function Actions({ doc, onExpire }: { doc: Page; onExpire: () => void }) {
           The review flagged this red: fix it and flag it again before sending.
         </p>
       )}
-      {mode === "sign" && (
+      {signingVersionId && signIntent === signingVersionId && (
         <SignForm
+          key={signingVersionId}
           title="Sign for the agency"
-          onCancel={() => setMode(null)}
+          onCancel={() => setSignIntent(null)}
           onSign={(typedName) =>
             run(async () => {
-              await client.document.sign({ id: doc.id, typedName, consent: true });
-              setMode(null);
+              await client.document.sign({
+                id: doc.id,
+                expectedVersionId: signingVersionId,
+                typedName,
+                consent: true,
+              });
+              setSignIntent(null);
             }, "Could not sign it.")
           }
         />
       )}
-      {mode === "void" && (
+      {voiding && (
         <VoidForm
-          onCancel={() => setMode(null)}
+          onCancel={() => setVoiding(false)}
           onVoid={(reason) =>
             run(async () => {
               await client.document.void({ id: doc.id, reason });
-              setMode(null);
+              setVoiding(false);
             }, "Could not void it.")
           }
         />

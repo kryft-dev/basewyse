@@ -1,5 +1,11 @@
-import { channel, channelMember, message, messageAttachment } from "@basewyse/db/schema";
-import { eq } from "drizzle-orm";
+import {
+  channel,
+  channelMember,
+  message,
+  messageAttachment,
+  messageMention,
+} from "@basewyse/db/schema";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
@@ -95,7 +101,7 @@ describe("client asks", () => {
         canConvert: false,
       },
     ]);
-    await on.api.channel.markRead({ id: withClient });
+    await on.api.channel.markRead({ id: withClient, messageId });
     expect((await on.api.inbox.list()).clientAsks).toHaveLength(1);
     expect((await off.api.inbox.list()).clientAsks).toEqual([]);
     expect(await on.api.message.get(source)).toMatchObject({ clientAsk: "open" });
@@ -263,7 +269,7 @@ describe("channels", () => {
     });
     expect(ask.mentions.map((person) => person.id)).toEqual([reader.id]);
     expect(await reader.api.channel.get(opened)).toMatchObject({ unreadCount: 1, mentionCount: 1 });
-    await reader.api.channel.markRead(opened);
+    await reader.api.channel.markRead({ ...opened, messageId: ask.id });
     expect(await reader.api.channel.get(opened)).toMatchObject({ unreadCount: 0, mentionCount: 0 });
     const upload = await reader.api.message.sendFile({
       channelId,
@@ -294,7 +300,9 @@ describe("channels", () => {
     expect(await reader.api.message.get(messageLink)).toMatchObject({ clientAsk: null });
     expect(await errorCode(reader.api.task.get(converted))).toBe("FORBIDDEN");
     await owner.programme.setMemberAccess({ membershipId: reader.id, programmeIds: [other] });
-    expect(await errorCode(reader.api.channel.markRead(opened))).toBe("NOT_FOUND");
+    expect(await errorCode(reader.api.channel.markRead({ ...opened, messageId: ask.id }))).toBe(
+      "NOT_FOUND",
+    );
     expect(await errorCode(reader.api.message.get(messageLink))).toBe("NOT_FOUND");
     expect(await errorCode(reader.api.message.attachment(file))).toBe("NOT_FOUND");
   });
@@ -463,7 +471,7 @@ describe("messages", () => {
   it("counts unread messages per channel and member until they read it", async () => {
     const { owner, on, internal, withClient } = await studio();
     await owner.message.send({ channelId: internal, body: "One" });
-    await owner.message.send({ channelId: internal, body: "Two" });
+    const second = await owner.message.send({ channelId: internal, body: "Two" });
     await owner.message.send({ channelId: withClient, body: "For the client" });
     const counts = async (api: typeof owner) =>
       Object.fromEntries(
@@ -473,7 +481,7 @@ describe("messages", () => {
     // Your own messages are never unread.
     expect(await counts(owner)).toEqual({ general: 0, project: 0, client: 0 });
 
-    await on.api.channel.markRead({ id: internal });
+    await on.api.channel.markRead({ id: internal, messageId: second.id });
     expect(events).toContainEqual(
       expect.objectContaining({ type: "channel.read", channelId: internal, to: [on.id] }),
     );
@@ -510,7 +518,7 @@ describe("mentions", () => {
       (await on.api.channel.list()).channels.find((one) => one.id === internal)?.mentionCount,
     ).toBe(1);
 
-    await on.api.channel.markRead({ id: internal });
+    await on.api.channel.markRead({ id: internal, messageId: sent.id });
     expect((await on.api.inbox.list()).mentions).toEqual([]);
   });
 
@@ -660,7 +668,7 @@ describe("Directs and threads", () => {
       { id: parent.id, replyCount: 2, unreadReplyCount: 2 },
     ]);
     expect((await on.api.channel.get({ id: internal })).unreadCount).toBe(3);
-    await on.api.channel.markRead({ id: internal });
+    await on.api.channel.markRead({ id: internal, messageId: parent.id });
     expect((await on.api.channel.get({ id: internal })).unreadCount).toBe(2);
     expect((await on.api.inbox.list()).mentions).toMatchObject([
       { messageId: reply.id, parentId: parent.id },
@@ -693,8 +701,62 @@ describe("Directs and threads", () => {
       messages: [{ id: reply.id }, { id: latest.id }],
     });
     expect(await errorCode(on.api.message.send({ ...thread, body: "Closed" }))).toBe("CONFLICT");
-    await on.api.channel.markRead({ id: internal, parentId: parent.id });
+    await on.api.channel.markRead({ id: internal, parentId: parent.id, messageId: latest.id });
     expect((await on.api.channel.get({ id: internal })).unreadCount).toBe(0);
+    expect((await on.api.inbox.list()).mentions).toEqual([]);
+  });
+
+  it("marks only through the displayed reply even when a later mention shares its timestamp", async () => {
+    const { ws, owner, ownerId, on, internal, withClient } = await studio();
+    const parent = await owner.message.send({ channelId: internal, body: "Parent" });
+    const [seenId, laterId] = [crypto.randomUUID(), crypto.randomUUID()].sort();
+    const thread = { channelId: internal, parentId: parent.id };
+    const mark = { id: internal, parentId: parent.id };
+    const fields = { workspaceId: ws.id, ...thread, authorId: ownerId };
+    // Keep the exact Postgres timestamp so the UUID must break the history tie.
+    await database.withWorkspace(ws.id, (tx) =>
+      tx.insert(message).values({ ...fields, id: seenId, body: "Already displayed" }),
+    );
+    const displayed = await on.api.message.list(thread);
+    expect(displayed.messages.map(({ id }) => id)).toEqual([seenId]);
+    await database.withWorkspace(ws.id, async (tx) => {
+      await tx.insert(message).values({
+        ...fields,
+        id: laterId,
+        body: "Later mention",
+        createdAt: sql`(select created_at from ${message} where id = ${seenId})`,
+      });
+      await tx.insert(messageMention).values({
+        workspaceId: ws.id,
+        messageId: laterId,
+        membershipId: on.id,
+      });
+    });
+    await on.api.channel.markRead({ ...mark, messageId: seenId });
+    expect(await on.api.channel.get({ id: internal })).toMatchObject({
+      unreadCount: 2,
+      mentionCount: 1,
+    });
+    expect((await on.api.message.list(thread)).parent?.unreadReplyCount).toBe(1);
+    expect((await on.api.inbox.list()).mentions.map(({ messageId }) => messageId)).toEqual([
+      laterId,
+    ]);
+    expect(await errorCode(on.api.channel.markRead({ ...mark, messageId: parent.id }))).toBe(
+      "NOT_FOUND",
+    );
+    expect(await errorCode(on.api.channel.markRead({ id: internal, messageId: seenId }))).toBe(
+      "NOT_FOUND",
+    );
+    expect(await errorCode(on.api.channel.markRead({ id: withClient, messageId: seenId }))).toBe(
+      "NOT_FOUND",
+    );
+    await on.api.channel.markRead({ ...mark, messageId: laterId });
+    await on.api.channel.markRead({ ...mark, messageId: seenId });
+    expect(await on.api.channel.get({ id: internal })).toMatchObject({
+      unreadCount: 1,
+      mentionCount: 0,
+    });
+    expect((await on.api.message.list(thread)).parent?.unreadReplyCount).toBe(0);
     expect((await on.api.inbox.list()).mentions).toEqual([]);
   });
 
@@ -717,7 +779,7 @@ describe("Directs and threads", () => {
     expect((await owner.inbox.list()).clientAsks).toMatchObject([
       { messageId: reply.id, parentId: parent.id },
     ]);
-    await client.api.channel.markRead({ id: withClient, parentId: parent.id });
+    await client.api.channel.markRead({ id: withClient, parentId: parent.id, messageId: reply.id });
   });
 
   it("exposes file controls only to members who may attach in the channel", async () => {

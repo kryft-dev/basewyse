@@ -302,17 +302,19 @@ function InboxPage() {
     }
     const mentions = entries.flatMap((entry) => (entry.source === "mention" ? [entry] : []));
     for (const entry of mentions) {
-      const { channel, parentId } = entry.mention;
-      void client.channel.markRead({ id: channel.id, parentId: parentId ?? undefined }).then(
-        () => {
-          void queryClient.invalidateQueries({ queryKey: orpc.inbox.key() });
-          void queryClient.invalidateQueries({ queryKey: orpc.channel.key() });
-          void queryClient.invalidateQueries({
-            queryKey: orpc.message.list.key({ input: { channelId: channel.id } }),
-          });
-        },
-        () => toast({ message: "Couldn't mark the conversation read.", tone: "bad" }),
-      );
+      const { channel, parentId, messageId } = entry.mention;
+      void client.channel
+        .markRead({ id: channel.id, parentId: parentId ?? undefined, messageId })
+        .then(
+          () => {
+            void queryClient.invalidateQueries({ queryKey: orpc.inbox.key() });
+            void queryClient.invalidateQueries({ queryKey: orpc.channel.key() });
+            void queryClient.invalidateQueries({
+              queryKey: orpc.message.list.key({ input: { channelId: channel.id } }),
+            });
+          },
+          () => toast({ message: "Couldn't mark the conversation read.", tone: "bad" }),
+        );
     }
     for (const entry of entries) {
       if (entry.source === "clientAsk") {

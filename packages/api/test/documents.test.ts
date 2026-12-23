@@ -4,6 +4,7 @@ import { DOCUMENT_MOVES, DOCUMENT_STATUSES } from "@basewyse/db/documents";
 import { document, documentSignature, documentSigner, documentVersion } from "@basewyse/db/schema";
 import { eq, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
 import { claimDocumentReminder, deliverDocumentReminder } from "../src/document-reminders.ts";
@@ -189,6 +190,7 @@ describe("document statuses", () => {
 
     await client.api.portal.documents.sign({
       id: draft.id,
+      expectedVersionId: sent.versions[0].id,
       typedName: "Olive Oro",
       consent: true,
     });
@@ -198,6 +200,7 @@ describe("document statuses", () => {
 
     const executed = await owner.document.sign({
       id: draft.id,
+      expectedVersionId: sent.versions[0].id,
       typedName: "Agency Owner",
       consent: true,
     });
@@ -248,9 +251,19 @@ describe("document statuses", () => {
 describe("the hash lock", () => {
   it("locks an executed document: its PDF, its hash and its row", async () => {
     const { owner, client, draft } = await setUp();
-    await owner.document.send({ id: draft.id });
-    await client.api.portal.documents.sign({ id: draft.id, typedName: "Olive Oro", consent: true });
-    const done = await owner.document.sign({ id: draft.id, typedName: "Owner", consent: true });
+    const sent = await owner.document.send({ id: draft.id });
+    await client.api.portal.documents.sign({
+      id: draft.id,
+      expectedVersionId: sent.versions[0].id,
+      typedName: "Olive Oro",
+      consent: true,
+    });
+    const done = await owner.document.sign({
+      id: draft.id,
+      expectedVersionId: sent.versions[0].id,
+      typedName: "Owner",
+      consent: true,
+    });
 
     // What is handed out is what was hashed.
     const pdf = await owner.document.pdf({ id: draft.id });
@@ -353,8 +366,18 @@ describe("who signs", () => {
     const [ceoLine, ownerLine, clientLine] = signers.signersList;
     const sent = await owner.document.send({ id: draft.id });
     const [rendered] = sent.versions;
-    const ownerSign = { id: draft.id, typedName: "Agency Owner", consent: true as const };
-    const ceoSign = { id: draft.id, typedName: "Agency CEO", consent: true as const };
+    const ownerSign = {
+      id: draft.id,
+      expectedVersionId: rendered.id,
+      typedName: "Agency Owner",
+      consent: true as const,
+    };
+    const ceoSign = {
+      id: draft.id,
+      expectedVersionId: rendered.id,
+      typedName: "Agency CEO",
+      consent: true as const,
+    };
     expect((await coo.api.document.get({ id: draft.id })).id).toBe(draft.id);
     expect(await errorCode(coo.api.document.sign({ ...ceoSign, typedName: "COO" }))).toBe(
       "FORBIDDEN",
@@ -372,7 +395,12 @@ describe("who signs", () => {
     expect(partly.status).toBe("partly_signed");
     expect(partly.signersList[0].signature).toBeNull();
     expect(await errorCode(owner.document.sign(ownerSign))).toBe("FORBIDDEN");
-    await client.api.portal.documents.sign({ id: draft.id, typedName: "Olive Oro", consent: true });
+    await client.api.portal.documents.sign({
+      id: draft.id,
+      expectedVersionId: sent.versions[0].id,
+      typedName: "Olive Oro",
+      consent: true,
+    });
     const executed = await ceo.api.document.sign(ceoSign);
     expect(executed.status).toBe("executed");
     const signatures = await database.db
@@ -419,12 +447,17 @@ describe("who signs", () => {
     const { owner, join, draft } = await setUp();
     const coo = await join("coo", ["coo"]);
     expect((await owner.inbox.list()).signatures).toEqual([]);
-    await owner.document.send({ id: draft.id });
+    const sent = await owner.document.send({ id: draft.id });
     const waiting = await owner.inbox.list();
     expect(waiting.signatures.map((one) => one.id)).toEqual([draft.id]);
     // The COO cannot sign for the agency, so nothing waits on them.
     expect((await coo.api.inbox.list()).signatures).toEqual([]);
-    await owner.document.sign({ id: draft.id, typedName: "Owner", consent: true });
+    await owner.document.sign({
+      id: draft.id,
+      expectedVersionId: sent.versions[0].id,
+      typedName: "Owner",
+      consent: true,
+    });
     expect((await owner.inbox.list()).signatures).toEqual([]);
   }, 60_000);
 
@@ -451,7 +484,7 @@ describe("who signs", () => {
     expect(await client.api.portal.documents.list()).toEqual([]);
     expect((await client.api.portal.home()).signatures).toEqual([]);
     expect(await errorCode(client.api.portal.documents.get({ id: draft.id }))).toBe("NOT_FOUND");
-    await owner.document.send({ id: draft.id });
+    const sent = await owner.document.send({ id: draft.id });
     expect((await client.api.portal.documents.list()).map((one) => one.id)).toEqual([draft.id]);
     // A client viewer sees it but may not sign.
     expect((await client.api.portal.home()).signatures).toMatchObject([{ id: draft.id }]);
@@ -459,14 +492,24 @@ describe("who signs", () => {
     expect((await viewer.api.portal.documents.get({ id: draft.id })).mySignerId).toBeNull();
     expect(
       await errorCode(
-        viewer.api.portal.documents.sign({ id: draft.id, typedName: "Viewer", consent: true }),
+        viewer.api.portal.documents.sign({
+          id: draft.id,
+          expectedVersionId: sent.versions[0].id,
+          typedName: "Viewer",
+          consent: true,
+        }),
       ),
     ).toBe("FORBIDDEN");
     // Another company's client sees nothing of it.
     expect(await other.api.portal.documents.list()).toEqual([]);
     expect(
       await errorCode(
-        other.api.portal.documents.sign({ id: draft.id, typedName: "Other", consent: true }),
+        other.api.portal.documents.sign({
+          id: draft.id,
+          expectedVersionId: sent.versions[0].id,
+          typedName: "Other",
+          consent: true,
+        }),
       ),
     ).toBe("NOT_FOUND");
     // Team members do not sign on a party's line, nor clients on the agency's.
@@ -475,6 +518,7 @@ describe("who signs", () => {
     expect(page.signersList.find((one) => one.side === "party")?.signature).toBeNull();
     const signed = await client.api.portal.documents.sign({
       id: draft.id,
+      expectedVersionId: sent.versions[0].id,
       typedName: "Olive Oro",
       consent: true,
     });
@@ -682,6 +726,46 @@ describe("document follow-up", () => {
     },
   };
 
+  it("rechecks review eligibility after a concurrent send commits", async () => {
+    const { owner, ws, draft } = await setUp();
+    const id = draft.id;
+    const sent = await owner.document.send({ id });
+    await owner.document.withdraw({ id });
+
+    // Hold the last write transaction open so a concurrent review has to observe its committed
+    // status when it eventually locks the row. Wait for Postgres to report the blocked request.
+    const pending = await database.withWorkspace(ws.id, async (tx) => {
+      await tx.select({ id: document.id }).from(document).where(eq(document.id, id)).for("update");
+      const [{ pid }] = await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`);
+      const review = errorCode(owner.document.review({ id, flag: "red" }));
+      let blocked = false;
+      for (let attempt = 0; attempt < 100 && !blocked; attempt += 1) {
+        const [lock] = await database.db.execute<{ blocked: boolean }>(sql`
+          select exists (
+            select 1 from pg_stat_activity where ${pid} = any(pg_blocking_pids(pid))
+          ) as blocked
+        `);
+        blocked = lock.blocked;
+        if (!blocked) {
+          await delay(25);
+        }
+      }
+      expect(blocked).toBe(true);
+      await tx
+        .update(document)
+        .set({
+          status: "sent",
+          sentAt: new Date(),
+          currentVersionId: sent.currentVersionId,
+        })
+        .where(eq(document.id, id));
+      return { review };
+    });
+
+    expect(await pending.review).toBe("CONFLICT");
+    expect(await owner.document.get({ id })).toMatchObject({ status: "sent", review: null });
+  }, 60_000);
+
   it("keeps field and page anchors and records views once per version and client", async () => {
     const { owner, client, draft, nda } = await setUp();
     const id = draft.id;
@@ -711,9 +795,18 @@ describe("document follow-up", () => {
     ]);
     await owner.document.withdraw({ id });
     const second = await owner.document.send({ id });
+    const staleConsent = {
+      id,
+      expectedVersionId: firstId,
+      typedName: "Signed name",
+      consent: true as const,
+    };
+    expect(await errorCode(owner.document.sign(staleConsent))).toBe("CONFLICT");
+    expect(await errorCode(client.api.portal.documents.sign(staleConsent))).toBe("CONFLICT");
     await client.api.portal.documents.get({ id });
     await client.api.portal.documents.pdf({ id, versionId: firstId });
     const updated = await owner.document.get({ id });
+    expect(updated.signers.signed).toBe(0);
     expect(updated.comments.find((one) => one.id === anchored.id)?.anchor).toEqual({
       kind: "page",
       versionId: firstId,
@@ -828,7 +921,14 @@ describe("document follow-up", () => {
       sha(await (await client.api.portal.documents.pdf({ id })).arrayBuffer()),
     );
     expect(
-      await errorCode(client.api.portal.documents.sign({ id, consent: true, typedName: "Client" })),
+      await errorCode(
+        client.api.portal.documents.sign({
+          id,
+          expectedVersionId: sent.versions[0].id,
+          consent: true,
+          typedName: "Client",
+        }),
+      ),
     ).toBe("FORBIDDEN");
 
     const scan = await owner.document.create({

@@ -119,7 +119,7 @@ function Conversation({
           return;
         }
         marked.current = newest;
-        void api.channel.markRead({ id, parentId }).catch(() => {
+        void api.channel.markRead({ id, parentId, messageId: newest }).catch(() => {
           if (marked.current === newest) {
             marked.current = null;
           }

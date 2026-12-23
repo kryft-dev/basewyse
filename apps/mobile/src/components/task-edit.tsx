@@ -182,6 +182,7 @@ function TaskPeople({
   const current = multiple ? task.assignees : task.reviewer ? [task.reviewer] : [];
   const selected = draft ?? current;
   const choices = multiple ? people.data?.assignees : people.data?.reviewers;
+  const allowEmpty = multiple || task.status !== "in_review";
   const valid = selected.every(({ id }) => choices?.some((person) => person.id === id));
   const changed =
     selected.length !== current.length ||
@@ -205,6 +206,7 @@ function TaskPeople({
             selected={selected}
             onChange={setDraft}
             multiple={multiple}
+            allowEmpty={allowEmpty}
             disabled={busy}
           />
           {!valid && changed ? (
@@ -215,7 +217,7 @@ function TaskPeople({
           <Button
             label={`Save ${field}`}
             busy={busy}
-            disabled={!valid || !changed}
+            disabled={!valid || !changed || (!allowEmpty && selected.length === 0)}
             onPress={() =>
               void save((client) =>
                 multiple

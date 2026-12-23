@@ -74,6 +74,19 @@ describe("reviewers", () => {
     });
     expect(await dev.api.task.get({ id: mine.id })).toMatchObject({ canWork: true, canEdit: true });
     expect((await owner.inbox.list()).reviews).toEqual([]);
+    expect(await errorCode(lead.api.task.eligiblePeople({ taskId: mine.id }))).toBe("FORBIDDEN");
+    expect(await errorCode(lead.api.task.update({ id: mine.id, title: "Renamed" }))).toBe(
+      "FORBIDDEN",
+    );
+    expect(
+      await errorCode(lead.api.task.setAssignees({ id: mine.id, assigneeIds: [lead.id] })),
+    ).toBe("FORBIDDEN");
+    expect(await errorCode(lead.api.task.setStatus({ id: mine.id, status: "wont_do" }))).toBe(
+      "FORBIDDEN",
+    );
+    expect(await errorCode(dev.api.task.update({ id: mine.id, reviewerId: null }))).toBe(
+      "BAD_REQUEST",
+    );
     // The reviewer sends it back, then the author asks again and the reviewer finishes it.
     await lead.api.task.setStatus({ id: mine.id, status: "doing" });
     expect((await lead.api.inbox.list()).reviews).toEqual([]);
@@ -86,6 +99,28 @@ describe("reviewers", () => {
     expect(done.completedAt).toBeInstanceOf(Date);
     const reopened = await dev.api.task.setStatus({ id: mine.id, status: "to_do" });
     expect(reopened).toMatchObject({ status: "to_do", completedAt: null });
+    await dev.api.task.setStatus({ id: mine.id, status: "in_review" });
+    expect(await lead.api.task.complete({ id: mine.id })).toMatchObject({ status: "done" });
+    expect(await dev.api.task.update({ id: mine.id, reviewerId: null })).toMatchObject({
+      reviewerId: null,
+    });
+  });
+
+  it("serializes putting a task in review with removing its reviewer", async () => {
+    const { owner, ownerId } = await agency();
+    const { id } = await owner.task.create({ title: "Concurrent review", reviewerId: ownerId });
+
+    const results = await Promise.all([
+      errorCode(owner.task.update({ id, reviewerId: null })),
+      errorCode(owner.task.setStatus({ id, status: "in_review" })),
+    ]);
+    expect(results.toSorted()).toEqual(["BAD_REQUEST", "no error"]);
+    const current = await owner.task.get({ id });
+    expect(current).toMatchObject(
+      results[0] === "no error"
+        ? { status: "to_do", reviewerId: null }
+        : { status: "in_review", reviewerId: ownerId },
+    );
   });
 });
 

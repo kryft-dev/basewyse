@@ -474,8 +474,9 @@ export async function projectAccess(
 }
 
 /** Loads one task and checks the caller may work on it. NOT_FOUND when they may not see it. */
-async function taskForWork(tx: Transaction, caller: Caller, taskId: string) {
-  const [row] = await tx.select().from(task).where(eq(task.id, taskId));
+async function taskForWork(tx: Transaction, caller: Caller, taskId: string, lock = false) {
+  const query = tx.select().from(task).where(eq(task.id, taskId));
+  const [row] = await (lock ? query.for("update") : query);
   if (!row) {
     throw new ORPCError("NOT_FOUND", { message: "No such task in this workspace." });
   }
@@ -490,13 +491,14 @@ async function taskForWork(tx: Transaction, caller: Caller, taskId: string) {
   const onIt = assigned || reviewing;
   if (row.projectId) {
     const access = await projectAccess(tx, caller, row.projectId).catch((error: unknown) => {
+      if (!(error instanceof ORPCError) || error.code !== "NOT_FOUND") {
+        throw error;
+      }
       // A task on a project the caller cannot see, but which is on them, is still theirs.
       if (onIt) {
         return null;
       }
-      throw error instanceof ORPCError && error.code === "NOT_FOUND"
-        ? new ORPCError("NOT_FOUND", { message: "No such task in this workspace." })
-        : error;
+      throw new ORPCError("NOT_FOUND", { message: "No such task in this workspace." });
     });
     if (!onIt && !access?.canWork) {
       throw new ORPCError(access ? "FORBIDDEN" : "NOT_FOUND", {
@@ -515,6 +517,14 @@ async function taskForWork(tx: Transaction, caller: Caller, taskId: string) {
     throw new ORPCError("NOT_FOUND", { message: "No such task in this workspace." });
   }
   return { row, assignees, access: null, canEdit };
+}
+
+async function taskForEdit(tx: Transaction, caller: Caller, taskId: string, lock = false) {
+  const access = await taskForWork(tx, caller, taskId, lock);
+  if (!access.canEdit) {
+    throw new ORPCError("FORBIDDEN", { message: "Only people who work on the task can edit it." });
+  }
+  return access;
 }
 
 const activeTeamMember = and(activeMember, eq(membership.client, false));
@@ -1171,7 +1181,7 @@ export const taskProcedures = {
       context.inWorkspace(async (tx) => {
         let projectId = input.projectId ?? null;
         if (input.taskId) {
-          const { row } = await taskForWork(tx, context, input.taskId);
+          const { row } = await taskForEdit(tx, context, input.taskId);
           projectId = row.projectId;
         } else {
           requirePermission(context, "task.manage.own");
@@ -1293,7 +1303,7 @@ export const taskProcedures = {
       const created = await context.inWorkspace(async (tx) => {
         if (input.parentId) {
           // A subtask is a step of a task the caller may work on, on that task's project.
-          const { row: parent } = await taskForWork(tx, context, input.parentId);
+          const { row: parent } = await taskForEdit(tx, context, input.parentId);
           if (parent.parentId) {
             throw new ORPCError("BAD_REQUEST", { message: "A subtask cannot have subtasks." });
           }
@@ -1353,7 +1363,12 @@ export const taskProcedures = {
         requirePermission(context, "task.client_visible");
       }
       const changed = await context.inWorkspace(async (tx) => {
-        const { row, access } = await taskForWork(tx, context, id);
+        const { row, access } = await taskForEdit(tx, context, id, true);
+        if (changes.reviewerId === null && row.status === "in_review") {
+          throw new ORPCError("BAD_REQUEST", {
+            message: "Move the task out of review before removing its reviewer.",
+          });
+        }
         if (changes.clientVisible && !access?.row.companyId) {
           throw new ORPCError("BAD_REQUEST", {
             message: "Only a task on a client's project can be shown in the portal.",
@@ -1382,7 +1397,12 @@ export const taskProcedures = {
     .output(TaskItem)
     .handler(async ({ input, context }) => {
       const moved = await context.inWorkspace(async (tx) => {
-        const { row } = await taskForWork(tx, context, input.id);
+        const { row, canEdit } = await taskForWork(tx, context, input.id, true);
+        if (!canEdit && input.status !== "doing" && input.status !== "done") {
+          throw new ORPCError("FORBIDDEN", {
+            message: "A reviewer can send the task back to Doing or mark it Done.",
+          });
+        }
         if (input.status === "in_review" && !row.reviewerId) {
           throw new ORPCError("BAD_REQUEST", {
             message: "Say who reviews it first: a task in review waits in its reviewer's Inbox.",
@@ -1411,10 +1431,10 @@ export const taskProcedures = {
     .output(TaskItem)
     .handler(async ({ input, context }) => {
       const done = await context.inWorkspace(async (tx) => {
-        await taskForWork(tx, context, input.id);
+        const { row } = await taskForWork(tx, context, input.id, true);
         await tx
           .update(task)
-          .set({ status: "done", completedAt: new Date() })
+          .set({ status: "done", completedAt: row.completedAt ?? new Date() })
           .where(eq(task.id, input.id));
         return oneTaskItem(tx, input.id);
       });
@@ -1432,7 +1452,7 @@ export const taskProcedures = {
         requirePermission(context, "task.assign", "You need task.assign to put tasks on others.");
       }
       const changed = await context.inWorkspace(async (tx) => {
-        const { row } = await taskForWork(tx, context, input.id);
+        const { row } = await taskForEdit(tx, context, input.id, true);
         const ids = await checkAssignees(tx, input.assigneeIds, row.projectId);
         await tx.update(task).set({ updatedAt: new Date() }).where(eq(task.id, row.id));
         // New people go on before the others come off, and the task is read in between: staff
@@ -1460,7 +1480,7 @@ export const taskProcedures = {
     .handler(async ({ input, context }) => {
       requirePermission(context, "task.manage.own");
       const claimed = await context.inWorkspace(async (tx) => {
-        const { row, assignees } = await taskForWork(tx, context, input.id);
+        const { row, assignees } = await taskForEdit(tx, context, input.id, true);
         if (assignees.length > 0) {
           throw new ORPCError("CONFLICT", { message: "Someone already has this task." });
         }

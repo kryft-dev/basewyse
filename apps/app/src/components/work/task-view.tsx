@@ -176,7 +176,7 @@ function TitleField({
         ref={ref}
         value={draft}
         rows={1}
-        readOnly={!task.canWork}
+        readOnly={!task.canEdit}
         aria-label="Title"
         maxLength={500}
         onChange={(event) => setDraft(event.target.value.replaceAll("\n", " "))}
@@ -231,14 +231,14 @@ function NotesField({ task }: { task: TaskPage }) {
     );
   };
 
-  if (!task.canWork && !task.notes) {
+  if (!task.canEdit && !task.notes) {
     return null;
   }
   return (
     <textarea
       ref={ref}
       value={draft}
-      readOnly={!task.canWork}
+      readOnly={!task.canEdit}
       aria-label="Notes"
       placeholder="Add notes…"
       maxLength={20_000}
@@ -291,7 +291,7 @@ function InlineProps({
       <button
         type="button"
         className={pill}
-        disabled={!task.canWork}
+        disabled={!task.canEdit}
         aria-label="Priority: change"
         onClick={(event) => actions.pickPriority([task], event.currentTarget)}
       >
@@ -301,7 +301,7 @@ function InlineProps({
         type="button"
         className={pill}
         data-tone={due.tone}
-        disabled={!task.canWork}
+        disabled={!task.canEdit}
         aria-label="Due: change"
         onClick={(event) => actions.pickDue([task], event.currentTarget)}
       >
@@ -315,7 +315,7 @@ function InlineProps({
       <button
         type="button"
         className={pill}
-        disabled={!task.canWork}
+        disabled={!task.canEdit}
         aria-label="Assignee: change"
         onClick={(event) => actions.pickAssignee([task], event.currentTarget)}
       >
@@ -353,9 +353,9 @@ export function TaskRail({ task, actions }: { task: TaskPage; actions: TaskActio
   const queryClient = useQueryClient();
   const { me } = useRouteContext({ from: "/_app" });
   const due = dueDay(task.dueOn, { closed: isClosed(task.status) });
-  const work = task.canWork;
+  const edit = task.canEdit;
   const clientHref = task.company ? hrefFor(router, "client", { id: task.company.id }) : undefined;
-  const mayShow = can(me, "task.client_visible") && Boolean(task.company) && work;
+  const mayShow = can(me, "task.client_visible") && Boolean(task.company) && edit;
 
   const setClientVisible = (clientVisible: boolean) => {
     const rollback = patchTaskCaches(queryClient, new Map([[task.id, { clientVisible }]]));
@@ -379,23 +379,23 @@ export function TaskRail({ task, actions }: { task: TaskPage; actions: TaskActio
     <Rail>
       <PropRow
         label="Status"
-        keys={work ? "s" : undefined}
-        onPick={work ? (anchor) => actions.pickStatus([task], anchor) : undefined}
+        keys={task.canWork ? "s" : undefined}
+        onPick={task.canWork ? (anchor) => actions.pickStatus([task], anchor) : undefined}
       >
         <Status status={task.status} label="" /> {statusWords[task.status]}
       </PropRow>
       <PropRow
         label="Priority"
-        keys={work ? "p" : undefined}
-        onPick={work ? (anchor) => actions.pickPriority([task], anchor) : undefined}
+        keys={edit ? "p" : undefined}
+        onPick={edit ? (anchor) => actions.pickPriority([task], anchor) : undefined}
       >
         <Priority priority={task.priority} label="" /> {priorityWords[task.priority]}
       </PropRow>
       <PropRow
         label="Due"
-        keys={work ? "d" : undefined}
+        keys={edit ? "d" : undefined}
         empty="No due day"
-        onPick={work ? (anchor) => actions.pickDue([task], anchor) : undefined}
+        onPick={edit ? (anchor) => actions.pickDue([task], anchor) : undefined}
       >
         {task.dueOn && (
           <span
@@ -412,9 +412,9 @@ export function TaskRail({ task, actions }: { task: TaskPage; actions: TaskActio
       <RailLabel>People</RailLabel>
       <PropRow
         label="Assignee"
-        keys={work ? "a" : undefined}
+        keys={edit ? "a" : undefined}
         empty="Open to anyone"
-        onPick={work ? (anchor) => actions.pickAssignee([task], anchor) : undefined}
+        onPick={edit ? (anchor) => actions.pickAssignee([task], anchor) : undefined}
       >
         {task.assignees.length > 0 && (
           <span className="flex min-w-0 flex-col gap-1 py-0.5">
@@ -427,7 +427,7 @@ export function TaskRail({ task, actions }: { task: TaskPage; actions: TaskActio
       <PropRow
         label="Reviewer"
         empty="No reviewer"
-        onPick={work ? (anchor) => actions.pickReviewer(task, anchor) : undefined}
+        onPick={edit ? (anchor) => actions.pickReviewer(task, anchor) : undefined}
       >
         {task.reviewer && <Person name={task.reviewer.name} />}
       </PropRow>
@@ -535,7 +535,7 @@ function Subtasks({
   const add = useRef<QuickAddHandle>(null);
   const done = task.subtasks.filter((one) => one.status === "done").length;
   const total = task.subtasks.length;
-  if (total === 0 && !task.canWork) {
+  if (total === 0 && !task.canEdit) {
     return null;
   }
   return (
@@ -564,10 +564,10 @@ function Subtasks({
       </h2>
       <div className="-mx-[22px]">
         {task.subtasks.map((one) => (
-          <SubtaskRow key={one.id} task={one} actions={actions} canWork={task.canWork} />
+          <SubtaskRow key={one.id} task={one} actions={actions} canWork={task.canEdit} />
         ))}
       </div>
-      {task.canWork && (
+      {task.canEdit && (
         <QuickAdd
           ref={add}
           parentId={task.id}

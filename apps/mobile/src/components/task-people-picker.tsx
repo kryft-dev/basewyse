@@ -20,6 +20,7 @@ export function TaskPeoplePicker({
   selected,
   onChange,
   multiple = false,
+  allowEmpty = true,
   disabled = false,
 }: {
   label: string;
@@ -28,6 +29,7 @@ export function TaskPeoplePicker({
   selected: ReadonlyArray<TaskPerson>;
   onChange: (people: ReadonlyArray<TaskPerson>) => void;
   multiple?: boolean;
+  allowEmpty?: boolean;
   disabled?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -52,23 +54,29 @@ export function TaskPeoplePicker({
       </Pressable>
       {expanded ? (
         <View style={styles.options}>
-          <Choice
-            label={emptyLabel}
-            checked={selected.length === 0}
-            multiple={multiple}
-            disabled={disabled}
-            onPress={() => onChange([])}
-          />
+          {allowEmpty ? (
+            <Choice
+              label={emptyLabel}
+              checked={selected.length === 0}
+              multiple={multiple}
+              disabled={disabled}
+              onPress={() => onChange([])}
+            />
+          ) : null}
           {[...options, ...historical].map((person) => {
             const checked = selected.some(({ id }) => id === person.id);
             const eligible = !historical.some(({ id }) => id === person.id);
             return (
               <Choice
                 key={person.id}
-                label={eligible ? person.name : `${person.name} · Remove assignment`}
+                label={eligible || !allowEmpty ? person.name : `${person.name} · Remove assignment`}
                 checked={checked}
                 multiple={multiple}
-                disabled={disabled || (multiple && !checked && selected.length >= MAX_ASSIGNEES)}
+                disabled={
+                  disabled ||
+                  (!allowEmpty && checked) ||
+                  (multiple && !checked && selected.length >= MAX_ASSIGNEES)
+                }
                 onPress={() => {
                   onChange(
                     checked

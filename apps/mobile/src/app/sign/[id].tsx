@@ -20,6 +20,8 @@ export default function PortalDocumentScreen() {
   const load = useCallback((client: ApiClient) => client.portal.documents.get({ id }), [id]);
   const page = useLiveQuery(load);
   const doc = page.data;
+  const versionId = doc?.executedVersionId ?? doc?.currentVersionId ?? undefined;
+  const signingVersionId = doc?.mySignerId ? doc.currentVersionId : null;
   return (
     <Screen
       title={doc?.title ?? "Document"}
@@ -39,12 +41,18 @@ export default function PortalDocumentScreen() {
             browserPath={`/portal/documents/${id}`}
             signers={doc.signersList}
             executedSha256={doc.executedSha256}
-            link={() => api.portal.documents.link({ id })}
+            link={() => api.portal.documents.link({ id, versionId })}
           />
-          {doc.mySignerId ? (
+          {signingVersionId ? (
             <SignForm
+              key={signingVersionId}
               onSign={async (typedName) => {
-                await api.portal.documents.sign({ id, typedName, consent: true });
+                await api.portal.documents.sign({
+                  id,
+                  expectedVersionId: signingVersionId,
+                  typedName,
+                  consent: true,
+                });
                 await page.refresh();
               }}
             />

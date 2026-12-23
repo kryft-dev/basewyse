@@ -251,7 +251,9 @@ describe("client isolation", () => {
       expect(await errorCode(a.api.channel.get({ id: channelId }))).toBe("NOT_FOUND");
       expect(await errorCode(a.api.message.list({ channelId }))).toBe("NOT_FOUND");
       expect(await errorCode(a.api.message.send({ channelId, body: "Hi" }))).toBe("NOT_FOUND");
-      expect(await errorCode(a.api.channel.markRead({ id: channelId }))).toBe("NOT_FOUND");
+      expect(
+        await errorCode(a.api.channel.markRead({ id: channelId, messageId: crypto.randomUUID() })),
+      ).toBe("NOT_FOUND");
     }
   });
 
@@ -543,7 +545,7 @@ describe("the access matrix for client members", () => {
       companyId: f.x.id,
       fields: { "effective-date": "2026-12-04", purpose: "talk", "governing-law": "England" },
     });
-    await f.owner.document.send({ id: ndaDoc.id });
+    const issued = await f.owner.document.send({ id: ndaDoc.id });
     const sent = { id: ndaDoc.id, templateId: nda.id, versionId: nda.latestVersionId };
     const requestContact = await f.owner.contact.create({
       companyId: f.x.id,
@@ -717,7 +719,10 @@ describe("the access matrix for client members", () => {
         "channel.addMember",
         () => errorCode(api.channel.addMember({ id: general, membershipId: a.id })),
       ],
-      ["channel.markRead", () => errorCode(api.channel.markRead({ id: f.xClient }))],
+      [
+        "channel.markRead",
+        () => errorCode(api.channel.markRead({ id: f.xClient, messageId: mine.id })),
+      ],
       ["message.get", () => errorCode(api.message.get({ channelId: f.xClient, id: mine.id }))],
       ["message.list", () => errorCode(api.message.list({ channelId: f.xClient }))],
       ["message.flagAsk", () => errorCode(api.message.flagAsk({ id: mine.id }))],
@@ -824,7 +829,15 @@ describe("the access matrix for client members", () => {
       ["document.withdraw", () => errorCode(api.document.withdraw({ id: sent.id }))],
       [
         "document.sign",
-        () => errorCode(api.document.sign({ id: sent.id, typedName: "Mia", consent: true })),
+        () =>
+          errorCode(
+            api.document.sign({
+              id: sent.id,
+              expectedVersionId: issued.versions[0].id,
+              typedName: "Mia",
+              consent: true,
+            }),
+          ),
       ],
       [
         "document.uploadSigned",
@@ -847,7 +860,14 @@ describe("the access matrix for client members", () => {
       [
         "portal.documents.sign",
         () =>
-          errorCode(api.portal.documents.sign({ id: sent.id, typedName: "Mia", consent: true })),
+          errorCode(
+            api.portal.documents.sign({
+              id: sent.id,
+              expectedVersionId: issued.versions[0].id,
+              typedName: "Mia",
+              consent: true,
+            }),
+          ),
       ],
       ["records.profile.get", () => errorCode(api.records.profile.get({}))],
       [

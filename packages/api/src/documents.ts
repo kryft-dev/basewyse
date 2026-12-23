@@ -1499,6 +1499,19 @@ async function proposalTemplate(tx: Transaction) {
 // Procedures
 
 const IdInput = z.object({ id: z.uuid() });
+export const SignInput = IdInput.extend({
+  expectedVersionId: z.uuid(),
+  typedName: z.string().trim().min(2).max(120),
+  consent: z.literal(true, "Tick that you agree to sign electronically."),
+});
+
+export function requireSigningVersion(row: DocumentRow, expectedVersionId: string) {
+  if (row.currentVersionId !== expectedVersionId) {
+    throw new ORPCError("CONFLICT", {
+      message: "The version awaiting signature changed. Open it and review it before signing.",
+    });
+  }
+}
 
 export const documentProcedures = {
   /** The documents the caller may see, newest change first, filtered. */
@@ -1762,7 +1775,7 @@ export const documentProcedures = {
       requirePermission(context, "document.review");
       await refuseAgent(context, "set a document's review flag; they may comment");
       const page = await context.inWorkspace(async (tx) => {
-        const row = await documentRow(tx, input.id);
+        const row = await documentRow(tx, input.id, true);
         refuseUnlessEditable(row.status);
         await tx
           .update(document)
@@ -2002,13 +2015,7 @@ export const documentProcedures = {
    */
   sign: teamProcedure
     .route({ method: "POST", path: "/documents/{id}/sign", summary: "Sign for the agency" })
-    .input(
-      z.object({
-        id: z.uuid(),
-        typedName: z.string().trim().min(2).max(120),
-        consent: z.literal(true, "Tick that you agree to sign electronically."),
-      }),
-    )
+    .input(SignInput)
     .output(DocumentPage)
     .handler(async ({ input, context }) => {
       requirePermission(context, "document.sign_on_behalf");
@@ -2018,6 +2025,7 @@ export const documentProcedures = {
         if (!signingOpen(row) || !row.currentVersionId) {
           throw new ORPCError("CONFLICT", { message: "Only a sent document is signed." });
         }
+        requireSigningVersion(row, input.expectedVersionId);
         const signers = await signersOf(tx, row);
         const line = signers.find(
           (one) =>

@@ -90,7 +90,7 @@ function TaskPage() {
       scope: "page",
       subject: true,
       icon: <Glyph name="compose" size={14} />,
-      enabled: Boolean(task?.canWork),
+      enabled: Boolean(task?.canEdit),
       run: () => {
         titleRef.current?.focus();
         titleRef.current?.select();

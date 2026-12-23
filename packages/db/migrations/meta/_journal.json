@@ -428,6 +428,13 @@
       "when": 1798047614753,
       "tag": "0060_document_follow_up",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1798049259472,
+      "tag": "0061_chat_read_cursors",
+      "breakpoints": true
     }
   ]
 }

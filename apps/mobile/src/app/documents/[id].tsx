@@ -22,6 +22,8 @@ export default function DocumentScreen() {
   const load = useCallback((client: ApiClient) => client.document.get({ id }), [id]);
   const page = useLiveQuery(load);
   const doc = page.data;
+  const versionId = doc?.executedVersionId ?? doc?.currentVersionId ?? undefined;
+  const signingVersionId = doc?.can.signForAgency ? doc.currentVersionId : null;
   return (
     <Screen
       title={doc?.title ?? "Document"}
@@ -41,12 +43,18 @@ export default function DocumentScreen() {
             browserPath={`/documents/${id}`}
             signers={doc.signersList}
             executedSha256={doc.executedSha256}
-            link={() => api.document.link({ id })}
+            link={() => api.document.link({ id, versionId })}
           />
-          {doc.can.signForAgency ? (
+          {signingVersionId ? (
             <SignForm
+              key={signingVersionId}
               onSign={async (typedName) => {
-                await api.document.sign({ id, typedName, consent: true });
+                await api.document.sign({
+                  id,
+                  expectedVersionId: signingVersionId,
+                  typedName,
+                  consent: true,
+                });
                 notifyChange();
               }}
             />

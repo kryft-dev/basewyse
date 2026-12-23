@@ -145,6 +145,7 @@ export const channelRead = pgTable(
     channelId: uuid("channel_id").notNull(),
     membershipId: uuid("membership_id").notNull(),
     lastReadAt: timestamp("last_read_at", { withTimezone: true }).notNull(),
+    lastReadMessageId: uuid("last_read_message_id"),
   },
   (t) => [
     primaryKey({ name: "channel_read_pkey", columns: [t.channelId, t.membershipId] }),
@@ -232,6 +233,7 @@ export const threadRead = pgTable(
     parentId: uuid("parent_id").notNull(),
     membershipId: uuid("membership_id").notNull(),
     lastReadAt: timestamp("last_read_at", { withTimezone: true }).notNull(),
+    lastReadMessageId: uuid("last_read_message_id"),
   },
   (t) => {
     const readable = sql`${t.membershipId} = ${currentMembershipId} and exists (select 1 from "message" m where m."id" = ${t.parentId} and m."parent_id" is null)`;
