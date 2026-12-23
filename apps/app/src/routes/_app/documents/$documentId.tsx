@@ -26,7 +26,7 @@ import {
   ActionButton,
 } from "#/components/documents.tsx";
 import type { DraftValues } from "#/components/documents.tsx";
-import { FormDialog } from "#/components/finance/common.tsx";
+import { FormDialog, TextField } from "#/components/finance/common.tsx";
 import { Icon } from "#/components/icons.tsx";
 import { SubmitButton } from "#/components/submit-button.tsx";
 import { client, orpc } from "#/lib/orpc.ts";
@@ -103,7 +103,7 @@ function DocumentPage() {
           {doc.template && <FillForm key={doc.updatedAt.toISOString()} doc={doc} />}
           {!doc.template && <StandaloneProgramme key={doc.updatedAt.toISOString()} doc={doc} />}
           <Checklist doc={doc} />
-          <Signers doc={doc} />
+          <Signers key={`${doc.id}-${doc.can.edit}`} doc={doc} />
           <Review doc={doc} />
           <Trail doc={doc} />
         </div>
@@ -163,7 +163,7 @@ function Actions({ doc }: { doc: Page }) {
         {doc.can.send && (
           <ActionButton
             className="btn btn-accent"
-            disabled={doc.review === "red" || missing.length > 0}
+            disabled={doc.review === "red" || missing.length > 0 || doc.paperOnly}
             onClick={() =>
               run(async () => {
                 await client.document.send({ id: doc.id });
@@ -245,7 +245,12 @@ function Actions({ doc }: { doc: Page }) {
           </ActionButton>
         )}
       </div>
-      {doc.can.send && missing.length > 0 && (
+      {doc.can.send && doc.paperOnly && (
+        <p className="m-0 text-[14px] text-muted">
+          Secondary parties sign on paper. Collect all signatures, then file the signed scan.
+        </p>
+      )}
+      {doc.can.send && !doc.paperOnly && missing.length > 0 && (
         <p className="m-0 text-[14px] text-muted">
           To send it, fill in {missing.map((one) => one.label).join(", ")}.
         </p>
@@ -562,17 +567,13 @@ function Checklist({ doc }: { doc: Page }) {
 function Signers({ doc }: { doc: Page }) {
   const { me } = Route.useRouteContext();
   const [editing, setEditing] = useState(false);
-  const maySelect =
-    doc.can.edit &&
-    can(me, "contact.view.all") &&
-    (doc.company || doc.signersList.some((one) => one.side === "party" && one.companyId));
   return (
     <Card
       title="Who signs"
       aside={
-        maySelect && (
+        doc.can.edit && (
           <Button tone="quiet" icon="people" onClick={() => setEditing(true)}>
-            Choose contact signers
+            Edit signers
           </Button>
         )
       }
@@ -593,6 +594,7 @@ function Signers({ doc }: { doc: Page }) {
                   ? "For the agency"
                   : `For ${doc.parties.find((party) => party.id === one.companyId)?.name ?? "the party"}`}
                 {one.title && ` · ${one.title}`}
+                {one.side === "party" && one.companyId !== doc.company?.id && " · Paper only"}
               </span>
             </span>
             {one.signature ? (
@@ -612,51 +614,75 @@ function Signers({ doc }: { doc: Page }) {
           </li>
         ))}
       </ul>
-      {maySelect && editing && <ContactSigners doc={doc} onClose={() => setEditing(false)} />}
+      {doc.can.edit && editing && (
+        <EditSigners
+          doc={doc}
+          canChooseContacts={can(me, "contact.view.all")}
+          onClose={() => setEditing(false)}
+        />
+      )}
     </Card>
   );
 }
 
-function ContactSigners({ doc, onClose }: { doc: Page; onClose: () => void }) {
+type SignerInput = Parameters<typeof client.document.setSigners>[0]["signers"][number];
+
+const MAX_SIGNERS = 20;
+
+function signerFor(companyId: string | null): SignerInput {
+  return { side: companyId ? "party" : "agency", companyId };
+}
+
+function EditSigners({
+  doc,
+  canChooseContacts,
+  onClose,
+}: {
+  doc: Page;
+  canChooseContacts: boolean;
+  onClose: () => void;
+}) {
   const queryClient = useQueryClient();
-  const [replacements, setReplacements] = useState<Record<string, string>>({});
-  const [addedContactId, setAddedContactId] = useState("");
-  const partySigners = doc.signersList.filter((one) => one.side === "party" && one.companyId);
-  const changed = Boolean(addedContactId || Object.values(replacements).some(Boolean));
+  const nextKey = useRef(0);
+  const [rows, setRows] = useState<Array<{ key: string; signer: SignerInput }>>(() =>
+    doc.signersList.map(
+      ({ id: key, side, companyId, contactId, membershipId, name, email, title }) => ({
+        key,
+        signer: { side, companyId, contactId, membershipId, name, email, title },
+      }),
+    ),
+  );
+  const [changed, setChanged] = useState(false);
+  const update = (key: string, signer: SignerInput) => {
+    setRows((current) => current.map((one) => (one.key === key ? { key, signer } : one)));
+    setChanged(true);
+  };
+  const move = (index: number, offset: number) => {
+    setRows((current) => {
+      const next = [...current];
+      [next[index], next[index + offset]] = [next[index + offset], next[index]];
+      return next;
+    });
+    setChanged(true);
+  };
 
   return (
     <FormDialog
-      title="Choose contact signers"
-      sub="A contact needs portal signing access to sign."
+      title="Edit signers"
+      sub="The primary company signs in the portal. Secondary parties sign on paper."
       submit="Save signers"
       busy={!changed}
+      wide
       onClose={onClose}
       onSubmit={async () => {
-        const signers: Parameters<typeof client.document.setSigners>[0]["signers"] = doc.signersList
-          .filter((one) => replacements[one.id] !== "remove")
-          .map((one) => {
-            const replacement = replacements[one.id];
-            if (replacement) {
-              return { side: one.side, companyId: one.companyId, contactId: replacement };
-            }
-            return {
-              side: one.side,
-              companyId: one.companyId,
-              contactId: one.contactId,
-              membershipId: one.membershipId,
-              name: one.name,
-              email: one.email,
-              title: one.title,
-            };
-          });
-        if (doc.company && addedContactId) {
-          signers.push({ side: "party", companyId: doc.company.id, contactId: addedContactId });
-        }
+        const signers = rows.map(({ signer }) =>
+          signer.contactId ? signer : { ...signer, email: signer.email?.trim() },
+        );
         if (signers.length === 0) {
           return "Keep at least one signer.";
         }
-        const assigned = signers.flatMap((one) => (one.contactId ? [one.contactId] : []));
-        if (new Set(assigned).size !== assigned.length) {
+        const contacts = signers.flatMap((one) => (one.contactId ? [one.contactId] : []));
+        if (contacts.length !== new Set(contacts).size) {
           return "Choose a different contact for each signer.";
         }
         await client.document.setSigners({ id: doc.id, signers });
@@ -666,65 +692,151 @@ function ContactSigners({ doc, onClose }: { doc: Page; onClose: () => void }) {
         return null;
       }}
     >
-      {partySigners.map((one) => (
-        <SignerContactChoice
-          key={one.id}
-          companyId={one.companyId!}
-          label={`For ${doc.parties.find((party) => party.id === one.companyId)?.name ?? "the party"}`}
-          removable
-          placeholder={one.name ? `Keep ${one.name}` : "Keep current signer"}
-          value={replacements[one.id] ?? ""}
-          onChange={(value) => setReplacements((old) => ({ ...old, [one.id]: value }))}
-        />
+      {rows.map(({ key, signer }, index) => (
+        <fieldset
+          key={key}
+          className="m-0 flex min-w-0 flex-col gap-3 rounded-[var(--bw-radius-card)] border border-line px-3 pt-2 pb-3"
+        >
+          <legend className="px-1 text-sm font-semibold">Signer {index + 1}</legend>
+          <div className="grid items-start gap-3 sm:grid-cols-2">
+            <label className="flex min-w-0 flex-col gap-1.5 text-sm text-muted">
+              Signs for
+              <select
+                className="bw-input"
+                value={signer.companyId ?? ""}
+                onChange={(event) => update(key, signerFor(event.target.value || null))}
+              >
+                <option value="">The agency</option>
+                {doc.parties.map((party) => (
+                  <option key={party.id} value={party.id}>
+                    {party.name}
+                    {party.id !== doc.company?.id && " (paper only)"}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {signer.companyId && canChooseContacts && (
+              <SignerContactChoice
+                companyId={signer.companyId}
+                signer={signer}
+                onChange={(contactId) =>
+                  update(key, { ...signerFor(signer.companyId ?? null), contactId })
+                }
+              />
+            )}
+          </div>
+          {signer.contactId ? (
+            <div className="flex flex-wrap items-center gap-2 empty:hidden">
+              {signer.name && (
+                <span className="min-w-0 text-sm text-muted [overflow-wrap:anywhere]">
+                  {[signer.name, signer.email, signer.title].filter(Boolean).join(" · ")}
+                </span>
+              )}
+              {!canChooseContacts && (
+                <Button
+                  tone="quiet"
+                  onClick={() => update(key, signerFor(signer.companyId ?? null))}
+                >
+                  Use manual details
+                </Button>
+              )}
+            </div>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-3">
+              <TextField
+                label="Name (optional)"
+                value={signer.name ?? ""}
+                maxLength={200}
+                onChange={(name) => update(key, { ...signer, name })}
+              />
+              <TextField
+                label="Email (optional)"
+                type="email"
+                value={signer.email ?? ""}
+                maxLength={254}
+                onChange={(email) => update(key, { ...signer, email })}
+              />
+              <TextField
+                label="Title (optional)"
+                value={signer.title ?? ""}
+                maxLength={120}
+                onChange={(title) => update(key, { ...signer, title })}
+              />
+            </div>
+          )}
+          <div className="flex flex-wrap justify-end gap-1">
+            <Button tone="quiet" disabled={index === 0} onClick={() => move(index, -1)}>
+              Move up
+            </Button>
+            <Button
+              tone="quiet"
+              disabled={index === rows.length - 1}
+              onClick={() => move(index, 1)}
+            >
+              Move down
+            </Button>
+            <Button
+              tone="quiet"
+              onClick={() => {
+                setRows((current) => current.filter((one) => one.key !== key));
+                setChanged(true);
+              }}
+            >
+              Remove
+            </Button>
+          </div>
+        </fieldset>
       ))}
-      {doc.company && doc.signersList.length < 20 && (
-        <SignerContactChoice
-          companyId={doc.company.id}
-          label={`Add signer for ${doc.company.name}`}
-          placeholder="Choose a contact"
-          value={addedContactId}
-          onChange={setAddedContactId}
-        />
-      )}
+      <div className="flex items-center gap-3">
+        <Button
+          icon="plus"
+          disabled={rows.length >= MAX_SIGNERS}
+          onClick={() => {
+            const added = { key: `new-${nextKey.current++}`, signer: signerFor(null) };
+            setRows((current) => [...current, added]);
+            setChanged(true);
+          }}
+        >
+          Add signer
+        </Button>
+        {rows.length >= MAX_SIGNERS && (
+          <span className="text-sm text-muted">Up to {MAX_SIGNERS} signers.</span>
+        )}
+      </div>
     </FormDialog>
   );
 }
 
 function SignerContactChoice({
   companyId,
-  label,
-  placeholder,
-  removable = false,
-  value,
+  signer,
   onChange,
 }: {
   companyId: string;
-  label: string;
-  placeholder: string;
-  removable?: boolean;
-  value: string;
-  onChange: (value: string) => void;
+  signer: SignerInput;
+  onChange: (value: string | null) => void;
 }) {
   const contacts = useQuery(orpc.contact.list.queryOptions({ input: { companyId } }));
   const options = (contacts.data ?? []).filter((one) => one.email);
 
   return (
     <label className="flex min-w-0 flex-col gap-1.5 text-sm text-muted">
-      {label}
+      Contact
       <select
         className="bw-input"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        disabled={!options.length && !removable}
+        value={signer.contactId ?? ""}
+        onChange={(event) => onChange(event.target.value || null)}
+        disabled={!options.length && !signer.contactId}
       >
-        <option value="">{placeholder}</option>
+        <option value="">Use manual details</option>
+        {signer.contactId && !options.some((one) => one.id === signer.contactId) && (
+          <option value={signer.contactId}>Keep {signer.name || "current contact"}</option>
+        )}
         {options.map((one) => (
           <option key={one.id} value={one.id}>
-            {one.name}
-            {one.email && ` · ${one.email}`}
+            {one.name} · {one.email}
           </option>
         ))}
-        {removable && <option value="remove">Remove this signer</option>}
       </select>
       {!options.length && (
         <span className="text-xs text-faint">
@@ -732,7 +844,7 @@ function SignerContactChoice({
             ? "Loading contacts…"
             : contacts.isError
               ? "Couldn’t load contacts."
-              : "No contacts with an email address at this company yet."}
+              : "No active contacts with an email address for this party."}
         </span>
       )}
     </label>

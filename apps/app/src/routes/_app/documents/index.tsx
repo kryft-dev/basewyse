@@ -3,14 +3,22 @@ import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { LiveBadge } from "#/components/app-shell.tsx";
-import { DocumentStatusPill, kindLabel, ReviewFlagBadge } from "#/components/documents.tsx";
+import {
+  DocumentStatusPill,
+  kindLabel,
+  PdfFrame,
+  ReviewFlagBadge,
+} from "#/components/documents.tsx";
+import { messageOf } from "#/components/finance/common.tsx";
 import { Icon } from "#/components/icons.tsx";
 import { Choice } from "#/components/money.tsx";
 import { SubmitButton } from "#/components/submit-button.tsx";
 import { client, orpc } from "#/lib/orpc.ts";
+import { Button } from "#/ui/button.tsx";
+import { Scrim } from "#/ui/floating.tsx";
 
 export const Route = createFileRoute("/_app/documents/")({
   loader: ({ context }) =>
@@ -161,6 +169,10 @@ function DocumentsPage() {
   );
 }
 
+type TemplateSummary = Awaited<ReturnType<typeof client.template.list>>["templates"][number];
+type Starter = Awaited<ReturnType<typeof client.template.list>>["starters"][number];
+type PreviewTarget = { template: TemplateSummary } | { starter: Starter };
+
 /** The template picker: a template, a party and a title, then the fill form on its own page. */
 function NewDocument({
   onDone,
@@ -174,12 +186,14 @@ function NewDocument({
   const templates = useQuery(orpc.template.list.queryOptions());
   const parties = useQuery(orpc.party.list.queryOptions({ input: {} }));
   const [versionId, setVersionId] = useState("");
+  const [preview, setPreview] = useState<PreviewTarget | null>(null);
   const [companyId, setCompanyId] = useState("");
   const [programmeId, setProgrammeId] = useState<string | null>(null);
   const programmes = useProgrammes(companyId);
   const [title, setTitle] = useState("");
   const [error, setError] = useState<string | null>(null);
   const list = templates.data?.templates ?? [];
+  const starters = (templates.data?.starters ?? []).filter((starter) => !starter.added);
   const chosen = list.find((one) => one.latestVersionId === versionId);
   const party = (parties.data ?? []).find((one) => one.id === companyId);
   const rules = useQuery({
@@ -205,31 +219,17 @@ function NewDocument({
         </button>
       </div>
 
-      {list.length === 0 ? (
-        <div className="rounded-[var(--bw-radius-card)] bg-[rgb(20_20_22/0.04)] px-5 py-6">
-          <p className="m-0 text-[16px] font-semibold">No templates yet</p>
-          <p className="mt-1 mb-4 text-[14px] text-muted">
-            Start with Basewyse’s starters: an MSA, a statement of work, a mutual NDA and a
-            contractor agreement. They are plain, generic and not legal advice: have a lawyer read
-            them first.
-          </p>
-          {canManageTemplates ? (
-            <SubmitButton
-              className="btn btn-ink"
-              onSubmit={async () => {
-                await client.template.addStarters({});
-                await queryClient.invalidateQueries();
-              }}
-            >
-              Add the starter templates
-            </SubmitButton>
-          ) : (
-            <p className="m-0 text-[14px] text-muted">
-              Ask someone who changes templates to add them.
-            </p>
-          )}
-        </div>
-      ) : (
+      {templates.isPending && (
+        <p role="status" className="m-0 text-sm text-muted">
+          Loading templates…
+        </p>
+      )}
+      {templates.isError && (
+        <p role="alert" className="m-0 text-sm text-bad">
+          {messageOf(templates.error, "Couldn’t load templates.")}
+        </p>
+      )}
+      {list.length > 0 && (
         <div role="radiogroup" aria-label="Template" className="grid gap-3 md:grid-cols-2">
           {list.map((one) => {
             const selected = one.latestVersionId === versionId;
@@ -261,6 +261,59 @@ function NewDocument({
           })}
         </div>
       )}
+
+      {chosen && (
+        <div>
+          <Button onClick={() => setPreview({ template: chosen })}>
+            Preview template versions
+          </Button>
+        </div>
+      )}
+
+      {starters.length > 0 && (
+        <section
+          className="flex flex-col gap-3 rounded-[var(--bw-radius-card)] bg-hover px-5 py-4"
+          aria-label="Starter templates"
+        >
+          <div>
+            <h3 className="m-0 text-[16px] font-semibold">Starter templates</h3>
+            <p className="mt-1 mb-0 text-[14px] text-muted">
+              Generic starting points. Have a lawyer review them before use.
+            </p>
+          </div>
+          <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
+            {starters.map((starter) => (
+              <li key={starter.key}>
+                <Button onClick={() => setPreview({ starter })}>Preview {starter.name}</Button>
+              </li>
+            ))}
+          </ul>
+          {canManageTemplates ? (
+            <div>
+              <SubmitButton
+                className="btn btn-ink"
+                onSubmit={async () => {
+                  setError(null);
+                  try {
+                    await client.template.addStarters({});
+                    await queryClient.invalidateQueries({ queryKey: orpc.template.key() });
+                  } catch (error_) {
+                    setError(messageOf(error_, "Couldn’t add the starter templates."));
+                  }
+                }}
+              >
+                Add the starter templates
+              </SubmitButton>
+            </div>
+          ) : list.length === 0 ? (
+            <p className="m-0 text-[14px] text-muted">
+              Ask someone who changes templates to add them.
+            </p>
+          ) : null}
+        </section>
+      )}
+
+      {preview && <TemplatePreview target={preview} onClose={() => setPreview(null)} />}
 
       {list.length > 0 && (
         <div className="grid gap-4 md:grid-cols-2">
@@ -353,6 +406,138 @@ function NewDocument({
         </div>
       )}
     </form>
+  );
+}
+
+function TemplatePreview({ target, onClose }: { target: PreviewTarget; onClose: () => void }) {
+  const template = "template" in target ? target.template : null;
+  const starter = "starter" in target ? target.starter : null;
+  const name = "template" in target ? target.template.name : target.starter.name;
+  const close = useRef<HTMLButtonElement>(null);
+  const [versionId, setVersionId] = useState(template?.latestVersionId ?? "");
+  const history = useQuery({
+    ...orpc.template.get.queryOptions({ input: { id: template?.id ?? "" } }),
+    enabled: Boolean(template),
+  });
+
+  useEffect(() => {
+    close.current?.focus();
+  }, []);
+
+  return (
+    <Scrim label={`Preview ${name}`} onClose={onClose}>
+      <section className="bw-float bw-dialog" data-wide="">
+        <header className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="m-0 text-lg font-semibold">{name}</h2>
+            <p className="mt-1 mb-0 text-sm text-muted">Draft preview with sample data.</p>
+          </div>
+          <Button ref={close} tone="quiet" onClick={onClose}>
+            Close preview
+          </Button>
+        </header>
+        {template && (
+          <label className="flex max-w-[260px] flex-col gap-1.5 text-sm text-muted">
+            Version
+            <select
+              className="bw-input"
+              value={versionId}
+              onChange={(event) => setVersionId(event.target.value)}
+              disabled={!history.data}
+            >
+              {(
+                history.data?.versions ?? [
+                  {
+                    id: template.latestVersionId,
+                    version: template.latestVersion,
+                  },
+                ]
+              ).map((version) => (
+                <option key={version.id} value={version.id}>
+                  Version {version.version}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {template && history.isError && (
+          <p role="alert" className="m-0 text-sm text-bad">
+            {messageOf(history.error, "Couldn’t load the template versions.")}{" "}
+            <Button tone="quiet" onClick={() => void history.refetch()}>
+              Retry versions
+            </Button>
+          </p>
+        )}
+        <SamplePdf
+          key={starter?.key ?? versionId}
+          name={name}
+          versionId={versionId}
+          starterKey={starter?.key}
+        />
+      </section>
+    </Scrim>
+  );
+}
+
+function SamplePdf({
+  name,
+  versionId,
+  starterKey,
+}: {
+  name: string;
+  versionId: string;
+  starterKey?: string;
+}) {
+  const [path, setPath] = useState<string>();
+  const [error, setError] = useState<string>();
+
+  useEffect(() => {
+    let disposed = false;
+    let url: string | undefined;
+    const request = starterKey
+      ? client.template.previewStarter({ key: starterKey })
+      : client.template.preview({ versionId });
+    void request
+      .then((file) => {
+        if (!disposed) {
+          url = URL.createObjectURL(file);
+          setPath(url);
+        }
+      })
+      .catch((error_: unknown) => {
+        if (!disposed) {
+          setError(messageOf(error_, "Couldn’t render the sample PDF."));
+        }
+      });
+    return () => {
+      disposed = true;
+      if (url) {
+        URL.revokeObjectURL(url);
+      }
+    };
+  }, [starterKey, versionId]);
+
+  if (error) {
+    return (
+      <p role="alert" className="m-0 text-sm break-words whitespace-pre-wrap text-bad">
+        {error}
+      </p>
+    );
+  }
+  if (!path) {
+    return (
+      <p role="status" className="m-0 text-sm text-muted">
+        Rendering sample PDF…
+      </p>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-3">
+      <a href={path} target="_blank" rel="noreferrer" className="btn btn-glass btn-small self-end">
+        Open PDF
+      </a>
+      <PdfFrame path={path} title={`Sample PDF for ${name}`} />
+    </div>
   );
 }
 

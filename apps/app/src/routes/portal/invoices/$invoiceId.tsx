@@ -1,13 +1,26 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { Button } from "@ui-sdk/react/button";
+import { useEffect, useState } from "react";
+import { z } from "zod";
 
 import { LiveBadge } from "#/components/app-shell.tsx";
-import { formatDay, formatMoney } from "#/components/deals.tsx";
+import { formatDay, formatMoney, minorDigits, toMinor } from "#/components/deals.tsx";
 import { Icon } from "#/components/icons.tsx";
 import { invoiceLabel, methodWords, StatePill } from "#/components/money.tsx";
+import type { client } from "#/lib/orpc.ts";
 import { orpc } from "#/lib/orpc.ts";
 
+const invoiceSearch = z.object({
+  workspaceId: z.uuid().optional(),
+  checkout: z.enum(["return", "cancel"]).optional(),
+});
+
 export const Route = createFileRoute("/portal/invoices/$invoiceId")({
+  validateSearch: (search): z.infer<typeof invoiceSearch> => ({
+    workspaceId: invoiceSearch.shape.workspaceId.safeParse(search.workspaceId).data,
+    checkout: invoiceSearch.shape.checkout.safeParse(search.checkout).data,
+  }),
   // Opening the invoice records a client view. A preloaded link must not fetch it.
   loader: ({ context, params, preload }) =>
     preload
@@ -33,6 +46,15 @@ export const Route = createFileRoute("/portal/invoices/$invoiceId")({
 
 const methodByName = new Map<string, string>(Object.entries(methodWords));
 const methodWord = (method: string) => methodByName.get(method) ?? method;
+type InvoicePage = Awaited<ReturnType<typeof client.portal.invoice>>;
+
+const checkoutWords = {
+  pending: "Payment pending",
+  failed: "Payment failed",
+  paid: "Payment confirmed",
+  partly_refunded: "Payment partly refunded",
+  refunded: "Payment refunded",
+} satisfies Record<NonNullable<InvoicePage["checkout"]["status"]>, string>;
 
 /** One invoice in the portal: what it is for, what has been paid, and what is still owed. */
 function PortalInvoice() {
@@ -41,6 +63,25 @@ function PortalInvoice() {
     ...orpc.portal.invoice.queryOptions({ input: { id: invoiceId } }),
     retry: false,
   });
+  const { checkout: returnedFromCheckout } = Route.useSearch();
+  const { refetch } = page;
+  const pending = page.data?.checkout.status === "pending";
+  useEffect(() => {
+    if (returnedFromCheckout) {
+      void refetch();
+    }
+  }, [refetch, returnedFromCheckout]);
+  useEffect(() => {
+    if (!pending || page.isError) {
+      return;
+    }
+    const poll = setInterval(() => void refetch({ cancelRefetch: false }), 2000);
+    const stop = setTimeout(() => clearInterval(poll), 30_000);
+    return () => {
+      clearInterval(poll);
+      clearTimeout(stop);
+    };
+  }, [pending, page.isError, refetch]);
   if (page.isError) {
     return (
       <Link to="/portal/invoices" className="btn btn-glass btn-small w-fit">
@@ -110,6 +151,12 @@ function PortalInvoice() {
         ))}
       </section>
 
+      <InvoiceCheckout
+        key={invoice.id}
+        invoice={invoice}
+        returnedFromCheckout={returnedFromCheckout}
+      />
+
       <section className="glass glass-card overflow-hidden" aria-label="Lines">
         <div className="flex flex-wrap gap-x-8 gap-y-1 border-b border-line px-5 py-3.5 text-[14px]">
           <span suppressHydrationWarning>
@@ -168,10 +215,32 @@ function PortalInvoice() {
           </h2>
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
             {invoice.payments.map((one) => (
-              <li key={one.id} className="flex items-center gap-3 text-[15px]">
-                <span className="flex-1" suppressHydrationWarning>
-                  {formatDay(one.receivedOn)} · {methodWord(one.method)}
-                </span>
+              <li key={one.id} className="flex flex-wrap items-baseline gap-x-3 text-[15px]">
+                <div className="flex flex-1 flex-col">
+                  <span suppressHydrationWarning>
+                    {formatDay(one.receivedOn)} · {methodWord(one.method)}
+                  </span>
+                  {one.refundedMinor > 0 && (
+                    <span className="text-[13px] text-muted" suppressHydrationWarning>
+                      {money(one.refundedMinor)} refunded
+                    </span>
+                  )}
+                  {one.customerCreditMinor > 0 && (
+                    <span className="text-[13px] text-muted" suppressHydrationWarning>
+                      {money(one.customerCreditMinor)} held as customer credit
+                    </span>
+                  )}
+                </div>
+                {one.receiptUrl && (
+                  <a
+                    href={one.receiptUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-ink underline"
+                  >
+                    View receipt
+                  </a>
+                )}
                 <span className="font-semibold tabular-nums" suppressHydrationWarning>
                   {money(one.amountMinor)}
                 </span>
@@ -181,5 +250,158 @@ function PortalInvoice() {
         </section>
       )}
     </>
+  );
+}
+
+function InvoiceCheckout({
+  invoice,
+  returnedFromCheckout,
+}: {
+  invoice: InvoicePage;
+  returnedFromCheckout?: "return" | "cancel";
+}) {
+  const { checkout, currency, dueMinor, id } = invoice;
+  const [partial, setPartial] = useState(false);
+  const [amount, setAmount] = useState("");
+  const [amountError, setAmountError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const payment = useMutation({
+    ...orpc.portal.pay.mutationOptions(),
+    onSuccess: ({ url }) => {
+      if (url) {
+        window.location.assign(url);
+      }
+    },
+    onSettled: (result) => {
+      if (!result?.url) {
+        return queryClient.invalidateQueries({
+          queryKey: orpc.portal.invoice.key({ input: { id } }),
+        });
+      }
+    },
+  });
+  if (!checkout.status && !checkout.canPay && !checkout.canResume) {
+    return null;
+  }
+  const money = (minor: number) => formatMoney(minor, currency);
+  const editAmount = checkout.canPay && partial;
+  const pay = () => {
+    if (!editAmount) {
+      payment.mutate({ id });
+      return;
+    }
+    const text = amount.trim().replace(",", ".");
+    const minor =
+      /^\d+(?:\.\d+)?$/.test(text) && (text.split(".")[1]?.length ?? 0) <= minorDigits(currency)
+        ? toMinor(text, currency)
+        : null;
+    if (minor === null || minor <= 0 || minor > dueMinor) {
+      setAmountError(`Enter an amount in ${currency} up to ${money(dueMinor)}.`);
+      return;
+    }
+    payment.mutate({ id, amountMinor: minor });
+  };
+  return (
+    <section
+      className="glass glass-card flex flex-col gap-3 p-5"
+      aria-labelledby="online-payment-heading"
+    >
+      <h2 id="online-payment-heading" className="m-0 text-[17px] font-bold">
+        Online payment
+      </h2>
+      {checkout.status && (
+        <p className="m-0 text-[15px]" role="status" suppressHydrationWarning>
+          {checkoutWords[checkout.status]}
+          {checkout.amountMinor !== null && ` · ${money(checkout.amountMinor)}`}
+        </p>
+      )}
+      {checkout.status === "pending" && returnedFromCheckout === "return" && (
+        <p className="m-0 text-sm text-muted">
+          This page updates when Stripe confirms the payment.
+        </p>
+      )}
+      {checkout.canResume && returnedFromCheckout === "cancel" && (
+        <p className="m-0 text-sm text-muted">You can return to Stripe to finish your payment.</p>
+      )}
+      {(checkout.canPay || checkout.canResume) && (
+        <form
+          className="flex flex-col items-start gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!payment.isPending) {
+              pay();
+            }
+          }}
+        >
+          {editAmount && (
+            <div className="flex w-full max-w-60 flex-col gap-1.5">
+              <label className="label" htmlFor="payment-amount">
+                Amount ({currency})
+              </label>
+              <input
+                id="payment-amount"
+                className="control w-full"
+                inputMode="decimal"
+                value={amount}
+                disabled={payment.isPending}
+                aria-invalid={amountError ? true : undefined}
+                aria-describedby={amountError ? "payment-amount-error" : undefined}
+                onChange={(event) => {
+                  setAmount(event.target.value);
+                  setAmountError(null);
+                  payment.reset();
+                }}
+              />
+              {amountError && (
+                <span id="payment-amount-error" className="field-error" role="alert">
+                  {amountError}
+                </span>
+              )}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="submit"
+              className="btn btn-accent"
+              disabled={payment.isPending}
+              aria-busy={payment.isPending}
+              suppressHydrationWarning
+            >
+              {payment.isPending
+                ? "Opening Stripe…"
+                : checkout.canResume
+                  ? "Resume payment"
+                  : editAmount
+                    ? "Continue to Stripe"
+                    : `Pay ${money(dueMinor)}`}
+            </Button>
+            {checkout.canPay && (
+              <Button
+                type="button"
+                className="btn btn-glass"
+                disabled={payment.isPending}
+                onClick={() => {
+                  setPartial(!partial);
+                  setAmountError(null);
+                  payment.reset();
+                }}
+              >
+                {editAmount ? "Pay full balance" : "Pay a partial amount"}
+              </Button>
+            )}
+          </div>
+        </form>
+      )}
+      {payment.isError && (
+        <p className="field-error m-0" role="alert">
+          {payment.error.message || "Could not open Stripe Checkout. Try again."}
+        </p>
+      )}
+      {checkout.status === "pending" && payment.data?.status === "pending" && !payment.data.url && (
+        <p className="m-0 text-sm text-muted" role="status">
+          Stripe is still confirming your payment.
+        </p>
+      )}
+    </section>
   );
 }

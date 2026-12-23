@@ -2,6 +2,7 @@
 // receipts this year, what the deals still open or won should bring, and the pay rules behind it.
 // Earned lines open their payment's statement in a peek; Enter opens the deal. Rules are never
 // rewritten: a new rule starts on a day and the old one ends the day before.
+import { ORPCError } from "@orpc/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import { useRef, useState } from "react";
@@ -36,6 +37,7 @@ import { toast } from "#/ui/toast.tsx";
 
 type Overview = Awaited<ReturnType<typeof client.commission.overview>>;
 type Line = Overview["lines"][number];
+type AttributionDecision = NonNullable<Line["attributionException"]>;
 type Expected = Overview["expected"][number];
 type Rule = Awaited<ReturnType<typeof client.commission.rules>>["rules"][number];
 
@@ -407,7 +409,7 @@ function CommissionPage() {
         {view !== "rules" && summary}
         <div className={view === "rules" ? "" : "mt-6"}>{body}</div>
       </div>
-      {peek && <StatementPeek paymentId={peek} onClose={() => setPeek(null)} />}
+      {peek && <StatementPeek key={peek} paymentId={peek} onClose={() => setPeek(null)} />}
       {dialog && can(me, "payrule.manage") && (
         <RuleDialog
           member={dialog.member}
@@ -453,25 +455,238 @@ function StatementPeek({ paymentId, onClose }: { paymentId: string; onClose: () 
           <RailLabel>Commission</RailLabel>
           <ul className="m-0 list-none p-0">
             {s.lines.map((line) => (
-              <li
+              <StatementLine
                 key={`${line.member.id}-${line.kind}`}
-                className="flex items-center gap-2 py-1.5 text-sm text-muted"
-              >
-                <Avatar name={line.member.name} size="sm" title={false} />
-                <span className="min-w-0 flex-1 truncate">
-                  <b className="font-medium text-ink">{line.member.name}</b>{" "}
-                  {line.kind === "referrer" ? "referred" : "rep"} ·{" "}
-                  {line.attributed ? pct(line.basisPoints) : (line.note ?? "not attributed")}
-                </span>
-                <span className="font-mono text-ink tabular-nums">
-                  {amount(line.amountMinor, s.currency)}
-                </span>
-              </li>
+                line={line}
+                currency={s.currency}
+                canOverride={s.canOverrideAttribution}
+              />
             ))}
           </ul>
         </>
       )}
     </Peek>
+  );
+}
+
+type AttributionEdit = "grant" | "correct" | "revoke";
+
+const attributionTitle: Record<AttributionEdit, string> = {
+  grant: "Grant attribution exception",
+  correct: "Correct exception reason",
+  revoke: "Revoke attribution exception",
+};
+
+function StatementLine({
+  line,
+  currency,
+  canOverride,
+}: {
+  line: Line;
+  currency: string;
+  canOverride: boolean;
+}) {
+  const [edit, setEdit] = useState<{
+    kind: AttributionEdit;
+    decision: Line["attributionException"];
+  } | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const decision = line.attributionException;
+  const mayEdit = canOverride && line.kind === "rep";
+  const open = (kind: AttributionEdit) => setEdit({ kind, decision });
+
+  return (
+    <li className="py-1.5 text-sm">
+      <div className="flex items-start gap-2 text-muted">
+        <Avatar name={line.member.name} size="sm" title={false} />
+        <span className="min-w-0 flex-1 wrap-anywhere">
+          <b className="font-medium text-ink">{line.member.name}</b>{" "}
+          {line.kind === "referrer" ? "referred" : "rep"} ·{" "}
+          {line.attributed ? pct(line.basisPoints) : (line.note ?? "not attributed")}
+        </span>
+        <span className="shrink-0 font-mono text-ink tabular-nums">
+          {amount(line.amountMinor, currency)}
+        </span>
+      </div>
+      {decision && (
+        <div className="mt-2 rounded-[14px] bg-tint px-3 py-2">
+          <p className="m-0 font-semibold">{attributionStatus(decision)}</p>
+          <AttributionRecord decision={decision} />
+        </div>
+      )}
+      {mayEdit && (
+        <>
+          {(decision?.action === "grant" || !line.attributed) && (
+            <div className="mt-2 flex flex-wrap gap-2">
+              {decision?.action === "grant" ? (
+                <>
+                  <Button onClick={() => open("correct")}>{attributionTitle.correct}</Button>
+                  <Button onClick={() => open("revoke")}>Revoke exception</Button>
+                </>
+              ) : (
+                <Button onClick={() => open("grant")}>{attributionTitle.grant}</Button>
+              )}
+            </div>
+          )}
+          {decision && (
+            <details
+              className="mt-2"
+              open={historyOpen}
+              onToggle={(event) => setHistoryOpen(event.currentTarget.open)}
+            >
+              <summary className="cursor-pointer rounded-lg font-medium">Exception history</summary>
+              {historyOpen && (
+                <AttributionHistory dealId={line.deal.id} memberId={line.member.id} />
+              )}
+            </details>
+          )}
+          {edit && (
+            <AttributionDialog
+              line={line}
+              kind={edit.kind}
+              decision={edit.decision}
+              onClose={() => setEdit(null)}
+            />
+          )}
+        </>
+      )}
+    </li>
+  );
+}
+
+function attributionStatus(decision: AttributionDecision) {
+  if (decision.applied) {
+    return "Attribution exception applied";
+  }
+  return decision.action === "revoke"
+    ? "Attribution exception revoked"
+    : "Attribution exception granted · regular attribution applies";
+}
+
+const attributionTime = new Intl.DateTimeFormat("en-GB", {
+  dateStyle: "medium",
+  timeStyle: "short",
+  timeZone: "UTC",
+});
+
+function AttributionRecord({ decision }: { decision: Omit<AttributionDecision, "applied"> }) {
+  return (
+    <>
+      <p className="m-0 text-muted">
+        {decision.owner.name || "Former owner"} ·{" "}
+        <time dateTime={decision.recordedAt}>
+          {attributionTime.format(new Date(decision.recordedAt))} UTC
+        </time>
+      </p>
+      <p className="m-0 mt-1 wrap-anywhere whitespace-pre-wrap">{decision.reason}</p>
+    </>
+  );
+}
+
+function AttributionHistory({ dealId, memberId }: { dealId: string; memberId: string }) {
+  const history = useQuery(
+    orpc.commission.attributionHistory.queryOptions({ input: { dealId, memberId } }),
+  );
+  if (history.isPending) {
+    return (
+      <p role="status" className="mb-0 text-muted">
+        Loading exception history…
+      </p>
+    );
+  }
+  if (history.isError) {
+    return (
+      <div className="mt-2 flex flex-wrap items-center gap-2 text-muted">
+        Couldn’t load exception history.
+        <Button onClick={() => void history.refetch()}>Try again</Button>
+      </div>
+    );
+  }
+  const { decisions } = history.data;
+  return (
+    <ol className="m-0 mt-2 flex list-none flex-col gap-2 p-0">
+      {decisions.map((decision, index) => (
+        <li key={decision.id} className="rounded-[14px] bg-tint px-3 py-2">
+          <p className="m-0 font-semibold">
+            {decision.action === "revoke"
+              ? "Revoked"
+              : decisions[index + 1]?.action === "grant"
+                ? "Reason corrected"
+                : "Granted"}
+          </p>
+          <AttributionRecord decision={decision} />
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function AttributionDialog({
+  line,
+  kind,
+  decision,
+  onClose,
+}: {
+  line: Line;
+  kind: AttributionEdit;
+  decision: Line["attributionException"];
+  onClose: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [reason, setReason] = useState(kind === "correct" ? (decision?.reason ?? "") : "");
+  const [outdated, setOutdated] = useState(false);
+  return (
+    <FormDialog
+      title={attributionTitle[kind]}
+      sub={`${line.member.name} · ${line.deal.title}. The decision applies to this rep’s commission on all payments for the deal.`}
+      submit={
+        kind === "correct"
+          ? "Save correction"
+          : kind === "revoke"
+            ? "Revoke exception"
+            : "Grant exception"
+      }
+      tone={kind === "revoke" ? "danger" : "primary"}
+      busy={outdated}
+      onClose={onClose}
+      onSubmit={async () => {
+        const trimmed = reason.trim();
+        if (!trimmed || trimmed.length > 500) {
+          return "Enter a reason between 1 and 500 characters.";
+        }
+        try {
+          await client.commission.setAttributionException({
+            dealId: line.deal.id,
+            memberId: line.member.id,
+            action: kind === "revoke" ? "revoke" : "grant",
+            reason: trimmed,
+            expectedId: decision?.id ?? null,
+          });
+        } catch (error) {
+          if (error instanceof ORPCError && error.code === "CONFLICT") {
+            setOutdated(true);
+            await queryClient.invalidateQueries({ queryKey: orpc.commission.key() });
+            return "The exception changed while you were editing. Close this dialog to review the latest decision.";
+          }
+          return messageOf(error, "Couldn’t record the attribution decision.");
+        }
+        await queryClient.invalidateQueries({ queryKey: orpc.commission.key() });
+        toast({ message: "Attribution decision recorded" });
+        onClose();
+        return null;
+      }}
+    >
+      <label className="flex min-w-0 flex-col gap-1.5 text-sm text-muted">
+        Reason
+        <textarea
+          value={reason}
+          onChange={(event) => setReason(event.target.value)}
+          rows={4}
+          required
+          className="bw-input resize-y"
+        />
+      </label>
+    </FormDialog>
   );
 }
 

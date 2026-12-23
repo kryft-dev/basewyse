@@ -1,16 +1,20 @@
+import { openURL } from "expo-linking";
 import { useLocalSearchParams } from "expo-router";
-import { useCallback } from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { useCallback, useEffect, useState } from "react";
+import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { Button } from "@/components/button";
+import { Field } from "@/components/field";
 import { Glass } from "@/components/glass";
 import { Icon } from "@/components/icon";
 import { InvoicePill } from "@/components/invoice-pill";
 import { PrintButton } from "@/components/print-button";
 import { Screen } from "@/components/screen";
 import type { ApiClient } from "@/lib/api";
+import { describeError } from "@/lib/api";
 import { formatDay } from "@/lib/deals";
 import { useLiveQuery } from "@/lib/live-query";
-import { formatAmount, invoiceLabel, methodWords } from "@/lib/money";
+import { formatAmount, invoiceLabel, methodWords, minorDigits, toMinor } from "@/lib/money";
 import { useSession } from "@/lib/session";
 import { useBrand } from "@/lib/brand";
 import { themed, usePalette } from "@/lib/theme";
@@ -20,6 +24,14 @@ const methodWord = (method: string) => methodByName.get(method) ?? method;
 
 type PortalInvoicePage = Awaited<ReturnType<ApiClient["portal"]["invoice"]>>;
 
+const checkoutWords = {
+  pending: "Payment pending",
+  failed: "Payment failed",
+  paid: "Payment confirmed",
+  partly_refunded: "Payment partly refunded",
+  refunded: "Payment refunded",
+} satisfies Record<NonNullable<PortalInvoicePage["checkout"]["status"]>, string>;
+
 /** One invoice in the portal: what it is for, what has been paid and what is still owed. */
 export default function PortalInvoiceScreen() {
   const styles = useStyles();
@@ -27,6 +39,34 @@ export default function PortalInvoiceScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const page = useLiveQuery(useCallback((api: ApiClient) => api.portal.invoice({ id }), [id]));
   const invoice = page.data;
+  const { reload } = page;
+  const pending = invoice?.checkout.status === "pending";
+  useEffect(() => {
+    let interval: ReturnType<typeof setInterval> | undefined;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const stop = () => {
+      clearInterval(interval);
+      clearTimeout(timeout);
+    };
+    const poll = () => {
+      if (pending) {
+        interval = setInterval(reload, 2000);
+        timeout = setTimeout(stop, 30_000);
+      }
+    };
+    poll();
+    const appState = AppState.addEventListener("change", (state) => {
+      stop();
+      if (state === "active") {
+        reload();
+        poll();
+      }
+    });
+    return () => {
+      stop();
+      appState.remove();
+    };
+  }, [pending, reload]);
 
   return (
     <Screen
@@ -38,7 +78,7 @@ export default function PortalInvoiceScreen() {
     >
       {page.error ? <Text style={styles.error}>{page.error}</Text> : null}
       {invoice ? (
-        <Details invoice={invoice} />
+        <Details key={invoice.id} invoice={invoice} reload={reload} />
       ) : (
         <Glass radius={28} style={styles.loading}>
           <ActivityIndicator color={accent} />
@@ -48,10 +88,11 @@ export default function PortalInvoiceScreen() {
   );
 }
 
-function Details({ invoice }: { invoice: PortalInvoicePage }) {
+function Details({ invoice, reload }: { invoice: PortalInvoicePage; reload: () => void }) {
   const styles = useStyles();
   const colors = usePalette();
   const { api } = useSession();
+  const [receiptError, setReceiptError] = useState<string | null>(null);
   const money = (minor: number) => formatAmount(minor, invoice.currency);
   const dates = [
     invoice.issuedOn ? `Issued ${formatDay(invoice.issuedOn)}` : null,
@@ -77,6 +118,8 @@ function Details({ invoice }: { invoice: PortalInvoicePage }) {
           hot={invoice.overdue}
         />
       </Glass>
+
+      <InvoiceCheckout invoice={invoice} reload={reload} />
 
       <View style={styles.group}>
         <Text style={styles.groupTitle}>Lines</Text>
@@ -109,10 +152,38 @@ function Details({ invoice }: { invoice: PortalInvoicePage }) {
                   <Text style={styles.lineSub}>
                     {formatDay(one.receivedOn)} · {methodWord(one.method)}
                   </Text>
+                  {one.refundedMinor > 0 && (
+                    <Text style={styles.lineSub}>{money(one.refundedMinor)} refunded</Text>
+                  )}
+                  {one.customerCreditMinor > 0 && (
+                    <Text style={styles.lineSub}>
+                      {money(one.customerCreditMinor)} held as customer credit
+                    </Text>
+                  )}
                 </View>
+                {one.receiptUrl && (
+                  <Pressable
+                    accessibilityRole="link"
+                    hitSlop={6}
+                    style={styles.receipt}
+                    onPress={() => {
+                      setReceiptError(null);
+                      void openURL(one.receiptUrl!).catch(() =>
+                        setReceiptError("Could not open the receipt."),
+                      );
+                    }}
+                  >
+                    <Text style={styles.receiptText}>View receipt</Text>
+                  </Pressable>
+                )}
               </View>
             ))}
           </Glass>
+          {receiptError && (
+            <Text style={styles.error} accessibilityLiveRegion="polite">
+              {receiptError}
+            </Text>
+          )}
         </View>
       ) : null}
       {invoice.notes ? <Text style={styles.notes}>{invoice.notes}</Text> : null}
@@ -123,6 +194,109 @@ function Details({ invoice }: { invoice: PortalInvoicePage }) {
         />
       ) : null}
     </>
+  );
+}
+
+function InvoiceCheckout({ invoice, reload }: { invoice: PortalInvoicePage; reload: () => void }) {
+  const styles = useStyles();
+  const { api } = useSession();
+  const { checkout, currency, dueMinor, id } = invoice;
+  const [partial, setPartial] = useState(false);
+  const [amount, setAmount] = useState("");
+  const [amountError, setAmountError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!checkout.status && !checkout.canPay && !checkout.canResume) {
+    return null;
+  }
+  const money = (minor: number) => formatAmount(minor, currency);
+  const editAmount = checkout.canPay && partial;
+  const pay = async () => {
+    if (!api || busy) {
+      return;
+    }
+    let amountMinor: number | undefined;
+    if (editAmount) {
+      const text = amount.trim().replace(",", ".");
+      const minor =
+        /^\d+(?:\.\d+)?$/.test(text) && (text.split(".")[1]?.length ?? 0) <= minorDigits(currency)
+          ? toMinor(text, currency)
+          : null;
+      if (minor === null || minor <= 0 || minor > dueMinor) {
+        setAmountError(`Enter an amount in ${currency} up to ${money(dueMinor)}.`);
+        return;
+      }
+      amountMinor = minor;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const { url } = await api.portal.pay({ id, amountMinor });
+      if (url) {
+        await openURL(url);
+      }
+    } catch (error_) {
+      setError(describeError(error_));
+    } finally {
+      reload();
+      setBusy(false);
+    }
+  };
+  return (
+    <Glass radius={28} style={styles.checkout}>
+      <Text style={styles.checkoutTitle}>Online payment</Text>
+      {checkout.status && (
+        <Text style={styles.lineTitle} accessibilityLiveRegion="polite">
+          {checkoutWords[checkout.status]}
+          {checkout.amountMinor !== null && ` · ${money(checkout.amountMinor)}`}
+        </Text>
+      )}
+      {editAmount && (
+        <Field
+          label={`Amount (${currency})`}
+          inputMode="decimal"
+          value={amount}
+          editable={!busy}
+          error={amountError}
+          onChangeText={(value) => {
+            setAmount(value);
+            setAmountError(null);
+            setError(null);
+          }}
+        />
+      )}
+      {(checkout.canPay || checkout.canResume) && (
+        <Button
+          label={
+            checkout.canResume
+              ? "Resume payment"
+              : editAmount
+                ? "Continue to Stripe"
+                : `Pay ${money(dueMinor)}`
+          }
+          busy={busy}
+          disabled={!api}
+          onPress={() => void pay()}
+        />
+      )}
+      {checkout.canPay && (
+        <Button
+          variant="glass"
+          label={editAmount ? "Pay full balance" : "Pay a partial amount"}
+          disabled={busy}
+          onPress={() => {
+            setPartial(!partial);
+            setAmountError(null);
+            setError(null);
+          }}
+        />
+      )}
+      {error && (
+        <Text style={styles.error} accessibilityLiveRegion="polite">
+          {error}
+        </Text>
+      )}
+    </Glass>
   );
 }
 
@@ -161,6 +335,8 @@ const useStyles = themed((colors) =>
     },
     group: { gap: 8 },
     groupTitle: { fontSize: 17, fontWeight: "600", color: colors.ink, paddingHorizontal: 6 },
+    checkout: { paddingHorizontal: 18, paddingVertical: 16, gap: 10 },
+    checkoutTitle: { fontSize: 17, fontWeight: "600", color: colors.ink },
     list: { overflow: "hidden" },
     line: {
       flexDirection: "row",
@@ -178,6 +354,13 @@ const useStyles = themed((colors) =>
       fontWeight: "700",
       color: colors.ink,
       fontVariant: ["tabular-nums"],
+    },
+    receipt: { minHeight: 44, justifyContent: "center" },
+    receiptText: {
+      fontSize: 14,
+      fontWeight: "600",
+      color: colors.ink,
+      textDecorationLine: "underline",
     },
     paid: {
       width: 30,

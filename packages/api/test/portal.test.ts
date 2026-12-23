@@ -154,6 +154,9 @@ describe("the portal", () => {
         amountMinor: 5000,
         receivedOn: expect.any(String),
         method: "bank_transfer",
+        receiptUrl: null,
+        refundedMinor: 0,
+        customerCreditMinor: 0,
       },
     ]);
     expect(shown).not.toHaveProperty("entries");
@@ -623,6 +626,7 @@ describe("the access matrix for client members", () => {
       ["clientRequest.remind", () => errorCode(api.clientRequest.remind({ id: request.id }))],
       ["clientRequest.resolve", () => errorCode(api.clientRequest.resolve({ id: request.id }))],
       ["portal.invoice", () => errorCode(api.portal.invoice({ id: f.xInvoice.id }))],
+      ["portal.pay", () => errorCode(api.portal.pay({ id: f.xInvoice.id }))],
       ["company.list", () => errorCode(api.company.list())],
       ["company.get", () => errorCode(api.company.get({ id: f.x.id }))],
       [
@@ -764,6 +768,7 @@ describe("the access matrix for client members", () => {
         () => errorCode(api.template.addVersion({ id: sent.templateId, source: "x", fields: [] })),
       ],
       ["template.preview", () => errorCode(api.template.preview({ versionId: sent.versionId }))],
+      ["template.previewStarter", () => errorCode(api.template.previewStarter({ key: "invoice" }))],
       ["template.files.list", () => errorCode(api.template.files.list())],
       ["template.files.get", () => errorCode(api.template.files.get({ id: sent.templateId }))],
       [
@@ -1104,8 +1109,42 @@ describe("the access matrix for client members", () => {
             }),
           ),
       ],
+      [
+        "commission.attributionHistory",
+        () => errorCode(api.commission.attributionHistory({ dealId: deal, memberId: a.id })),
+      ],
+      [
+        "commission.setAttributionException",
+        () =>
+          errorCode(
+            api.commission.setAttributionException({
+              dealId: deal,
+              memberId: a.id,
+              action: "grant",
+              reason: "Access check",
+              expectedId: null,
+            }),
+          ),
+      ],
       ["commission.overview", () => errorCode(api.commission.overview())],
       ["commission.statement", () => errorCode(api.commission.statement({ paymentId: deal }))],
+      [
+        "commission.attributionHistory",
+        () => errorCode(api.commission.attributionHistory({ dealId: deal, memberId: deal })),
+      ],
+      [
+        "commission.setAttributionException",
+        () =>
+          errorCode(
+            api.commission.setAttributionException({
+              dealId: deal,
+              memberId: deal,
+              action: "grant",
+              reason: "Reviewed introduction",
+              expectedId: null,
+            }),
+          ),
+      ],
       ["sales.overview", () => errorCode(api.sales.overview())],
       // SALES-MATRIX-END
       [

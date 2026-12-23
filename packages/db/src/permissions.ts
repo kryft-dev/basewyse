@@ -267,7 +267,7 @@ const DEFINITIONS = {
     area: "portal",
     label: "Approve or reject previews they are asked to",
   },
-  "portal.invoices.pay": { area: "portal", label: "Pay invoices", reserved: true },
+  "portal.invoices.pay": { area: "portal", label: "Pay invoices" },
   "portal.documents.view": { area: "portal", label: "See documents sent to their company" },
   "portal.documents.sign": { area: "portal", label: "Sign documents for their company" },
   "portal.people.invite": {

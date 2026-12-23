@@ -24,6 +24,7 @@ import {
   company,
   deal,
   invoice,
+  invoiceCheckout,
   invoiceDelivery,
   invoiceFirstView,
   invoiceLine,
@@ -52,6 +53,11 @@ import { z } from "zod";
 import { clientResourceReaders } from "./client-resource.ts";
 import { wonDealForProject } from "./commission.ts";
 import type { ApiContext } from "./context.ts";
+import {
+  lockCheckoutInvoice,
+  pendingCheckout,
+  recoverExpiredCheckout,
+} from "./invoice-checkout-reservation.ts";
 import {
   deliveryOf,
   InvoiceDelivery,
@@ -147,6 +153,7 @@ const Payment = z.object({
   id: z.uuid(),
   /** The gross the client paid against the invoice, in its currency. */
   amountMinor: z.number().int(),
+  customerCreditMinor: z.number().int(),
   receivedOn: z.string(),
   method: Method,
   reference: z.string(),
@@ -436,6 +443,7 @@ async function readInvoicePage(tx: Transaction, invoiceId: string) {
     .select({
       id: payment.id,
       amountMinor: payment.amountMinor,
+      customerCreditMinor: invoiceCheckout.customerCreditMinor,
       receivedOn: payment.receivedOn,
       method: payment.method,
       reference: payment.reference,
@@ -453,6 +461,13 @@ async function readInvoicePage(tx: Transaction, invoiceId: string) {
     .innerJoin(membership, eq(membership.id, payment.createdById))
     .innerJoin(user, eq(user.id, membership.userId))
     .leftJoin(ledgerAccount, eq(ledgerAccount.id, payment.accountId))
+    .leftJoin(
+      invoiceCheckout,
+      and(
+        eq(invoiceCheckout.workspaceId, payment.workspaceId),
+        eq(invoiceCheckout.paymentId, payment.id),
+      ),
+    )
     .where(eq(payment.invoiceId, invoiceId))
     .orderBy(asc(payment.receivedOn), asc(payment.createdAt));
   const legs =
@@ -540,6 +555,7 @@ async function readInvoicePage(tx: Transaction, invoiceId: string) {
     lines,
     payments: payments.map(({ byId, byName, byEmail, netCurrency, netMinor, ...one }) => ({
       ...one,
+      customerCreditMinor: one.customerCreditMinor ?? 0,
       net:
         netCurrency && netMinor !== null ? { currency: netCurrency, amountMinor: netMinor } : null,
       legs: legs
@@ -627,7 +643,8 @@ export async function remindersOf(tx: Transaction, invoiceIds: ReadonlyArray<str
 const REMINDERS_PER_INVOICE_PER_DAY = 3;
 
 /** Locks one invoice for a change, so two sends, payments or voids happen one after the other. */
-async function lockInvoice(tx: Transaction, invoiceId: string) {
+export async function lockInvoice(tx: Transaction, invoiceId: string) {
+  await lockCheckoutInvoice(tx, invoiceId);
   const [row] = await tx.select().from(invoice).where(eq(invoice.id, invoiceId)).for("update");
   if (!row) {
     throw new ORPCError("NOT_FOUND", { message: "No such invoice in this workspace." });
@@ -1426,9 +1443,13 @@ export const invoiceProcedures = {
       z.object({ id: z.uuid(), reason: z.string().trim().min(1).max(500), on: Day.optional() }),
     )
     .output(InvoicePage)
-    .handler(({ input, context }) =>
-      changeInvoice(context, async (tx) => {
+    .handler(async ({ input, context }) => {
+      await recoverExpiredCheckout(context, input.id);
+      return changeInvoice(context, async (tx) => {
         const row = await lockInvoice(tx, input.id);
+        if (await pendingCheckout(tx, row.id)) {
+          throw new ORPCError("CONFLICT", { message: "An online payment is pending." });
+        }
         const owed = await owedOn(tx, row.id);
         if (row.status !== "sent" || owed.due <= 0) {
           throw new ORPCError("CONFLICT", { message: "Nothing is owed on this invoice." });
@@ -1459,8 +1480,8 @@ export const invoiceProcedures = {
           ],
         });
         return row.id;
-      }),
-    ),
+      });
+    }),
 
   /**
    * Voids a draft or a sent invoice that has no payments, with a reason. A sent one's entry is
@@ -1543,13 +1564,17 @@ export const invoiceProcedures = {
     .route({ method: "POST", path: "/invoices/{id}/void", summary: "Void an invoice" })
     .input(z.object({ id: z.uuid(), reason: z.string().trim().min(1).max(500) }))
     .output(InvoicePage)
-    .handler(({ input, context }) =>
-      changeInvoice(context, async (tx) => {
+    .handler(async ({ input, context }) => {
+      await recoverExpiredCheckout(context, input.id);
+      return changeInvoice(context, async (tx) => {
         const row = await lockInvoice(tx, input.id);
         if (row.status === "void") {
           throw new ORPCError("CONFLICT", { message: "This invoice is already void." });
         }
         if (row.status === "sent") {
+          if (await pendingCheckout(tx, row.id)) {
+            throw new ORPCError("CONFLICT", { message: "An online payment is pending." });
+          }
           const [paid] = await tx
             .select({ id: payment.id })
             .from(payment)
@@ -1602,8 +1627,8 @@ export const invoiceProcedures = {
           })
           .where(eq(invoice.id, row.id));
         return row.id;
-      }),
-    ),
+      });
+    }),
 };
 
 /** The account each kind of leg posts to unless the payment names another. */
@@ -1633,6 +1658,188 @@ async function namedAccount(tx: Transaction, accountId: string, kinds: Array<str
   return found.id;
 }
 
+const PaymentInput = z.object({
+  invoiceId: z.uuid(),
+  amountMinor: ValueMinor.refine((value) => value > 0, "A payment is more than zero."),
+  receivedOn: Day.optional(),
+  method: Method.default("bank_transfer"),
+  reference: z.string().trim().max(200).optional(),
+  route: z.string().trim().max(120).optional(),
+  accountId: z.uuid().optional(),
+  legs: z.array(LegInput).max(20).default([]),
+  /** What the caller expects landed: refused if the legs say otherwise. */
+  net: z.object({ currency: Currency, amountMinor: ValueMinor }).optional(),
+});
+
+export async function recordInvoicePayment(
+  tx: Transaction,
+  context: Pick<Caller, "workspaceId"> & { membership: Pick<Caller["membership"], "id"> },
+  row: typeof invoice.$inferSelect,
+  input: z.infer<typeof PaymentInput>,
+  owed: Awaited<ReturnType<typeof owedOn>>,
+  keepExcessAsCredit = false,
+) {
+  if (row.status !== "sent") {
+    throw new ORPCError("CONFLICT", {
+      message:
+        row.status === "draft"
+          ? "Send the invoice before recording a payment against it."
+          : "This invoice is void.",
+    });
+  }
+  if (input.amountMinor > owed.due && !keepExcessAsCredit) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: owed.due <= 0 ? "This invoice is already paid." : "That is more than is owed on it.",
+    });
+  }
+  const plan = planRoute({ currency: row.currency, amountMinor: input.amountMinor }, input.legs);
+  if (
+    input.net &&
+    (input.net.currency !== plan.net.currency || input.net.amountMinor !== plan.net.amountMinor)
+  ) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: `The legs leave ${plan.net.amountMinor} ${plan.net.currency} in minor units, not what you said landed.`,
+    });
+  }
+  const receivedOn = input.receivedOn ?? (await today(tx));
+  const settings = await settingsOf(tx, context, row.currency);
+  const netRate =
+    plan.net.currency === settings.baseCurrency
+      ? null
+      : ((await rateOn(tx, plan.net.currency, receivedOn))?.rate ?? null);
+  if (plan.net.currency !== settings.baseCurrency && netRate === null) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: `Set an exchange rate for ${plan.net.currency} in ${settings.baseCurrency} on or before ${receivedOn} first.`,
+      data: { currency: plan.net.currency, base: settings.baseCurrency, on: receivedOn },
+    });
+  }
+  const valued = valueRoute(plan, settings.baseCurrency, netRate);
+  const [who] = await tx
+    .select({ id: company.id, name: company.name })
+    .from(company)
+    .where(eq(company.id, row.companyId));
+  const landing = input.accountId
+    ? await namedAccount(tx, input.accountId, ["asset"])
+    : await accountFor(tx, context, input.method === "cash" ? "cash" : "bank");
+  const legAccounts: Array<string | null> = [];
+  for (const leg of plan.legs) {
+    legAccounts.push(
+      leg.kind === "conversion"
+        ? null
+        : leg.accountId
+          ? await namedAccount(tx, leg.accountId, ["expense", "asset", "liability"])
+          : await accountFor(tx, context, LEG_ACCOUNTS[leg.kind]),
+    );
+  }
+  const allocatedMinor = Math.min(input.amountMinor, Math.max(0, owed.due));
+  const customerCreditMinor = input.amountMinor - allocatedMinor;
+  const customerCreditBaseMinor = proportion(
+    valued.grossBase,
+    customerCreditMinor,
+    input.amountMinor,
+  );
+  const settled = settledBase(owed, allocatedMinor);
+  const debits =
+    valued.netBase +
+    valued.legBases.reduce(
+      (sum, base, index) => (plan.legs[index].kind === "conversion" ? sum : sum + base),
+      0,
+    );
+  // Positive: the money was worth more than the invoice was booked at, a gain.
+  const fx = debits - settled - customerCreditBaseMinor;
+  const [made] = await tx
+    .insert(payment)
+    .values({
+      workspaceId: context.workspaceId,
+      invoiceId: row.id,
+      currency: row.currency,
+      amountMinor: input.amountMinor,
+      receivedOn,
+      method: input.method,
+      reference: input.reference ?? "",
+      route: input.route ?? "",
+      accountId: landing,
+      netCurrency: plan.net.currency,
+      netMinor: plan.net.amountMinor,
+      grossBaseMinor: valued.grossBase,
+      netBaseMinor: valued.netBase,
+      fxBaseMinor: fx,
+      createdById: context.membership.id,
+    })
+    .returning({ id: payment.id });
+  if (plan.legs.length > 0) {
+    await tx.insert(paymentLeg).values(
+      plan.legs.map((leg, position) => ({
+        workspaceId: context.workspaceId,
+        paymentId: made.id,
+        position,
+        kind: leg.kind,
+        currency: leg.currency,
+        amountMinor: leg.amountMinor,
+        toCurrency: leg.toCurrency,
+        toMinor: leg.toMinor,
+        rate: valued.rates[position],
+        accountId: legAccounts[position],
+        baseMinor: valued.legBases[position],
+        note: leg.note,
+      })),
+    );
+  }
+  await post(tx, context, {
+    postedOn: receivedOn,
+    memo: `Payment for ${invoiceLabel(row.number ?? 0)} from ${who.name}`,
+    payee: who.name,
+    reference: input.reference ?? "",
+    notes: input.route ?? "",
+    source: "payment",
+    invoiceId: row.id,
+    paymentId: made.id,
+    settle: true,
+    lines: [
+      {
+        accountId: landing,
+        currency: plan.net.currency,
+        amountMinor: plan.net.amountMinor,
+        baseMinor: valued.netBase,
+      },
+      ...plan.legs.flatMap((leg, index) =>
+        leg.kind === "conversion"
+          ? []
+          : [
+              {
+                accountId: legAccounts[index] ?? landing,
+                currency: leg.currency,
+                amountMinor: leg.amountMinor,
+                baseMinor: valued.legBases[index],
+              },
+            ],
+      ),
+      {
+        accountId: await accountFor(tx, context, "receivable", { company: who }),
+        currency: row.currency,
+        amountMinor: -allocatedMinor,
+        baseMinor: -settled,
+      },
+      ...(customerCreditMinor
+        ? [
+            {
+              accountId: await accountFor(tx, context, "customer_credit", { company: who }),
+              currency: row.currency,
+              amountMinor: -customerCreditMinor,
+              baseMinor: -customerCreditBaseMinor,
+            },
+          ]
+        : []),
+    ],
+  });
+  return {
+    id: made.id,
+    receivableBaseMinor: settled,
+    customerCreditMinor,
+    customerCreditBaseMinor,
+  };
+}
+
 export const paymentProcedures = {
   /**
    * Records money in against a sent invoice: all of what is owed, or part of it, never more.
@@ -1648,170 +1855,24 @@ export const paymentProcedures = {
       path: "/invoices/{invoiceId}/payments",
       summary: "Record a payment against an invoice",
     })
-    .input(
-      z.object({
-        invoiceId: z.uuid(),
-        amountMinor: ValueMinor.refine((value) => value > 0, "A payment is more than zero."),
-        receivedOn: Day.optional(),
-        method: Method.default("bank_transfer"),
-        reference: z.string().trim().max(200).optional(),
-        route: z.string().trim().max(120).optional(),
-        accountId: z.uuid().optional(),
-        legs: z.array(LegInput).max(20).default([]),
-        /** What the caller expects landed: refused if the legs say otherwise. */
-        net: z.object({ currency: Currency, amountMinor: ValueMinor }).optional(),
-      }),
-    )
+    .input(PaymentInput)
     .output(InvoicePage)
-    .handler(({ input, context }) =>
-      changeInvoice(context, async (tx) => {
-        if (input.legs.length > 0) {
-          requirePermission(context, "payment.fees.record");
-        }
+    .handler(async ({ input, context }) => {
+      if (input.legs.length > 0) {
+        requirePermission(context, "payment.fees.record");
+      }
+      await recoverExpiredCheckout(context, input.invoiceId);
+      return changeInvoice(context, async (tx) => {
         const row = await lockInvoice(tx, input.invoiceId);
-        if (row.status !== "sent") {
-          throw new ORPCError("CONFLICT", {
-            message:
-              row.status === "draft"
-                ? "Send the invoice before recording a payment against it."
-                : "This invoice is void.",
-          });
-        }
         const owed = await owedOn(tx, row.id);
-        if (input.amountMinor > owed.due) {
-          throw new ORPCError("BAD_REQUEST", {
-            message:
-              owed.due <= 0 ? "This invoice is already paid." : "That is more than is owed on it.",
+        const pending = await pendingCheckout(tx, row.id);
+        if (pending && input.amountMinor > owed.due - pending.amountMinor) {
+          throw new ORPCError("CONFLICT", {
+            message: "That balance is reserved by a pending online payment.",
           });
         }
-        const plan = planRoute(
-          { currency: row.currency, amountMinor: input.amountMinor },
-          input.legs,
-        );
-        if (
-          input.net &&
-          (input.net.currency !== plan.net.currency ||
-            input.net.amountMinor !== plan.net.amountMinor)
-        ) {
-          throw new ORPCError("BAD_REQUEST", {
-            message: `The legs leave ${plan.net.amountMinor} ${plan.net.currency} in minor units, not what you said landed.`,
-          });
-        }
-        const receivedOn = input.receivedOn ?? (await today(tx));
-        const settings = await settingsOf(tx, context, row.currency);
-        const netRate =
-          plan.net.currency === settings.baseCurrency
-            ? null
-            : ((await rateOn(tx, plan.net.currency, receivedOn))?.rate ?? null);
-        if (plan.net.currency !== settings.baseCurrency && netRate === null) {
-          throw new ORPCError("BAD_REQUEST", {
-            message: `Set an exchange rate for ${plan.net.currency} in ${settings.baseCurrency} on or before ${receivedOn} first.`,
-            data: { currency: plan.net.currency, base: settings.baseCurrency, on: receivedOn },
-          });
-        }
-        const valued = valueRoute(plan, settings.baseCurrency, netRate);
-        const [who] = await tx
-          .select({ id: company.id, name: company.name })
-          .from(company)
-          .where(eq(company.id, row.companyId));
-        const landing = input.accountId
-          ? await namedAccount(tx, input.accountId, ["asset"])
-          : await accountFor(tx, context, input.method === "cash" ? "cash" : "bank");
-        const legAccounts: Array<string | null> = [];
-        for (const leg of plan.legs) {
-          legAccounts.push(
-            leg.kind === "conversion"
-              ? null
-              : leg.accountId
-                ? await namedAccount(tx, leg.accountId, ["expense", "asset", "liability"])
-                : await accountFor(tx, context, LEG_ACCOUNTS[leg.kind]),
-          );
-        }
-        const settled = settledBase(owed, input.amountMinor);
-        const debits =
-          valued.netBase +
-          valued.legBases.reduce(
-            (sum, base, index) => (plan.legs[index].kind === "conversion" ? sum : sum + base),
-            0,
-          );
-        // Positive: the money was worth more than the invoice was booked at, a gain.
-        const fx = debits - settled;
-        const [made] = await tx
-          .insert(payment)
-          .values({
-            workspaceId: context.workspaceId,
-            invoiceId: row.id,
-            currency: row.currency,
-            amountMinor: input.amountMinor,
-            receivedOn,
-            method: input.method,
-            reference: input.reference ?? "",
-            route: input.route ?? "",
-            accountId: landing,
-            netCurrency: plan.net.currency,
-            netMinor: plan.net.amountMinor,
-            grossBaseMinor: valued.grossBase,
-            netBaseMinor: valued.netBase,
-            fxBaseMinor: fx,
-            createdById: context.membership.id,
-          })
-          .returning({ id: payment.id });
-        if (plan.legs.length > 0) {
-          await tx.insert(paymentLeg).values(
-            plan.legs.map((leg, position) => ({
-              workspaceId: context.workspaceId,
-              paymentId: made.id,
-              position,
-              kind: leg.kind,
-              currency: leg.currency,
-              amountMinor: leg.amountMinor,
-              toCurrency: leg.toCurrency,
-              toMinor: leg.toMinor,
-              rate: valued.rates[position],
-              accountId: legAccounts[position],
-              baseMinor: valued.legBases[position],
-              note: leg.note,
-            })),
-          );
-        }
-        await post(tx, context, {
-          postedOn: receivedOn,
-          memo: `Payment for ${invoiceLabel(row.number ?? 0)} from ${who.name}`,
-          payee: who.name,
-          reference: input.reference ?? "",
-          notes: input.route ?? "",
-          source: "payment",
-          invoiceId: row.id,
-          paymentId: made.id,
-          settle: true,
-          lines: [
-            {
-              accountId: landing,
-              currency: plan.net.currency,
-              amountMinor: plan.net.amountMinor,
-              baseMinor: valued.netBase,
-            },
-            ...plan.legs.flatMap((leg, index) =>
-              leg.kind === "conversion"
-                ? []
-                : [
-                    {
-                      accountId: legAccounts[index] ?? landing,
-                      currency: leg.currency,
-                      amountMinor: leg.amountMinor,
-                      baseMinor: valued.legBases[index],
-                    },
-                  ],
-            ),
-            {
-              accountId: await accountFor(tx, context, "receivable", { company: who }),
-              currency: row.currency,
-              amountMinor: -input.amountMinor,
-              baseMinor: -settled,
-            },
-          ],
-        });
+        await recordInvoicePayment(tx, context, row, input, owed);
         return row.id;
-      }),
-    ),
+      });
+    }),
 };

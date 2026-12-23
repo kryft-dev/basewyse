@@ -15,6 +15,7 @@ import {
 
 import { membership } from "./auth.ts";
 import { createdAt, id, workspaceId } from "./columns.ts";
+import { deal } from "./deal.ts";
 import { currentMembershipId, forStaff, inWorkspace, notForClients, scopeOf } from "./rls.ts";
 
 /**
@@ -78,6 +79,59 @@ export const payRule = pgTable(
     forStaff(
       "pay_rule_staff",
       sql`${scopeOf("commission")} = 'all' or (${scopeOf("commission")} = 'own' and ${t.memberId} = ${currentMembershipId})`,
+    ),
+  ],
+);
+
+/** An owner's decision about a missing touch, with corrections recorded as new decisions. */
+export const commissionAttributionDecision = pgTable(
+  "commission_attribution_decision",
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    dealId: uuid("deal_id").notNull(),
+    memberId: uuid("member_id").notNull(),
+    ownerId: uuid("owner_id").notNull(),
+    revision: integer("revision").notNull(),
+    action: text("action", { enum: ["grant", "revoke"] }).notNull(),
+    reason: text("reason").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("commission_attribution_revision_key").on(
+      t.workspaceId,
+      t.dealId,
+      t.memberId,
+      t.revision,
+    ),
+    check("commission_attribution_revision_check", sql`${t.revision} > 0`),
+    check("commission_attribution_action_check", sql`${t.action} in ('grant', 'revoke')`),
+    check("commission_attribution_reason_check", sql`length(btrim(${t.reason})) between 1 and 500`),
+    foreignKey({
+      name: "commission_attribution_deal_fk",
+      columns: [t.workspaceId, t.dealId],
+      foreignColumns: [deal.workspaceId, deal.id],
+    }),
+    foreignKey({
+      name: "commission_attribution_member_fk",
+      columns: [t.workspaceId, t.memberId],
+      foreignColumns: [membership.workspaceId, membership.id],
+    }),
+    foreignKey({
+      name: "commission_attribution_owner_fk",
+      columns: [t.workspaceId, t.ownerId],
+      foreignColumns: [membership.workspaceId, membership.id],
+    }),
+    inWorkspace("commission_attribution_in_workspace", t.workspaceId),
+    notForClients("commission_attribution_client"),
+    forStaff(
+      "commission_attribution_staff",
+      sql`${scopeOf("commission")} = 'all' or (${scopeOf("commission")} = 'own' and ${t.memberId} = ${currentMembershipId})`,
+      sql`${t.ownerId} = ${currentMembershipId} and exists (
+        select 1 from ${membership} m
+        where m.workspace_id = ${t.workspaceId} and m.id = ${t.ownerId}
+          and m.owner and m.removed_at is null
+      )`,
     ),
   ],
 );
