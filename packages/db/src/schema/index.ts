@@ -13,10 +13,11 @@ import {
   messageAttachment,
   messageMention,
 } from "./chat.ts";
-import { payRule } from "./commission.ts";
+import { commissionAttributionDecision, payRule } from "./commission.ts";
 import { contact } from "./contacts.ts";
 import { deal } from "./deal.ts";
 import { expense, expenseLine, subscription, vendorBill } from "./expenses.ts";
+import { invoiceCheckout, invoiceCheckoutRefund } from "./invoice-checkout.ts";
 import {
   document,
   documentComment,
@@ -114,6 +115,7 @@ export * from "./deal.ts";
 export * from "./documents.ts";
 export * from "./expenses.ts";
 export * from "./finance.ts";
+export * from "./invoice-checkout.ts";
 export * from "./money.ts";
 export * from "./parties.ts";
 export * from "./production.ts";
@@ -180,6 +182,7 @@ export const schema = {
   outreachTouch,
   leadBrief,
   payRule,
+  commissionAttributionDecision,
   channel,
   channelKind,
   channelMember,
@@ -201,6 +204,8 @@ export const schema = {
   invoice,
   invoiceDelivery,
   invoiceFirstView,
+  invoiceCheckout,
+  invoiceCheckoutRefund,
   invoiceLine,
   invoiceReminder,
   invoiceSequence,

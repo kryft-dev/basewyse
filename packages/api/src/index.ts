@@ -1,5 +1,6 @@
 export type { ApiContext, InvitationMail, InvoiceReminderMail } from "./context.ts";
 export { invoicePortalPath } from "./invoice-delivery.ts";
+export { stripeCheckoutWebhook } from "./invoice-checkout.ts";
 export type { InvoiceDeliveryMail } from "./invoice-delivery-worker.ts";
 export type { ClientRequestReminderMail } from "./client-request-worker.ts";
 export { openApiHandler, rpcHandler } from "./handlers.ts";

@@ -1,8 +1,11 @@
 // Commission from net receipts (docs/adr/0017-sales-and-outreach.md).
+import { commissionAttributionDecision } from "@basewyse/db/schema";
+import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
 import { share, tierFor } from "../src/commission.ts";
-import { agency, closeAll, errorCode } from "./harness.ts";
+import { AGENT_HEADER } from "../src/index.ts";
+import { agency, clientFor, closeAll, database, errorCode } from "./harness.ts";
 
 afterAll(closeAll);
 
@@ -202,6 +205,7 @@ describe("commission", () => {
         basisPoints: 1000,
         amountMinor: 2_451_400,
         attributed: true,
+        attributionException: null,
       }),
     ]);
     const referred = await referrer.api.commission.statement({ paymentId });
@@ -279,9 +283,10 @@ describe("commission", () => {
     ).toBe("FORBIDDEN");
   });
 
-  it("earns nothing when the rep's own outreach is outside the attribution window", async () => {
+  it("reviews a missing touch with an owner-only exception and auditable corrections", async () => {
     const team = await agency();
     const rep = await team.join("rafi", ["sales_rep"]);
+    const cfo = await team.join("cfo", ["cfo"]);
     await team.owner.commission.setRule({
       memberId: rep.id,
       startsOn: day(-365),
@@ -302,14 +307,102 @@ describe("commission", () => {
       lines: [{ description: "Shop", quantity: 1, unitPriceMinor: 100_000 }],
     });
     await team.owner.invoice.send({ id: draft.id, issuedOn: day(-2) });
-    const page = await team.owner.payment.record({
+    const firstPage = await team.owner.payment.record({
       invoiceId: draft.id,
-      amountMinor: 100_000,
+      amountMinor: 70_000,
       receivedOn: day(0),
     });
-    const statement = await rep.api.commission.statement({ paymentId: page.payments[0].id });
-    expect(statement.lines[0]).toMatchObject({ attributed: false, amountMinor: 0 });
-    expect(statement.lines[0].note).toMatch(/30 days/);
+    const paymentId = firstPage.payments[0].id;
+    const read = () => rep.api.commission.statement({ paymentId });
+    expect(await read()).toMatchObject({
+      canOverrideAttribution: false,
+      lines: [{ attributed: false, amountMinor: 0, note: expect.stringContaining("30 days") }],
+    });
+    const target = { dealId: mine.id, memberId: rep.id };
+    const input = {
+      ...target,
+      action: "grant" as const,
+      reason: "Reviewed the original introduction.",
+      expectedId: null,
+    };
+    const ownerAgentHeaders = new Headers(team.ownerHeaders);
+    ownerAgentHeaders.set(AGENT_HEADER, "sales-assistant");
+    for (const actor of [rep.api, cfo.api, clientFor(ownerAgentHeaders)]) {
+      expect(await errorCode(actor.commission.setAttributionException(input))).toBe("FORBIDDEN");
+      expect(await errorCode(actor.commission.attributionHistory(target))).toBe("FORBIDDEN");
+    }
+    const other = await agency();
+    expect(await errorCode(other.owner.commission.setAttributionException(input))).toBe(
+      "NOT_FOUND",
+    );
+    expect(await errorCode(other.owner.commission.attributionHistory(target))).toBe("NOT_FOUND");
+    expect(
+      await errorCode(team.owner.commission.setAttributionException({ ...input, reason: "  " })),
+    ).toBe("BAD_REQUEST");
+
+    const granted = await team.owner.commission.setAttributionException(input);
+    expect(granted).toMatchObject({
+      ...target,
+      owner: { id: team.ownerId },
+      reason: input.reason,
+      recordedAt: expect.stringMatching(/Z$/),
+    });
+    expect(await errorCode(team.owner.commission.setAttributionException(input))).toBe("CONFLICT");
+
+    await team.owner.payment.record({
+      invoiceId: draft.id,
+      amountMinor: 30_000,
+      receivedOn: day(0),
+    });
+    const line = {
+      attributed: true,
+      amountMinor: 7000,
+      attributionException: { ...granted, applied: true },
+    };
+    for (const statement of await Promise.all([read(), read(), read()])) {
+      expect(statement.lines).toHaveLength(1);
+      expect(statement.lines[0]).toMatchObject(line);
+    }
+    const overview = await team.owner.commission.overview({ year: Number(day(0).slice(0, 4)) });
+    expect(overview.canOverrideAttribution).toBe(true);
+    expect(overview.lines).toHaveLength(2);
+    expect(overview.members).toMatchObject([{ earnedMinor: 10_000, unattributedCount: 0 }]);
+
+    const corrected = await team.owner.commission.setAttributionException({
+      ...input,
+      expectedId: granted.id,
+      reason: "Confirmed the rep led the original client introduction.",
+    });
+    expect((await read()).lines[0]).toMatchObject({
+      amountMinor: 7000,
+      attributionException: { ...corrected, applied: true },
+    });
+    const revoked = await team.owner.commission.setAttributionException({
+      ...input,
+      expectedId: corrected.id,
+      action: "revoke",
+      reason: "The client confirmed a different introduction.",
+    });
+    expect((await read()).lines[0]).toMatchObject({
+      attributed: false,
+      amountMinor: 0,
+      attributionException: { ...revoked, applied: false },
+    });
+    expect(await team.owner.commission.attributionHistory(target)).toEqual({
+      decisions: [revoked, corrected, granted],
+    });
+    await expect(
+      database.withWorkspace(
+        team.ws.id,
+        (tx) =>
+          tx
+            .update(commissionAttributionDecision)
+            .set({ reason: "Rewritten" })
+            .where(eq(commissionAttributionDecision.id, granted.id)),
+        { membershipId: team.ownerId },
+      ),
+    ).rejects.toThrow();
+    expect(await rep.api.outreach.list({ dealId: mine.id })).toEqual([]);
   });
 
   it("starts a new rule the day after the old one ends, and never before it", async () => {

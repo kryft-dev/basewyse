@@ -1,7 +1,7 @@
 // Documents and signing (docs/adr/0015-documents-and-signing.md): statuses and their moves, the
 // hash lock on executed documents, who may sign, AI agents refused, and what clients see.
 import { DOCUMENT_MOVES, DOCUMENT_STATUSES } from "@basewyse/db/documents";
-import { document, documentSignature, documentVersion } from "@basewyse/db/schema";
+import { document, documentSignature, documentSigner, documentVersion } from "@basewyse/db/schema";
 import { eq, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { afterAll, describe, expect, it } from "vite-plus/test";
@@ -60,6 +60,59 @@ describe("document statuses", () => {
       }
     }
   });
+
+  it("validates the ordered signer list while editable and freezes it when sent", async () => {
+    const { owner, draft, oro, acme, client } = await setUp();
+    const contact = await owner.contact.create({
+      companyId: oro.id,
+      name: "Selected signer",
+      email: (await client.api.me()).user.email,
+      title: "Director",
+    });
+    const agency = { side: "agency", name: "Agency signer" } as const;
+    const party = { side: "party", companyId: oro.id, contactId: contact.id } as const;
+    const set = (signers: Parameters<typeof owner.document.setSigners>[0]["signers"]) =>
+      owner.document.setSigners({ id: draft.id, signers });
+
+    for (const signers of [
+      [party, party],
+      [{ ...agency, companyId: oro.id }],
+      [{ side: "party" as const, companyId: acme.id }],
+      [
+        { ...party, membershipId: client.id },
+        { ...party, contactId: null, membershipId: client.id },
+      ],
+    ]) {
+      expect(await errorCode(set(signers))).toBe("BAD_REQUEST");
+    }
+    const edited = await set([party, agency, { side: "agency", name: "Extra line" }]);
+    expect(edited.signersList.map((one) => one.name)).toEqual([
+      "Selected signer",
+      "Agency signer",
+      "Extra line",
+    ]);
+    const { id: _id, signature: _signature, ...snapshot } = edited.signersList[0];
+    await owner.contact.update({ id: contact.id, active: false });
+    await owner.document.requestReview({ id: draft.id });
+    const reviewed = await set([agency, snapshot]);
+    expect(reviewed.signersList.map((one) => one.name)).toEqual([
+      "Agency signer",
+      "Selected signer",
+    ]);
+    expect(reviewed.signersList[1]).toMatchObject(snapshot);
+
+    const sent = await owner.document.send({ id: draft.id });
+    expect(await errorCode(set([snapshot, agency]))).toBe("CONFLICT");
+    expect(
+      await failure(
+        database.db
+          .update(documentSigner)
+          .set({ position: 0 })
+          .where(eq(documentSigner.id, sent.signersList[1].id)),
+      ),
+    ).toMatch(/signers change only while the document is a draft or in review/);
+    expect((await owner.document.get({ id: draft.id })).signersList).toEqual(sent.signersList);
+  }, 60_000);
 
   it("goes draft → in review → sent → partly signed → executed", async () => {
     const { owner, client, draft } = await setUp();

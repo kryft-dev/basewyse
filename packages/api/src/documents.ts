@@ -1134,6 +1134,8 @@ async function replaceSigners(
   documentId: string,
   signers: Array<z.infer<typeof SignerInput>>,
 ) {
+  const contacts = new Set<string>();
+  const members = new Set<string>();
   const existing = signers.some((one) => one.contactId)
     ? await tx.select().from(documentSigner).where(eq(documentSigner.documentId, documentId))
     : [];
@@ -1142,8 +1144,24 @@ async function replaceSigners(
     if (one.side === "party" && !one.companyId) {
       throw new ORPCError("BAD_REQUEST", { message: "A party's signer names the party." });
     }
-    if (one.contactId && one.side !== "party") {
-      throw new ORPCError("BAD_REQUEST", { message: "A contact signs for their company." });
+    if (one.side === "agency" && (one.companyId || one.contactId)) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "An agency signer cannot name a party or contact.",
+      });
+    }
+    if (
+      (one.contactId && contacts.has(one.contactId)) ||
+      (one.membershipId && members.has(one.membershipId))
+    ) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "A contact or member may be chosen only once.",
+      });
+    }
+    if (one.contactId) {
+      contacts.add(one.contactId);
+    }
+    if (one.membershipId) {
+      members.add(one.membershipId);
     }
     const previous = one.contactId
       ? existing.find(
@@ -1211,6 +1229,18 @@ async function replaceSigners(
   await tx.delete(documentSigner).where(eq(documentSigner.documentId, documentId));
   if (rows.length > 0) {
     await tx.insert(documentSigner).values(rows);
+  }
+}
+
+/** A signer for a party must name the document's company or a party field. */
+function checkSignerParties(
+  signers: Array<Pick<z.infer<typeof SignerInput>, "side" | "companyId">>,
+  parties: Array<string>,
+) {
+  if (signers.some((one) => one.side === "party" && !parties.includes(one.companyId ?? ""))) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "A party signer must belong to a party named on this document.",
+    });
   }
 }
 
@@ -1558,16 +1588,7 @@ export const documentProcedures = {
       const page = await context.inWorkspace(async (tx) => {
         const row = await documentRow(tx, input.id, true);
         refuseUnlessEditable(row.status);
-        if (input.signers.some((one) => one.contactId)) {
-          const parties = partyIdsOf(row, await fieldsOf(tx, row));
-          if (
-            input.signers.some((one) => one.contactId && !parties.includes(one.companyId ?? ""))
-          ) {
-            throw new ORPCError("BAD_REQUEST", {
-              message: "Contact signers must belong to a party named on this document.",
-            });
-          }
-        }
+        checkSignerParties(input.signers, partyIdsOf(row, await fieldsOf(tx, row)));
         await replaceSigners(tx, context, input.id, input.signers);
         await tx.update(document).set({ updatedAt: new Date() }).where(eq(document.id, input.id));
         await documentEventLine(tx, context, input.id, "changed", { what: ["signers"] });
@@ -1685,7 +1706,7 @@ export const documentProcedures = {
       requireAny(context, ["document.send", "proposal.send"]);
       await refuseAgent(context, "send documents");
       const prepared = await context.inWorkspace(async (tx) => {
-        const row = await documentRow(tx, input.id);
+        const row = await documentRow(tx, input.id, "share");
         if (row.kind !== "proposal") {
           requirePermission(context, "document.send");
         }
@@ -1709,15 +1730,11 @@ export const documentProcedures = {
         if (signers.some((one) => one.side === "party") && !row.companyId) {
           throw new ORPCError("BAD_REQUEST", { message: "Choose the party it is for first." });
         }
-        const parties = partyIdsOf(row, defs);
-        if (signers.some((one) => one.contactId && !parties.includes(one.companyId ?? ""))) {
-          throw new ORPCError("BAD_REQUEST", {
-            message: "Contact signers must belong to a party named on this document.",
-          });
-        }
+        checkSignerParties(signers, partyIdsOf(row, defs));
+        const signerIds = signers.map((one) => one.id);
         const effectiveOn = row.effectiveOn ?? new Date().toISOString().slice(0, 10);
         if (!row.templateVersionId) {
-          return { row: { ...row, effectiveOn }, project: null, included: false };
+          return { row: { ...row, effectiveOn }, project: null, included: false, signerIds };
         }
         const { project, included } = await renderDocument(
           tx,
@@ -1725,12 +1742,18 @@ export const documentProcedures = {
           { ...row, effectiveOn, sentAt: new Date() },
           { draft: false, identity: can(context, "party.identity.view") },
         );
-        return { row: { ...row, effectiveOn }, project, included };
+        return { row: { ...row, effectiveOn }, project, included, signerIds };
       });
       const pdf = prepared.project ? await renderPdf(prepared.project).catch(typstFailed) : null;
       const page = await context.inWorkspace(async (tx) => {
         const row = await documentRow(tx, input.id, true);
-        if (row.updatedAt.getTime() !== prepared.row.updatedAt.getTime()) {
+        refuseMove(row.status, "sent");
+        const signers = await signersOf(tx, row);
+        if (
+          row.updatedAt.getTime() !== prepared.row.updatedAt.getTime() ||
+          signers.length !== prepared.signerIds.length ||
+          signers.some((one, index) => one.id !== prepared.signerIds[index])
+        ) {
           throw new ORPCError("CONFLICT", { message: "Someone changed it meanwhile. Try again." });
         }
         let versionId: string;

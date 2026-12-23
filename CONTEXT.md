@@ -419,8 +419,11 @@ How a member earns: salary, commission, project share, or hourly. A member can h
 _Avoid_: compensation, comp plan, contract
 
 **Commission**:
-What a member earns from the net receipts paid against the deals they own, if their own outreach with the deal falls in their rule's attribution window, and from the deals they referred. Earned is from payments received; expected is from open deals weighted by stage and what is left to pay on won ones. Each payment has a statement.
+What a member earns from the net receipts paid against the deals they own, if their own outreach falls in their rule's attribution window or a workspace owner grants an attribution exception, and from the deals they referred. Earned is from payments received; expected is from open deals weighted by stage and what is left to pay on won ones. Each payment has a statement.
 _Avoid_: bonus, kickback
+
+**Attribution exception**:
+A workspace owner's reasoned decision to grant commission eligibility to a deal's rep when the attribution window has no qualifying touch. Each decision records the rep, deal, owner, time and reason. A correction or revocation is another decision in the same history.
 
 **Attribution window**:
 How many days before a deal was won the owner must have logged a touch with it, or its lead, for its receipts to earn them commission.

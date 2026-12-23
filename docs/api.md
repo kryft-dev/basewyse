@@ -367,6 +367,10 @@ Leads, the outreach log, lead briefs, commission and the sales dashboard ([ADR 0
 
 `invoice.create` and `invoice.update` accept `dealId` for a visible deal of the invoice's company. On update, omit `dealId` to preserve it for the same company. Clearing it with `null` or replacing it within the same company requires visibility into the current deal. A company change clears the old link unless the update supplies a deal of the new company. Payments count toward the explicitly billed deal, or fall back to the won deal linked to the invoice's project. If neither link exists, the payment earns no deal commission.
 
+Workspace owners record a reasoned exception with `commission.setAttributionException` (`POST /api/v1/commission/deals/{dealId}/attribution`). Supply the rep's `memberId`, `reason`, `action` of `grant` or `revoke`, and `expectedId` of the latest decision for that deal and rep, or `null` for the first grant. Use another grant to correct the reason and a revoke to withdraw the exception. A stale decision ID returns `CONFLICT`. Owners can use `commission.attributionHistory` (`GET /api/v1/commission/deals/{dealId}/attribution?memberId=…`) to see every decision, with the owner, reason and recorded time.
+
+Overview and payment statement lines show the current `attributionException` for the rep. Its `applied` flag indicates that the grant satisfied an otherwise unmet outreach window for that payment. The rate and amount still come from the payment's usual pay rule and net receipt.
+
 Staff invoice details include an opaque `dealRevision` for send review. Pass it as `reviewed.dealRevision` so `invoice.send` returns `CONFLICT` if the billed deal changed after review, including when the deal is inherited from the project or outside the sender's visibility. The revision stays the same when an invoice is issued and can be checked after an ambiguous send response.
 
 A lead with a contact keeps its outreach log. The lead's `contactId` is returned to callers with `contact.view.all`, and its touches still appear in the deal's outreach log after conversion. When promoting a lead with no company, selecting an existing contact uses the contact's company. Creating a contact in that case creates a company named for the lead and requires `company.manage.all`.
@@ -417,7 +421,7 @@ See [ADR 0018](adr/0018-production.md#upgrade-from-the-render-runner) for the up
 | `template.list`, `template.get`                                                                   | `template.manage`, `document.create` or `records.manage`    | Templates with their newest version; one template's versions, fields and source, with how many documents each version made, and which starters are added                                                                         |
 | `template.addStarters`                                                                            | `template.manage`                                           | Adds the starter templates (MSA, SOW, mutual NDA, contractor agreement) and `lib/basewyse.typ`                                                                                                                                   |
 | `template.create`, `template.update`, `template.addVersion`                                       | `template.manage`                                           | A template with its first version (`key`, `name`, `kind`, Typst `source`, `fields`); its name or kind; a new frozen version                                                                                                      |
-| `template.preview`                                                                                | as `template.list`                                          | A version rendered with sample values, as a PDF marked DRAFT. `UNPROCESSABLE_CONTENT` with Typst's message if it does not compile                                                                                                |
+| `template.preview`, `template.previewStarter`                                                     | as `template.list`                                          | A stored version by `versionId` or a built-in starter by `key`, rendered with synthetic data as a PDF marked DRAFT                                                                                                               |
 | `template.files.list`, `get`, `put`, `remove`                                                     | `template.manage` to change                                 | The workspace's `lib/`, `assets/`, `fonts/` and `data/` files, which every template imports as `/lib/...` or reads as `/data/...`; each document's own `data/company.yaml`, `data/basewyse.json` and party files win             |
 | `party.list`, `party.get`, `party.update`                                                         | `company.view.all`, `company.manage.all` to change          | Companies as parties: `kind`, `individual`, `country` (ISO code), `legalName`, `address`, `email`, `website`, `registrationNumber`, `signatoryName`, `signatoryTitle`, `details`                                                 |
 | `party.restricted.list`, `party.restricted.add`                                                   | `party.identity.view`/`.manage`, `party.tax.view`/`.manage` | Identity or tax numbers in force, of the kinds the caller may see; record one with a `reason` (an empty `value` removes it). Both are audited                                                                                    |
@@ -440,6 +444,10 @@ See [ADR 0018](adr/0018-production.md#upgrade-from-the-render-runner) for the up
 
 A draft signer selected from a contact stores a snapshot of the contact's name, email and title. Sending and executing the document keep the stored signer details, including after changes to the contact. Portal signer summaries show the signer name and title and omit the contact ID, email and membership ID. A contact line without a nominated membership requires `portal.documents.sign` and a client member whose company and verified email match the signer line.
 
+`document.setSigners` replaces the full list of 1–20 signers in the supplied order while a document is a draft or in review. An agency line can name a team member. A party line must use the document's company or a company named by a party field, and can name a client member of that company. Each selected contact or named member can occur once. To retain a contact snapshot when editing the list, send its existing contact, company, name, email and title. Sending freezes the list until the document is withdrawn.
+
+`POST /api/v1/templates/versions/{versionId}/preview` uses the stored source and workspace template files. `POST /api/v1/templates/starters/{key}/preview` uses the shipped starter and library, so it also works before adding the starter. Both use synthetic fields, party details and dated company facts and make a DRAFT PDF without creating a document or signature. An unavailable sample fact path returns `BAD_REQUEST` with field details. Typst compilation errors, including missing source arguments, return `UNPROCESSABLE_CONTENT` with Typst's diagnostic.
+
 AI agents: a client acting for an AI agent sends `Basewyse-Agent: <agent name>` with every request. Such requests may draft, fill and comment, but `document.send`, `document.sign`, `document.uploadSigned`, `document.review` and `portal.documents.sign` answer `FORBIDDEN`.
 
 Document links work as print links do: `document.link` and `portal.documents.link` answer `{ path, expiresAt, requiresSession }`; `<instance><path>` (`/api/documents/file/<token>`) serves the PDF for ten minutes as that member would see it now. The member who requested the link must sign in if the resource belongs to a programme or the member has restricted programme access. The web app shows previews in an `<iframe>` from one; the phone app opens one in the system browser.
@@ -457,7 +465,7 @@ The server sends JSON text messages:
 - `{ "type": "project.changed", "workspaceId": "…", "projectId": "…" }` when a project is started or changed, or someone is put on or taken off it.
 - `{ "type": "company.changed", "workspaceId": "…", "companyId": "…" }` when a company is added.
 - `{ "type": "deal.changed", "workspaceId": "…", "dealId": "…" }` when a deal is added, changed, moved, won or lost, or a touch is logged on it. Winning one into a project also sends `project.changed`.
-- `{ "type": "sales.changed", "workspaceId": "…", "what": "pipeline" | "lead" | "commission", "leadId"?: "…" }` when the stages, lost reasons, sources or sales settings change (`pipeline`), a lead, its touches or its briefs change (`lead`), or a pay rule is set (`commission`). Refetch the sales dashboard.
+- `{ "type": "sales.changed", "workspaceId": "…", "what": "pipeline" | "lead" | "commission", "leadId"?: "…" }` when the stages, lost reasons, sources or sales settings change (`pipeline`), a lead, its touches or its briefs change (`lead`), or a pay rule or attribution decision is recorded (`commission`). Refetch the sales dashboard and affected commission statements.
 - `{ "type": "member.removed", "workspaceId": "…", "membershipId": "…" }` when a member is removed. Everyone else refetches; the removed member's own sockets are closed.
 - `{ "type": "member.joined", "workspaceId": "…", "membershipId": "…" }` when someone accepts an invite.
 - `{ "type": "invitation.changed", "workspaceId": "…" }` when an invite is sent, resent or cancelled.
@@ -493,3 +501,53 @@ The phone app (`apps/mobile`) talks to any instance, so it asks for the instance
 - **API:** `createApiClient({ url: "<instance>/api/rpc", headers: () => ({ cookie: authClient.getCookie() }) })` from `@basewyse/api/client`, or plain HTTP against `/api/v1`.
 - **Printing:** ask `invoice.printLink` or `portal.printLink` and open `<instance><path>` in the system browser (`expo-web-browser`), never the signed-in page itself, which the browser has no session for.
 - **Realtime:** `new WebSocket("wss://<instance>/api/socket", undefined, { headers: { cookie: authClient.getCookie() } })`. React Native's WebSocket accepts headers as its third argument.
+
+## Online invoice payments
+
+To enable card payments through Stripe-hosted Checkout, create an open cash-tracked
+asset account named Stripe clearing in the workspace's chart of accounts. Leave
+receipt requirements off for this account. Set the following on the app:
+
+| Variable                       | Value                                                                                                           |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| `STRIPE_CHECKOUT_WORKSPACE_ID` | ID of the workspace using the Stripe account                                                                    |
+| `STRIPE_CLEARING_ACCOUNT_ID`   | ID of the Stripe clearing ledger account in that workspace                                                      |
+| `STRIPE_SECRET_KEY`            | Secret or restricted key with Checkout Sessions read/write and Payment Intents, Charges and Refunds read access |
+| `STRIPE_WEBHOOK_SECRET`        | Signing secret for the Stripe webhook endpoint                                                                  |
+
+Register a Stripe webhook destination for `<BETTER_AUTH_URL>/api/webhooks/stripe`
+in the same account and mode as the API key. Subscribe to
+`checkout.session.completed`, `checkout.session.expired`, `refund.created` and
+`refund.updated`. Use the test-mode key and destination to verify a deployment
+before switching it to live mode. Checkout return links use `BETTER_AUTH_URL`.
+Each Basewyse instance configures one Stripe merchant and workspace.
+
+`portal.pay` (`POST /api/v1/portal/invoices/{id}/pay`) requires both
+`portal.invoices.view` and `portal.invoices.pay` and applies the same company and
+programme scope as invoice details. It accepts an optional `amountMinor` for a
+partial payment. Omitting that field starts checkout for the balance due or
+resumes an existing attempt. Follow the returned `url` when present. A pending
+attempt reserves its amount until Stripe confirms settlement or expiry. Manual
+payment recording remains available for the unreserved balance. Stripe currency
+and amount limits apply.
+
+`portal.invoice` returns `checkout` with `canPay`, `canResume`, `status`,
+`amountMinor`, `refundedMinor` and `receiptUrl`. Each recorded payment also
+carries its own `receiptUrl` and `refundedMinor`. The success and cancellation
+redirects return the client to the invoice. The invoice advances from pending
+when Basewyse confirms it with Stripe.
+
+A captured charge settles the receivable for its gross invoice amount. The
+provider's balance transaction records the net in Stripe clearing, the processing
+fee in platform fees, and any conversion through the existing payment route.
+Successful refunds made in Stripe reopen the receivable by the refunded amount,
+post the net out of clearing and reflect any fee returned or charged by Stripe.
+Each charge or refund posts once even if Stripe repeats a delivery. Record Stripe
+payouts as transfers from Stripe clearing to the deposit account and reconcile
+those transfers using the Stripe and bank statements. Leave the clearing account
+open and keep the webhook enabled for refunds of existing payments.
+
+When a signed delivery receives a 503, Stripe retries. Check the instance logs
+for the event type and Stripe object ID. A closed posting month or missing
+exchange rate needs attention before the posting can succeed. Replay the
+delivery from the Stripe Dashboard after correcting the ledger prerequisite.

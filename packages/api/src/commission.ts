@@ -4,7 +4,8 @@
 // route (ADR 0016), valued in base. A payment counts for the deal its invoice bills (or, for an
 // invoice with no deal, the won deal that became its project). The deal's owner earns the
 // percentage their pay rule gives for the deal's value, if their own outreach with it falls in
-// the rule's attribution window; whoever referred it earns their referrer share. Worked out when
+// the rule's attribution window or a workspace owner records an exception; whoever referred it
+// earns their referrer share. Worked out when
 // read, from the rule in force on the day each payment was received, so a statement for a payment
 // never changes when a rule does later.
 //
@@ -14,6 +15,7 @@
 import type { Transaction } from "@basewyse/db";
 import { proportion, toBase } from "@basewyse/db/currencies";
 import {
+  commissionAttributionDecision,
   deal,
   invoice,
   lead,
@@ -26,11 +28,12 @@ import {
 } from "@basewyse/db/schema";
 import type { CommissionTier } from "@basewyse/db/schema";
 import { ORPCError } from "@orpc/server";
-import { and, asc, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { z } from "zod";
 
 import type { ApiContext } from "./context.ts";
+import { agentBehind } from "./extensions.ts";
 import { rateOn, settingsOf, today } from "./ledger.ts";
 import { activeMember, can, requirePermission, teamProcedure } from "./procedures.ts";
 import type { Caller } from "./work.ts";
@@ -77,6 +80,16 @@ export const Rule = z.object({
   currency: z.string(),
 });
 
+const AttributionTarget = z.object({ dealId: z.uuid(), memberId: z.uuid() });
+
+const AttributionDecision = AttributionTarget.extend({
+  id: z.uuid(),
+  action: z.enum(["grant", "revoke"]),
+  owner: Person,
+  reason: z.string(),
+  recordedAt: z.iso.datetime(),
+});
+
 export const Line = z.object({
   paymentId: z.uuid(),
   receivedOn: z.string(),
@@ -91,6 +104,8 @@ export const Line = z.object({
   /** Earned, in base. Zero when not attributed. */
   amountMinor: z.number().int(),
   attributed: z.boolean(),
+  /** The current reviewed decision for the rep, including whether it changed this line. */
+  attributionException: AttributionDecision.extend({ applied: z.boolean() }).nullable(),
   /** Why it earned nothing, or what to know about it. */
   note: z.string().nullable(),
 });
@@ -136,6 +151,23 @@ async function namesOf(tx: Transaction) {
     .innerJoin(user, eq(user.id, membership.userId));
   return new Map(rows.map((one) => [one.id, displayName(one.name, one.email)]));
 }
+
+function decisionOf(
+  row: typeof commissionAttributionDecision.$inferSelect,
+  names: Map<string, string>,
+): z.infer<typeof AttributionDecision> {
+  return {
+    id: row.id,
+    dealId: row.dealId,
+    memberId: row.memberId,
+    action: row.action,
+    owner: { id: row.ownerId, name: names.get(row.ownerId) ?? "" },
+    reason: row.reason,
+    recordedAt: row.createdAt.toISOString(),
+  };
+}
+
+const decisionKey = (dealId: string, memberId: string) => `${dealId}/${memberId}`;
 
 /** A deal's value in base on `day`: at the newest rate on or before it, or null with none. */
 async function valueInBase(
@@ -220,6 +252,20 @@ export async function commissionLines(
     .where(where)
     .orderBy(asc(payment.receivedOn), asc(payment.createdAt));
   const names = await namesOf(tx);
+  const paidDealIds = [...new Set(payments.flatMap(({ dealId }) => (dealId ? [dealId] : [])))];
+  const decisions = await tx
+    .selectDistinctOn([
+      commissionAttributionDecision.dealId,
+      commissionAttributionDecision.memberId,
+    ])
+    .from(commissionAttributionDecision)
+    .where(inArray(commissionAttributionDecision.dealId, paidDealIds))
+    .orderBy(
+      commissionAttributionDecision.dealId,
+      commissionAttributionDecision.memberId,
+      desc(commissionAttributionDecision.revision),
+    );
+  const latest = new Map(decisions.map((row) => [decisionKey(row.dealId, row.memberId), row]));
   const lines: Array<Line> = [];
   const deals = new Map<string, typeof deal.$inferSelect>();
   for (const paid of payments) {
@@ -252,7 +298,7 @@ export async function commissionLines(
       const day = won ? won.toISOString().slice(0, 10) : paid.receivedOn;
       const value = await valueInBase(tx, settings.baseCurrency, row, day);
       const tier = tierFor(rule.tiers, value ?? 0);
-      const attributed =
+      const hasAttribution =
         rule.attributionDays === null ||
         (await touchedInWindow(
           tx,
@@ -261,6 +307,9 @@ export async function commissionLines(
           won ?? new Date(`${paid.receivedOn}T23:59:59Z`),
           rule.attributionDays,
         ));
+      const decision = latest.get(decisionKey(row.id, row.ownerId));
+      const applied = !hasAttribution && decision?.action === "grant";
+      const attributed = hasAttribution || applied;
       const basisPoints = tier?.basisPoints ?? 0;
       lines.push({
         ...base,
@@ -269,6 +318,7 @@ export async function commissionLines(
         basisPoints,
         amountMinor: attributed ? share(net, basisPoints) : 0,
         attributed,
+        attributionException: decision ? { ...decisionOf(decision, names), applied } : null,
         note: !attributed
           ? `No touch of theirs with it in the ${rule.attributionDays} days before it was won.`
           : value === null
@@ -285,6 +335,7 @@ export async function commissionLines(
         basisPoints: referrer.referrerBasisPoints,
         amountMinor: share(net, referrer.referrerBasisPoints),
         attributed: true,
+        attributionException: null,
         note: null,
       });
     }
@@ -408,7 +459,28 @@ const Overview = z.object({
   /** Sees everyone's (commission.view.all), not only their own. */
   all: z.boolean(),
   canManage: z.boolean(),
+  canOverrideAttribution: z.boolean(),
 });
+
+type AttributionReviewer = Pick<ApiContext, "headers"> & { membership: { owner: boolean } };
+
+async function canOverrideAttribution(context: AttributionReviewer) {
+  return context.membership.owner && !(await agentBehind(context.headers));
+}
+
+async function requireAttributionOwner(context: AttributionReviewer) {
+  if (!(await canOverrideAttribution(context))) {
+    throw new ORPCError("FORBIDDEN", {
+      message: "Only a workspace owner can review commission attribution exceptions.",
+    });
+  }
+}
+
+const decisionsFor = ({ dealId, memberId }: z.infer<typeof AttributionTarget>) =>
+  and(
+    eq(commissionAttributionDecision.dealId, dealId),
+    eq(commissionAttributionDecision.memberId, memberId),
+  );
 
 export const commissionProcedures = {
   /** Pay rules: the caller's own, or everyone's with commission.view.all. */
@@ -503,6 +575,102 @@ export const commissionProcedures = {
       return made;
     }),
 
+  setAttributionException: teamProcedure
+    .route({
+      method: "POST",
+      path: "/commission/deals/{dealId}/attribution",
+      summary: "Record or correct a commission attribution exception",
+    })
+    .input(
+      AttributionTarget.extend({
+        action: z.enum(["grant", "revoke"]),
+        reason: z.string().trim().min(1).max(500),
+        expectedId: z.uuid().nullable(),
+      }),
+    )
+    .output(AttributionDecision)
+    .handler(async ({ input, context }) => {
+      await requireAttributionOwner(context);
+      const decision = await asServer(context, async (tx) => {
+        // Serialize decisions and deal owner changes to preserve their ordering and target.
+        const [target] = await tx
+          .select({ ownerId: deal.ownerId })
+          .from(deal)
+          .where(eq(deal.id, input.dealId))
+          .for("update");
+        if (!target) {
+          throw new ORPCError("NOT_FOUND", { message: "No such deal in this workspace." });
+        }
+        const [current] = await tx
+          .select()
+          .from(commissionAttributionDecision)
+          .where(decisionsFor(input))
+          .orderBy(desc(commissionAttributionDecision.revision))
+          .limit(1);
+        if ((current?.id ?? null) !== input.expectedId) {
+          throw new ORPCError("CONFLICT", {
+            message: "The exception changed. Refresh its history before recording a decision.",
+          });
+        }
+        if (input.action === "grant" && target.ownerId !== input.memberId) {
+          throw new ORPCError("BAD_REQUEST", { message: "Choose the rep who owns the deal." });
+        }
+        if (input.action === "revoke" && current?.action !== "grant") {
+          throw new ORPCError("BAD_REQUEST", {
+            message: "There is no active exception to revoke.",
+          });
+        }
+        const [row] = await tx
+          .insert(commissionAttributionDecision)
+          .values({
+            workspaceId: context.workspaceId,
+            dealId: input.dealId,
+            memberId: input.memberId,
+            ownerId: context.membership.id,
+            action: input.action,
+            reason: input.reason,
+            revision: (current?.revision ?? 0) + 1,
+            createdAt: sql`clock_timestamp()`,
+          })
+          .returning();
+        return decisionOf(row, await namesOf(tx));
+      });
+      await announce(context, {
+        type: "sales.changed",
+        workspaceId: context.workspaceId,
+        what: "commission",
+      });
+      return decision;
+    }),
+
+  attributionHistory: teamProcedure
+    .route({
+      method: "GET",
+      path: "/commission/deals/{dealId}/attribution",
+      summary: "Commission attribution decision history for a deal and rep",
+    })
+    .input(AttributionTarget)
+    .output(z.object({ decisions: z.array(AttributionDecision) }))
+    .handler(async ({ input, context }) => {
+      await requireAttributionOwner(context);
+      return asServer(context, async (tx) => {
+        const [target] = await tx
+          .select({ id: deal.id })
+          .from(deal)
+          .where(eq(deal.id, input.dealId));
+        if (!target) {
+          throw new ORPCError("NOT_FOUND", { message: "No such deal in this workspace." });
+        }
+        const rows = await tx
+          .select()
+          .from(commissionAttributionDecision)
+          .where(decisionsFor(input))
+          .orderBy(desc(commissionAttributionDecision.revision));
+        const names = await namesOf(tx);
+        return { decisions: rows.map((row) => decisionOf(row, names)) };
+      });
+    }),
+
   /**
    * Commission for a year: earned (from net receipts received that year) and expected (from the
    * open and part-paid deals), per member and line by line. The caller's own, or everyone's with
@@ -551,6 +719,7 @@ export const commissionProcedures = {
           expected,
           all: can(context, "commission.view.all"),
           canManage: can(context, "payrule.manage"),
+          canOverrideAttribution: await canOverrideAttribution(context),
         };
       });
     }),
@@ -578,6 +747,7 @@ export const commissionProcedures = {
         }),
         currency: z.string(),
         lines: z.array(Line),
+        canOverrideAttribution: z.boolean(),
       }),
     )
     .handler(async ({ input, context }) => {
@@ -602,6 +772,7 @@ export const commissionProcedures = {
           },
           currency: settings.baseCurrency,
           lines,
+          canOverrideAttribution: await canOverrideAttribution(context),
         };
       });
     }),

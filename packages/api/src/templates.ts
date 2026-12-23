@@ -17,10 +17,8 @@ import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { requireAny, requirePermission, teamProcedure } from "./procedures.ts";
-import { companyFacts } from "./records.ts";
-import type { PartyData } from "./render.ts";
-import { documentProject } from "./render.ts";
 import { STARTER_LIB, STARTER_LIB_PATH, STARTER_TEMPLATES } from "./starters/index.ts";
+import { templatePreviewProject } from "./template-preview.ts";
 import { renderPdf, TypstError } from "./typst.ts";
 import type { Caller } from "./work.ts";
 import { Name } from "./work.ts";
@@ -280,26 +278,6 @@ async function putFile(tx: Transaction, caller: Caller, path: string, content: U
     });
 }
 
-/** Sample values for a template preview: a made-up party, today, and each field's label. */
-function sampleParties(fields: Array<FieldDefinition>) {
-  const parties = new Map<string, PartyData>();
-  const values: Record<string, string> = {};
-  for (const field of fields) {
-    if (field.kind === "party") {
-      const id = `sample-${field.key}`;
-      parties.set(id, {
-        slug: field.key,
-        name: `[${field.label}]`,
-        address: "[Address]",
-        country: "",
-        email: "",
-      });
-      values[field.key] = id;
-    }
-  }
-  return { parties, values };
-}
-
 // ---------------------------------------------------------------------------------------------
 // Procedures
 
@@ -504,10 +482,7 @@ export const templateProcedures = {
       });
     }),
 
-  /**
-   * A version rendered with sample values, as a PDF marked DRAFT: each field shows its label, and
-   * each party a made-up one. Company facts come from the legal profile.
-   */
+  /** A version rendered with synthetic fields, parties and company facts, marked DRAFT. */
   preview: teamProcedure
     .route({
       method: "POST",
@@ -518,22 +493,34 @@ export const templateProcedures = {
     .output(Pdf)
     .handler(async ({ input, context }) => {
       readsTemplates(context);
-      const project = await context.inWorkspace(async (tx) => {
-        const version = await versionForRender(tx, input.versionId);
-        const { parties, values } = sampleParties(version.fields);
-        return documentProject({
-          template: version,
-          library: await templateLibrary(tx),
-          company: await companyFacts(
-            tx,
-            context.workspaceId,
-            new Date().toISOString().slice(0, 10),
-          ),
-          parties,
-          values,
-          draft: true,
-        });
-      });
+      const project = await context.inWorkspace(async (tx) =>
+        templatePreviewProject(
+          await versionForRender(tx, input.versionId),
+          await templateLibrary(tx),
+        ),
+      );
+      const pdf = await renderPdf(project).catch(typstFailed);
+      return pdfFile(pdf, "preview.pdf");
+    }),
+
+  /** A starter preview is available before the starter is added to the workspace. */
+  previewStarter: teamProcedure
+    .route({
+      method: "POST",
+      path: "/templates/starters/{key}/preview",
+      summary: "Preview a starter template",
+    })
+    .input(z.object({ key: Key }))
+    .output(Pdf)
+    .handler(async ({ input, context }) => {
+      readsTemplates(context);
+      const starter = STARTER_TEMPLATES.find((one) => one.key === input.key);
+      if (!starter) {
+        throw new ORPCError("NOT_FOUND", { message: "No such starter template." });
+      }
+      const project = templatePreviewProject({ ...starter, version: 1 }, [
+        { path: STARTER_LIB_PATH, content: new TextEncoder().encode(STARTER_LIB) },
+      ]);
       const pdf = await renderPdf(project).catch(typstFailed);
       return pdfFile(pdf, "preview.pdf");
     }),

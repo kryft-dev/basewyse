@@ -53,6 +53,16 @@ Reconciliation links preserve imported evidence and journal amounts. The ledger 
 
 Issuing an invoice posts its receivable and commits the initial email jobs together. The background worker emails a link to the invoice in the client portal, which requires sign-in and the same authorization check used when opening an invoice from the portal itself. Staff can see the delivery result, retry confirmed failures and see when a client first opened the detail. Reminders remain a separate action for invoices still owed.
 
+## Online invoice payments
+
+A configured workspace can offer Stripe-hosted card Checkout. The portal applies
+the existing invoice visibility and the `portal.invoices.pay` permission before
+reserving funds. Verified Stripe balance transactions post through the same
+receivable and payment route as manual payments. Stripe clearing holds the net
+until payout, while each refund posts its own journal entry and reopens the
+receivable. See [Online invoice payments](../api.md#online-invoice-payments) for
+configuration and reconciliation.
+
 ## Not yet
 
-Clients paying online, contractor pay rules other than commission (commission from net receipts came with sales, [ADR 0017](0017-sales-and-outreach.md)), payouts, scheduled report snapshots, budgets and funds, and per-workspace tax packs.
+Contractor pay rules other than commission (commission from net receipts came with sales, [ADR 0017](0017-sales-and-outreach.md)), payouts, scheduled report snapshots, budgets and funds, and per-workspace tax packs.

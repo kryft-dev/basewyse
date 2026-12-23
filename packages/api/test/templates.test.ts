@@ -39,6 +39,10 @@ describe("templates", () => {
 
   it("renders every starter template with Typst", async () => {
     const { owner } = await agency("Render");
+    for (const starter of STARTER_TEMPLATES) {
+      expect(await isPdf(await owner.template.previewStarter({ key: starter.key }))).toBe(true);
+    }
+    expect((await owner.template.list()).templates).toEqual([]);
     const added = await owner.template.addStarters({});
     for (const one of added) {
       const pdf = await owner.template.preview({ versionId: one.latestVersionId });
@@ -47,6 +51,80 @@ describe("templates", () => {
       expect(pdf.size).toBeGreaterThan(5000);
     }
   }, 60_000);
+
+  it("renders imported versions with typed samples and no workspace Records or signing data", async () => {
+    const { owner } = await agency("Synthetic preview");
+    await owner.records.profile.set({
+      key: "bank.account_number",
+      category: "bank",
+      value: "Private account number",
+      validFrom: "2025-01-01",
+    });
+    const fields = [
+      { key: "plain", label: "Title", kind: "text" },
+      { key: "body", label: "Body", kind: "rich_text" },
+      { key: "when", label: "Date", kind: "date" },
+      { key: "fee", label: "Fee", kind: "money" },
+      { key: "party", label: "Customer", kind: "party" },
+      { key: "bank", label: "Bank account", kind: "company_fact", fact: "bank.account_number" },
+    ] as const;
+    const first = await owner.template.create({
+      key: "imported",
+      name: "Imported terms",
+      fields: [...fields],
+      source: String.raw`
+#let render(plain: none, body: none, when: none, fee: none, party: none, bank: none) = {
+  let data = json("/data/basewyse.json")
+  assert(data.draft and data.certificate == none)
+  assert.eq(plain, "Sample Title")
+  assert.eq(type(body), content)
+  assert.eq(when, "15 January 2026")
+  assert.eq(fee, "USD 1,200.00")
+  assert.eq(party.name, "Example Customer Ltd")
+  assert.eq(party.id_number, "[ID number]")
+  assert.eq(bank, "Sample Bank account")
+  let company = yaml("/data/company.yaml")
+  assert.eq(company.name, "Example Studio Ltd")
+  assert.eq(company.bank.account_number, bank)
+  assert.eq(company.registration_date, "2020-01-15")
+  [#plain #body]
+}`,
+    });
+    const second = await owner.template.addVersion({
+      id: first.id,
+      fields: [...fields],
+      source: '#import "/templates/imported/v1.typ": render',
+    });
+    for (const versionId of [first.latestVersionId, second.id]) {
+      expect(await isPdf(await owner.template.preview({ versionId }))).toBe(true);
+    }
+    expect(await owner.document.list({})).toEqual([]);
+  });
+
+  it("names unavailable sample fields and reports undeclared Typst arguments", async () => {
+    const { owner } = await agency("Preview diagnostics");
+    const made = await owner.template.create({
+      key: "missing_fact",
+      name: "Missing fact",
+      fields: [{ key: "fact", label: "Missing location", kind: "company_fact", fact: "name.city" }],
+      source: "#let render(fact: none) = [#fact]",
+    });
+    await expect(owner.template.preview({ versionId: made.latestVersionId })).rejects.toMatchObject(
+      {
+        code: "BAD_REQUEST",
+        message: expect.stringContaining("Missing location (name.city)"),
+      },
+    );
+    const second = await owner.template.addVersion({
+      id: made.id,
+      fields: [],
+      source: "#let render(party) = [#party]",
+    });
+    await expect(owner.template.preview({ versionId: second.id })).rejects.toMatchObject({
+      code: "UNPROCESSABLE_CONTENT",
+      message: expect.stringMatching(/missing argument.*party/s),
+    });
+  });
 
   it("never changes a version: new terms are a new version", async () => {
     const { owner } = await agency("Frozen");

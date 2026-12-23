@@ -27,6 +27,13 @@ import { Channel, loadChannels } from "./chat.ts";
 import { PortalClientRequest } from "./client-request-schemas.ts";
 import { loadPortalClientRequests } from "./client-requests.ts";
 import {
+  CheckoutLink,
+  CheckoutStatus,
+  invoiceCheckoutStatus,
+  openInvoiceCheckout,
+  reserveInvoiceCheckout,
+} from "./invoice-checkout.ts";
+import {
   Amount,
   announceInvoice,
   InvoiceSummary,
@@ -129,8 +136,11 @@ const PortalInvoicePage = InvoiceSummary.extend({
       amountMinor: z.number().int(),
       receivedOn: z.string(),
       method: z.string(),
+      receiptUrl: z.url().nullable(),
+      refundedMinor: z.number().int(),
     }),
   ),
+  checkout: CheckoutStatus,
   voidedAt: z.date().nullable(),
   /** The workspace sending it, for the printed invoice. */
   from: z.string(),
@@ -522,7 +532,27 @@ export const portalProcedures = {
           })
           .onConflictDoNothing()
           .returning({ invoiceId: invoiceFirstView.invoiceId });
-        return { page, firstView };
+        const checkout = await invoiceCheckoutStatus(
+          tx,
+          context.workspaceId,
+          page,
+          can(context, "portal.invoices.pay"),
+        );
+        return {
+          page: {
+            ...page,
+            checkout: checkout.status,
+            payments: page.payments.map((one) => {
+              const receipt = checkout.receipts.get(one.id);
+              return {
+                ...one,
+                receiptUrl: receipt?.receiptUrl ?? null,
+                refundedMinor: receipt?.refundedMinor ?? 0,
+              };
+            }),
+          },
+          firstView,
+        };
       });
       if (firstView) {
         try {
@@ -535,5 +565,25 @@ export const portalProcedures = {
         }
       }
       return page;
+    }),
+
+  pay: portalProcedure
+    .route({
+      method: "POST",
+      path: "/portal/invoices/{id}/pay",
+      summary: "Start or resume invoice checkout",
+    })
+    .input(z.object({ id: z.uuid(), amountMinor: z.number().int().positive().optional() }))
+    .output(CheckoutLink)
+    .handler(async ({ input, context }) => {
+      requirePermission(context, "portal.invoices.view");
+      requirePermission(context, "portal.invoices.pay");
+      if (!(await context.limiter.allow(`portal:invoice:pay:${context.membership.id}`, 60, 3600))) {
+        throw new ORPCError("TOO_MANY_REQUESTS", { message: "Try again later." });
+      }
+      const { checkout, config } = await context.inWorkspace((tx) =>
+        reserveInvoiceCheckout(tx, context, input.id, input.amountMinor),
+      );
+      return openInvoiceCheckout(context, config, checkout);
     }),
 };

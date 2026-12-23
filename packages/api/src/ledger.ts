@@ -382,7 +382,11 @@ export async function valueLines(
  * Posts one journal entry. The database refuses it at commit unless it balances in base (and in
  * its one currency, if it has only one), and refuses any entry dated in a closed month.
  */
-export async function post(tx: Transaction, caller: Caller, entry: PostEntry) {
+export async function post(
+  tx: Transaction,
+  caller: Pick<Caller, "workspaceId"> & { membership: Pick<Caller["membership"], "id"> },
+  entry: PostEntry,
+) {
   const settings = await settingsOf(tx, caller, entry.lines[0]?.currency);
   await assertOpen(tx, entry.postedOn);
   const lines = await valueLines(tx, settings, entry, () => accountFor(tx, caller, "fx"));

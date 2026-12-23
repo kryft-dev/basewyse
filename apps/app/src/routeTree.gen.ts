@@ -61,6 +61,7 @@ import { Route as AppTasksTaskIdRouteImport } from './routes/_app/tasks/$taskId'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiRpcSplatRouteImport } from './routes/api/rpc/$'
 import { Route as ApiV1SplatRouteImport } from './routes/api/v1/$'
+import { Route as ApiWebhooksStripeRouteImport } from './routes/api/webhooks/stripe'
 import { Route as PortalApprovalsApprovalIdRouteImport } from './routes/portal/approvals/$approvalId'
 import { Route as PortalChannelsChannelIdRouteImport } from './routes/portal/channels/$channelId'
 import { Route as PortalDocumentsDocumentIdRouteImport } from './routes/portal/documents/$documentId'
@@ -336,6 +337,11 @@ const ApiV1SplatRoute = ApiV1SplatRouteImport.update({
   path: '/api/v1/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiWebhooksStripeRoute = ApiWebhooksStripeRouteImport.update({
+  id: '/api/webhooks/stripe',
+  path: '/api/webhooks/stripe',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PortalApprovalsApprovalIdRoute =
   PortalApprovalsApprovalIdRouteImport.update({
     id: '/approvals/$approvalId',
@@ -458,6 +464,7 @@ export interface FileRoutesByFullPath {
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
+  '/api/webhooks/stripe': typeof ApiWebhooksStripeRoute
   '/portal/approvals/$approvalId': typeof PortalApprovalsApprovalIdRoute
   '/portal/channels/$channelId': typeof PortalChannelsChannelIdRoute
   '/portal/documents/$documentId': typeof PortalDocumentsDocumentIdRoute
@@ -524,6 +531,7 @@ export interface FileRoutesByTo {
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
+  '/api/webhooks/stripe': typeof ApiWebhooksStripeRoute
   '/portal/approvals/$approvalId': typeof PortalApprovalsApprovalIdRoute
   '/portal/channels/$channelId': typeof PortalChannelsChannelIdRoute
   '/portal/documents/$documentId': typeof PortalDocumentsDocumentIdRoute
@@ -594,6 +602,7 @@ export interface FileRoutesById {
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
+  '/api/webhooks/stripe': typeof ApiWebhooksStripeRoute
   '/portal/approvals/$approvalId': typeof PortalApprovalsApprovalIdRoute
   '/portal/channels/$channelId': typeof PortalChannelsChannelIdRoute
   '/portal/documents/$documentId': typeof PortalDocumentsDocumentIdRoute
@@ -664,6 +673,7 @@ export interface FileRouteTypes {
     | '/api/auth/$'
     | '/api/rpc/$'
     | '/api/v1/$'
+    | '/api/webhooks/stripe'
     | '/portal/approvals/$approvalId'
     | '/portal/channels/$channelId'
     | '/portal/documents/$documentId'
@@ -730,6 +740,7 @@ export interface FileRouteTypes {
     | '/api/auth/$'
     | '/api/rpc/$'
     | '/api/v1/$'
+    | '/api/webhooks/stripe'
     | '/portal/approvals/$approvalId'
     | '/portal/channels/$channelId'
     | '/portal/documents/$documentId'
@@ -799,6 +810,7 @@ export interface FileRouteTypes {
     | '/api/auth/$'
     | '/api/rpc/$'
     | '/api/v1/$'
+    | '/api/webhooks/stripe'
     | '/portal/approvals/$approvalId'
     | '/portal/channels/$channelId'
     | '/portal/documents/$documentId'
@@ -837,6 +849,7 @@ export interface RootRouteChildren {
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiRpcSplatRoute: typeof ApiRpcSplatRoute
   ApiV1SplatRoute: typeof ApiV1SplatRoute
+  ApiWebhooksStripeRoute: typeof ApiWebhooksStripeRoute
   PrintInvoicesInvoiceIdRoute: typeof PrintInvoicesInvoiceIdRoute
   PrintLinkTokenRoute: typeof PrintLinkTokenRoute
   PrintPortalInvoiceIdRoute: typeof PrintPortalInvoiceIdRoute
@@ -1209,6 +1222,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiV1SplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/webhooks/stripe': {
+      id: '/api/webhooks/stripe'
+      path: '/api/webhooks/stripe'
+      fullPath: '/api/webhooks/stripe'
+      preLoaderRoute: typeof ApiWebhooksStripeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/portal/approvals/$approvalId': {
       id: '/portal/approvals/$approvalId'
       path: '/approvals/$approvalId'
@@ -1460,6 +1480,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiRpcSplatRoute: ApiRpcSplatRoute,
   ApiV1SplatRoute: ApiV1SplatRoute,
+  ApiWebhooksStripeRoute: ApiWebhooksStripeRoute,
   PrintInvoicesInvoiceIdRoute: PrintInvoicesInvoiceIdRoute,
   PrintLinkTokenRoute: PrintLinkTokenRoute,
   PrintPortalInvoiceIdRoute: PrintPortalInvoiceIdRoute,
